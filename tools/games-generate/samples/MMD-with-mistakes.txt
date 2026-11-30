@@ -1,0 +1,66 @@
+Board: CBSE
+Class: 10
+Subject: Multimedia
+
+Chapter 1: Surfaces and Materials
+
+Q: Property that says how shiny or dull a surface looks
+A: Glossiness
+Fill: How shiny or dull a surface looks is its ___.
+Wrong: Opacity; Density; Hardness
+Level: easy
+
+Q: Setting that decides how much light passes through a material
+A: Transparency
+Fill: How much light passes through a material is set by its ___.
+Wrong: Reflection; Roughness; Scale
+Level: medium
+
+Q: Material setting that makes a surface look bumpy without changing its shape
+A: Bump map
+Fill: A ___ makes a surface look bumpy without changing its shape.
+Wrong: Alpha map; Light map
+Level: hard
+
+Chapter 2: Shading and Texturing
+
+Q: Smooth change of colour from light to dark across a surface
+A: Shading
+Fill: The smooth change of colour from light to dark across a surface is called ___.
+Wrong: Rendering; Modelling; Rigging
+Level: easy
+
+Q: Flat image wrapped around a 3D object to give it detail
+A: Texture
+Fill: A flat image wrapped around a 3D object to give it detail is a ___.
+Wrong: Mesh; Bone; Camera
+Level: medium
+
+Q: Process of unfolding a 3D model flat so a texture can be painted on it
+A: UV mapping
+Fill: Unfolding a 3D model flat so a texture can be painted on it is called ___.
+Wrong: Rigging; Keyframing; Rendering
+Level: very hard
+
+Chapter 3: Texturing in Photoshop and Autodesk MAYA
+
+Q: Photoshop panel that holds the separate parts of an image
+A: Layers
+Fill: The Photoshop panel that holds the separate parts of an image is called ___.
+Wrong: Brushes; Paths; Actions
+Level: easy
+
+Q: Photoshop tool that copies pixels from one spot to paint over another
+A: Clone Stamp
+Fill: The ___ copies pixels from one spot to paint over another.
+Wrong: Eraser; Crop; Lasso
+Level: medium
+
+Q: Name of the Autodesk program used to model and animate in 3D
+A: MAYA
+A: Maya
+A: Autodesk Maya
+Fill: Autodesk's program for modelling and animating in 3D is ___.
+Wrong: Illustrator; Audacity; Scratch
+Level: easy
+

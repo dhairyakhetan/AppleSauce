@@ -221,6 +221,17 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   `--yes`, `--first 1` for a one-question test, files with errors are never sent, and unchanged files already sent are
   skipped (`out/ledger.json`). `tools/games-generate/README.md` lists every tool. Not yet installed on the live database.
 
+- **Attach files** (`components/games/AttachFiles.tsx`, `lib/games/subject-files.ts`, a small card on Write questions under the
+  Try an example row): up to 10 `.txt` files at once (picked or dropped; anything else, an empty or over 2 MB file, or an eleventh is
+  refused with a reason), one subject of one board and class each, named by the subject's code (`CAP.txt`, from `SUBJECTS`) and holding every
+  chapter in the Questions box's own format. Each is read on the device (`File.text()`, no server) and listed with its board, class, subject,
+  the chapters found (Chapter lines, by number) against the chapters the list has, its questions, and its errors and notes; warnings for a name
+  that isn't the code, a chapter of the list missing, two subjects in one file, or the same subject in two files. "Put all N in the Questions
+  box" joins the texts as written (`joinFiles`, only line ends and a byte-order mark tidied) and replaces the box with Undo; every problem
+  is left exactly as it is and marked in the box, and the usual Send rules apply (a question with a problem isn't sent). `format()` already
+  takes many chapters and subjects in one text. Samples: `tools/games-generate/samples/CAP.txt` (clean, Class 10 Computer Applications, 3
+  chapters) and `MMD-with-mistakes.txt` (Class 10 Multimedia, 4 mistakes on purpose). Tests: `subject-files.test.ts`, `e2e/games/attach.e2e.ts`.
+
 - **Browser tests:** `npm run e2e` (Playwright, `playwright.config.ts`, files in `e2e/games/*.e2e.ts`) starts the dev
   server with the preview tools on and a placeholder Supabase address, and drives Write questions and Chapters in dummy
   mode: the autocorrect and its Undo, the dropdowns (typed in, and asking before a change clears questions), the merged

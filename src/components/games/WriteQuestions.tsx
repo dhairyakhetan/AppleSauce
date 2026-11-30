@@ -11,6 +11,7 @@ import { tidyText } from '@/lib/games/tidy';
 import { sentTogether, type ListChapter, type ListTopic, type Row, type SentBack } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { AttachFiles } from './AttachFiles';
 import { GamePreview } from './GamePreview';
 import { Guide } from './Guide';
 import { btn, chip, copyText, day, FIELD, GAME_NAMES, lineKind, LINKISH, offerUndo, plural, useLatch } from './helpers';
@@ -643,6 +644,8 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
             <button type="button" className={btn('card')} onClick={(e) => steady(e.currentTarget, clearAll)} disabled={raw.trim() === headOf(raw).trim()}
               title="Removes the questions. The chapter lines stay.">Clear</button>
           </div>
+
+          <AttachFiles list={catalog.list ?? null} onUse={(t, what) => replaceAll(t, what)} />
 
           <div className="flex flex-col gap-2 rounded-2xl bg-card p-4">
             <p className="text-[14px] text-warm-prose"><b className="text-foreground">Starting from notes?</b> Paste this prompt and your notes into ChatGPT, Gemini or Claude, then paste its reply into Questions.</p>
