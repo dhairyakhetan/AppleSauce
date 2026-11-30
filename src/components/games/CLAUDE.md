@@ -208,8 +208,16 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   `check.ts` is the same checker as a command with no network (`npx tsx tools/games-generate/check.ts file.txt`: errors with
   what to change, notes for the HoD, exit 1 on errors); `CLOUD_PROMPT.md` is a prompt for a cloud Claude Code session that
   needs no API key: it reads the rules, writes `games-questions/<ChapterId>.txt` files and loops on `check.ts` until OK.
-  Sending straight to the database needs a bot team member and a function in the `games` schema: not built, as it is
-  a database change.
+  **The bot door** (`supabase/games/PASTE_IN_SUPABASE_SQL_EDITOR_bot_door.sql`, a paste file with a dry run, like
+  install.sql; tested on PGlite in `lib/games/bot-door.test.ts`): `games.bots` (an id, the name HoDs see, the SHA-256 hash
+  of a secret key, a daily limit, on or off) and `games.bot_submit_batch(key, questions)`, which a script with only the
+  site's public key can call. It checks the key, then runs `games._submit_core`, a copy of `games.submit_batch`'s own checks
+  and saving (a test fails if the two differ), so questions land in Waiting as `bot:<id>` for HoDs to approve; over the
+  day's limit (India time) the whole send is undone. Nothing existing is changed, except that schema `games` is opened
+  (usage) to `anon`; every other function stays closed to it. `tools/games-generate/make-bot-key.ts` makes the key and its
+  hash (only the hash goes in the SQL; the key stays in the owner's `GAMES_BOT_KEY`, never in a cloud session). Not yet
+  installed on the live database; `send.ts`, the sender that uses it, is not written yet.
+
 - **Browser tests:** `npm run e2e` (Playwright, `playwright.config.ts`, files in `e2e/games/*.e2e.ts`) starts the dev
   server with the preview tools on and a placeholder Supabase address, and drives Write questions and Chapters in dummy
   mode: the autocorrect and its Undo, the dropdowns (typed in, and asking before a change clears questions), the merged
