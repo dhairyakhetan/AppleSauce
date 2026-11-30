@@ -243,7 +243,6 @@ declare
 begin
   select * into b from games.bots x where x.key_hash = encode(sha256(convert_to(coalesce(secret, ''), 'UTF8')), 'hex') and x.active;
   if not found then
-    perform pg_sleep(1); -- a wrong key costs a second, so guessing is no use
     raise exception 'That key isn''t valid, or the bot is turned off.';
   end if;
   result := games._submit_core('bot:' || b.bot_id, left(btrim(b.name), 80), questions);

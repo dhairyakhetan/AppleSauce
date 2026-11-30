@@ -7,8 +7,9 @@
  *   npx tsx generate.ts --board CBSE --class 8 --subject "Social Science" --chapter 4
  *   npx tsx generate.ts --board CBSE --class 8 --subject "Social Science" --chapter all --model haiku
  *
+
  * Options: --model haiku|sonnet|opus (default sonnet), --effort low|medium|high (default medium), --material file.txt
- * (notes for one chapter), --rounds 3 (fix rounds), --parallel 3 (chapters at once), --out folder (default ./out),
+ * (notes for one chapter), --rounds 3 (fix rounds), --parallel 3 (chapters at once), --out folder (default games-questions/ at the top of the repository),
  * --dry (list what would run and stop: spends nothing).
  */
 import Anthropic from '@anthropic-ai/sdk';
@@ -31,7 +32,7 @@ function args() {
     board: get('board'), cls: get('class'), subject: get('subject'), chapter: get('chapter') ?? 'all',
     model: (get('model') ?? 'sonnet') as keyof typeof MODELS, effort: (get('effort') ?? 'medium') as 'low' | 'medium' | 'high',
     material: get('material'), rounds: Number(get('rounds') ?? 3), parallel: Number(get('parallel') ?? 3),
-    out: get('out') ?? join(here, 'out'), dry: a.includes('--dry'),
+    out: get('out') ?? join(here, '../../games-questions'), dry: a.includes('--dry'),
   };
 }
 

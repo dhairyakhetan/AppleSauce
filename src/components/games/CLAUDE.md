@@ -215,8 +215,10 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   and saving (a test fails if the two differ), so questions land in Waiting as `bot:<id>` for HoDs to approve; over the
   day's limit (India time) the whole send is undone. Nothing existing is changed, except that schema `games` is opened
   (usage) to `anon`; every other function stays closed to it. `tools/games-generate/make-bot-key.ts` makes the key and its
-  hash (only the hash goes in the SQL; the key stays in the owner's `GAMES_BOT_KEY`, never in a cloud session). Not yet
-  installed on the live database; `send.ts`, the sender that uses it, is not written yet.
+  hash (only the hash goes in the SQL; the key stays in the owner's `GAMES_BOT_KEY`, never in a cloud session).
+  `tools/games-generate/send.ts` (with `sender.ts`) sends the checked files in `games-questions/` through it: a dry run unless
+  `--yes`, `--first 1` for a one-question test, files with errors are never sent, and unchanged files already sent are
+  skipped (`out/ledger.json`). `tools/games-generate/README.md` lists every tool. Not yet installed on the live database.
 
 - **Browser tests:** `npm run e2e` (Playwright, `playwright.config.ts`, files in `e2e/games/*.e2e.ts`) starts the dev
   server with the preview tools on and a placeholder Supabase address, and drives Write questions and Chapters in dummy
