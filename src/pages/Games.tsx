@@ -28,7 +28,8 @@ function readDismissed(): Set<string> {
 /* /games: the games team's pages. People on the team write questions for the revision games, HoDs approve them, and
    everyone on the team can try the games made from the approved ones. Admins manage who is on the team.
 
-     /games           Write questions   everyone on the team
+     /games           Approve questions for HoDs and admins; Write questions for members
+     /games/write     Write questions   everyone on the team
      /games/approve   Approve questions HoDs and admins
      /games/play      Try the games     everyone on the team
      /games/team      Team              admins
@@ -55,17 +56,22 @@ export default function Games() {
 }
 
 type Part = 'write' | 'approve' | 'play' | 'team' | 'chapters';
+/* Approving is the main job: /games opens Approve questions for HoDs and admins, who see it first in the tabs; people who can
+   only write (members) land on Write questions at /games. Write questions has its own address, /games/write, for everyone;
+   /games/approve keeps working. */
 const GAMES_PARTS: { key: Part; path: string; label: string; may: (r: GamesRole) => boolean }[] = [
-  { key: 'write', path: '/games', label: 'Write questions', may: () => true },
-  { key: 'approve', path: '/games/approve', label: 'Approve questions', may: (r) => r !== 'member' },
+  { key: 'approve', path: '/games', label: 'Approve questions', may: (r) => r !== 'member' },
+  { key: 'write', path: '/games/write', label: 'Write questions', may: () => true },
   { key: 'play', path: '/games/play', label: 'Try the games', may: () => true },
   { key: 'team', path: '/games/team', label: 'Team', may: (r) => r === 'admin' },
   { key: 'chapters', path: '/games/chapters', label: 'Chapters', may: (r) => r === 'admin' },
 ];
 
-/** The part an address is for; null for an address under /games that isn't one. */
-function partOf(pathname: string): Part | null {
+/** The part an address is for: 'home' for /games itself (which part that is depends on who you are), null for an address under /games that isn't one. */
+function partOf(pathname: string): Part | 'home' | null {
   const p = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  if (p === '/games') return 'home';
+  if (p === '/games/approve') return 'approve';
   return GAMES_PARTS.find((x) => x.path === p)?.key ?? null;
 }
 
@@ -101,7 +107,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
   const { user, loading: authLoading, signOut } = useAuth();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const part = partOf(pathname);
+  const urlPart = partOf(pathname);
   const email = dummy ? me?.email ?? '' : user?.email ?? '';
 
   const [role, setRole] = useState<{ role?: RoleCheck; error?: string }>({});
@@ -125,6 +131,8 @@ export function GamesPage({ api, dummy = false, banner, me }: {
   /** On the team (their role), not on it (null), or signed in with a password, which doesn't prove the email. */
   const reauth = role.role === 'reauth';
   const r: GamesRole | null | undefined = role.role === 'reauth' ? null : role.role;
+  /** Which part is open: /games itself is Approve for HoDs and admins and Write for everyone else. */
+  const part: Part | null = urlPart === 'home' ? (r && r !== 'member' ? 'approve' : 'write') : urlPart;
 
   // the fixed list of chapters and topics, for Write questions
   const [catalog, setCatalog] = useState<{ list?: ListChapter[]; error?: string }>({});
@@ -240,7 +248,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
   if (!here) {
     return (
       <NotForYou banner={banner} title={part === 'team' || part === 'chapters' ? 'This part is for games admins' : 'This part is for HoDs and admins'}>
-        <Link to="/games" className={btn('quiet', 'mt-3')}>Go to Write questions</Link>
+        <Link to="/games/write" className={btn('quiet', 'mt-3')}>Go to Write questions</Link>
       </NotForYou>
     );
   }

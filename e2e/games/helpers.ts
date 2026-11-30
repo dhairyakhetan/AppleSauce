@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 
 /** A /games page in dummy mode, with the test build's preview panel out of the way. */
-export async function open(page: Page, path = '/games') {
+export async function open(page: Page, path = '/games/write') {
   await page.goto(`${path}?dummy=1`);
   await page.addStyleTag({ content: '[aria-label^="Preview role toggle"] { display: none !important }' });
 }

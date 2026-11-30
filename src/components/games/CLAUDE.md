@@ -27,8 +27,9 @@ on it write short questions and answers, HoDs approve them, and the games
 ones on the device, with no AI. Brought in from the games site (`main` of
 `dhairyakhetan/AppleSauce`, shikshaq-games.vercel.app).
 
-- **One route, five parts:** `/games` Write questions (everyone on the team),
-  `/games/approve` Approve questions (HoDs, admins), `/games/play` Try the games
+- **One route, five parts:** Approve questions is the main one (30 November 2026): `/games` opens it for HoDs and admins, who see it
+  first in the tabs (`/games/approve` still works), and opens Write questions for members, who can't approve; Write questions is
+  `/games/write` (everyone on the team); `/games/play` Try the games
   (everyone on the team), `/games/team` Team (admins), `/games/chapters`
   Chapters (admins). `pages/Games.tsx` picks
   the part; `RouteTransition` in `App.tsx` keeps `/games/*` mounted, so the text
