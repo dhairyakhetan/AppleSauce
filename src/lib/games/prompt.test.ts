@@ -29,7 +29,7 @@ describe('the chatbot prompt: short, with the link to the rules and this chapter
     expect(prompt).toContain(`\`\`\`\n${chapterLines(HEAT)}\n\`\`\``);
     expect(prompt).toContain(`Topics (fixed: use only these, written exactly like this):\n\n\`\`\`\n${topicLines(HEAT)}\n\`\`\``);
     expect(prompt.length).toBeLessThan(900); // the rules are on the page, not repeated here
-    expect(prompt.trimEnd()).toMatch(/My material \(notes or questions; if there is nothing here, write from the standard textbook\):$/);
+    expect(prompt.trimEnd()).toMatch(/My material \(my notes or questions; if this is empty, write from the standard textbook\):$/);
   });
 
   it('names each kind of topic list in the words the rules page uses', () => {
