@@ -11,8 +11,8 @@ It lists, per file, the chapters it found against the site's list, every questio
 
 `samples/` holds two example files: `CBSE10CAP.txt` (clean) and `CBSE10MMD.txt` (four mistakes on purpose), to drop on Write questions and see how it reads them.
 
-The prompt to give an AI is `public/games/master_prompt.md`, and the skill it reads is `public/games/instructions.md`. The AI saves its files in a folder called `questions` and you drop them on the site; nothing here sends anything.
+The prompt is `kit/master_prompt.md`, and the skill it reads is `public/games/instructions.md`. The AI saves its files in a folder called `questions` and you drop them on the site; nothing here sends anything.
 
 ## The kit (a zip to run it anywhere)
 
-`bash tools/games-check/build-kit.sh out.zip` builds a zip with a short prompt (`kit/master_prompt.md`), the skill, the checker as one file (`node check.mjs ...`, nothing to install) and an empty `questions` folder. Unpack it into an empty folder, open Claude there and say "Do CBSE class 6 English". Rebuild it after changing the skill or the checker. `node check.mjs --subjects CBSE 6` and `--chapters CBSE 6 English` list what the site's list has.
+`bash tools/games-check/build-kit.sh out.zip` builds a zip (files at its top level, no folder around them) with a short prompt (`kit/master_prompt.md`), the skill, the checker as one file (`node check.mjs ...`, nothing to install) and an empty `questions` folder. Unpack it into an empty folder, open Claude there and say "Do CBSE class 6 English". Rebuild it after changing the skill or the checker. `node check.mjs --subjects CBSE 6` and `--chapters CBSE 6 English` list what the site's list has.

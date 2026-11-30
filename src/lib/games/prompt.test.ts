@@ -198,7 +198,7 @@ describe('the plain instructions page agrees with the checker', () => {
    master prompt (public/games/master_prompt.md) sends an AI to it. Their examples and claims must agree with the code. */
 describe('the skill: how the site works, the checker, saving files, sources and --force', () => {
   const page = read('public/games/instructions.md');
-  const master = read('public/games/master_prompt.md');
+  const master = read('tools/games-check/kit/master_prompt.md');
 
   it('starts as a skill, with a name and a description, and has every part it promises', () => {
     expect(page.startsWith('---\nname: shikshaq-games-questions\ndescription: ')).toBe(true);
@@ -232,23 +232,32 @@ describe('the skill: how the site works, the checker, saving files, sources and 
     expect(page).toContain('Put the line `--force` on its own line inside a question\'s block');
   });
 
-  it('the master prompt sends the AI to the skill, to a folder called questions, never to send, and says --force only after an error', () => {
-    expect(master).toContain('public/games/instructions.md in the Shikshaq folder');
-    expect(master).not.toContain('https://');
-    expect(master).toContain('down to the heading "End of instructions"');
-    expect(master).toMatch(/a folder called "questions"/);
-    expect(master).toContain('If not, create it there.');
+  it('the master prompt sends the AI to the skill and the checker in its own folder, to a folder called questions, never to send, and says --force only after an error', () => {
+    expect(master).toContain('Read `instructions.md` fully, down to "End of instructions"');
+    expect(master).toContain('node check.mjs --chapters [board] [class] "[subject]"');
+    expect(master).toContain('node check.mjs questions');
     expect(master).toContain('questions/CBSE06ENG.txt');
-    expect(master).toMatch(/Never send, upload or submit anything, and don't use any database, key or account/);
-    expect(master).toMatch(/Use it only AFTER a question has been marked as an error/);
-    expect(master).not.toMatch(/sql|hash|supabase|api key/i);
+    expect(master).toContain('Make the `questions` folder if it isn\'t there.');
+    expect(master).toMatch(/Never send or upload anything/);
+    expect(master).toMatch(/only AFTER the checker marks a question as an error/);
+    expect(master).toMatch(/plain, short words\. No jargon/);
+    expect(master).not.toMatch(/sql|hash|supabase|api key|https?:/i);
     expect(master).not.toMatch(/[–—]/);
+    expect(master.split(/\s+/).length).toBeLessThan(300); // token-lean
   });
 
-  it('every command and path the master prompt names exists', () => {
-    expect(existsSync('tools/games-check/check.ts')).toBe(true);
-    expect(existsSync('src/dummy/games-sample-chapters.json')).toBe(true);
-    expect(existsSync('public/games/instructions.md')).toBe(true);
+  it('the prompt, the skill and the checker name the same commands and files', () => {
+    const check = read('tools/games-check/check.ts');
+    for (const flag of ['--chapters', '--subjects']) expect(check).toContain(flag);
+    for (const doc of [master, page]) expect(doc).toContain('node check.mjs questions');
+    expect(page).toContain('node check.mjs --chapters [board] [class] "[subject]"');
+    expect(page).toContain('master_prompt.md in this folder');
+    expect(page).not.toMatch(/npx tsx|tools\/games-check|src\/dummy|Shikshaq repository/);
+    expect(read('tools/games-check/kit/CLAUDE.md')).toContain('master_prompt.md');
+  });
+
+  it('every file the repository side names exists', () => {
+    for (const f of ['tools/games-check/check.ts', 'tools/games-check/build-kit.sh', 'tools/games-check/kit/CLAUDE.md', 'tools/games-check/samples/CBSE10CAP.txt', 'public/games/instructions.md']) expect(existsSync(f), f).toBe(true);
     expect(read('vercel.json')).toContain('"source": "/games/instructions.md"'); // the online page the site's copied chatbot prompt points to
   });
 

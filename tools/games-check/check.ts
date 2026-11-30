@@ -3,6 +3,7 @@
  * runs when files are dropped on it. For an AI (or a person) that has written files: fix every error it lists, run it
  * again, until it says OK.
  *
+ *   (in the kit: node check.mjs ...)
  *   npx tsx tools/games-check/check.ts questions            every .txt file in the folder "questions"
  *   npx tsx tools/games-check/check.ts questions/CBSE06ENG.txt
  *   npx tsx tools/games-check/check.ts --subjects CBSE 6                what the list has for a board and class
@@ -40,36 +41,41 @@ if (first === '--subjects' || first === '--chapters') {
   process.exit(0);
 }
 const target = first;
-if (!target) { console.error('Usage: npx tsx tools/games-check/check.ts <folder or .txt file>'); process.exit(2); }
+if (!target) { console.error('Usage: node check.mjs <folder or .txt file>   (or --subjects <board> <class>, --chapters <board> <class> <subject>)'); process.exit(2); }
 const files = statSync(target).isDirectory()
   ? readdirSync(target).filter((f) => /\.txt$/i.test(f)).sort().map((f) => join(target, f))
   : [target];
 if (!files.length) { console.error(`No .txt files in ${target}.`); process.exit(2); }
 
+/*
+ * A file passes only if the site would send everything in it: no red errors, no amber problems (an amber question isn't
+ * sent either), a name that is its code, every chapter of the list present and one subject only. Notes for the HoD
+ * don't stop anything.
+ */
 const list = loadList();
 let failed = 0;
 for (const path of files) {
-  const text = readFileSync(path, 'utf8');
+  const text = readFileSync(path, 'utf8').replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
   const a = describe(basename(path), text, list);
-  const { rows, issues } = format(text.replace(/\r\n?/g, '\n'));
-  const all = [...issues, ...checkList(text.replace(/\r\n?/g, '\n'), rows, list).issues];
-  const errors = all.filter((x) => x.level === 'error');
-  const { byRow, general } = problemsByRow(rows, errors);
+  const { rows, issues } = format(text);
+  const all = [...issues, ...checkList(text, rows, list).issues];
+  const { byRow, general } = problemsByRow(rows, all);
+  const tag = (x: { level: string }) => (x.level === 'error' ? 'ERROR' : 'PROBLEM');
   console.log(`\n=== ${basename(path)}: ${a.subject ? `${a.board} Class ${a.class} ${a.subject}` : 'no subject found'}, ${a.chapters.length} chapter(s)${a.onList !== null ? ` of ${a.onList} on the list` : ''}, ${a.questions} question(s)`);
-  for (const w of a.warnings) console.log(`  WARNING: ${w}`);
+  for (const w of a.warnings) console.log(`  PROBLEM with the file: ${w}`);
   for (const [i, xs] of byRow) {
     const r = rows[i];
     console.log(`\nLine ${r.line} (${r.chapter_id ?? 'no chapter code'}): "${r.question}"`);
-    for (const x of xs) console.log(`  ERROR (line ${x.line}): ${x.fix ?? x.text}`);
+    for (const x of xs) console.log(`  ${tag(x)} (line ${x.line}): ${x.fix ?? x.text}`);
   }
-  for (const x of general) console.log(`\nERROR (line ${x.line}): ${x.fix ?? x.text}`);
+  for (const x of general) console.log(`\n${tag(x)} (line ${x.line}): ${x.fix ?? x.text}`);
   const noted = rows.map((r) => ({ r, d: [...(r.forced ? [`Sent with --force. The checker said: ${r.forced.join(' ')}`] : []), ...doubts(r, rows)] })).filter((x) => x.d.length);
   for (const { r, d } of noted) { console.log(`\nNote for the HoD, line ${r.line}: "${r.question}"`); d.forEach((x) => console.log(`  - ${x}`)); }
-  const bad = new Set([...byRow.keys()]).size + general.length;
-  if (errors.length) failed += 1;
-  console.log(errors.length
-    ? `\n${basename(path)}: ${errors.length} error(s) in ${bad} place(s). Fix them in this same file and run this again.`
-    : `\n${basename(path)}: OK, no errors${noted.length ? `, ${noted.length} with a note for the HoD (fix those too if you can)` : ''}.`);
+  const count = all.length + a.warnings.length;
+  if (count) failed += 1;
+  console.log(count
+    ? `\n${basename(path)}: ${count} thing(s) to fix. Fix them in this same file and run this again.`
+    : `\n${basename(path)}: OK, nothing to fix${noted.length ? `, ${noted.length} with a note for the HoD (fix those too if you can)` : ''}.`);
 }
-console.log(failed ? `\n${failed} of ${files.length} file(s) have errors.` : `\nAll ${files.length} file(s) are OK.`);
+console.log(failed ? `\n${failed} of ${files.length} file(s) need fixing.` : `\nAll ${files.length} file(s) are OK.`);
 process.exit(failed ? 1 : 0);

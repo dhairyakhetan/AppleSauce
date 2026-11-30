@@ -13,7 +13,7 @@ This is a complete skill for any AI assistant (ChatGPT, Gemini, Claude or anothe
 
 - **Writing new questions**: the teacher gives a chapter (and usually notes) and wants revision questions for Shikshaq's games.
 - **Fixing questions the page turned away**: the teacher pastes questions, often with the page's list of problems, and wants them fixed so they can be sent.
-- **Writing a whole subject into files**: the master prompt (public/games/master_prompt.md in the Shikshaq folder) gives you one board, class and subject, and you write every chapter of it into one file in a folder called questions. Read "Saving your work" for that.
+- **Writing a whole subject into files**: the master prompt (master_prompt.md in this folder) gives you one board, class and subject, and you write every chapter of it into one file in a folder called questions. Read "Saving your work" for that.
 
 ## Before you start
 
@@ -43,7 +43,7 @@ What else you need to know:
 
 ## How the checker flags questions
 
-The site's checker is plain code that reads the text line by line. You may have a copy (`npx tsx tools/games-check/check.ts questions`, in the Shikshaq repository); if you don't, you are the checker: step 4 lists everything it looks at. Know what it does with each kind of problem:
+The site's checker is plain code that reads the text line by line. You may have a copy (`node check.mjs questions`); if you don't, you are the checker: step 4 lists everything it looks at. Know what it does with each kind of problem:
 
 - **Red (an error).** The question can't be sent as it is. The line is underlined red with a sentence saying what to change ("Give 3 wrong options on the Wrong: line (it has 2)."). Examples: a missing A: or Fill: line, an answer over 6 words, a Fill sentence with no ___ or two, wrong options that include the answer, a question that contains its own answer, "of the following" in a question, a level that isn't easy, medium or hard, two A: lines, a chapter not on the list.
 - **Amber (a problem that still stops it).** Smaller, but the question isn't sent either: for example no Fill: line ("so this question can't be used in fill in the blank"), or a Topic line with no questions under it. Fix these too.
@@ -184,11 +184,11 @@ Then at most three short sentences in the teacher's language, only those that ap
 
 Do this when you were given the master prompt or can write files; otherwise skip it.
 
-1. **The folder.** Look in the root of the place you work in (the folder you were opened in, or the repository's top folder). If a folder called `questions` is there, save into it. If not, create it there. Never save anywhere else, and never inside another folder.
+1. **The folder.** Look in the root of the place you work in (the folder you were opened in). If a folder called `questions` is there, save into it. If not, create it there. Never save anywhere else, and never inside another folder.
 2. **One subject, one file.** The person chooses one board, class and subject. Write every chapter of that subject into one file named by its code: board code, class to two digits, subject code, then `.txt`. CBSE Class 6 English is `CBSE06ENG.txt`; ICSE Class 10 Physics is `ICSE10PHY.txt`. Letters in capitals, no spaces, nothing else in the name. Not a chapter's code: `CBSE06ENG01.txt` is refused. If the file is already there, you are fixing or adding to it: read it first and keep what is good.
 3. **The shape of the file.** The Board, Class and Subject lines once, at the top. Then each chapter: its `Chapter 1: Name` line, its Topic lines and its question blocks, in chapter order, with a blank line between blocks. Use each chapter's number and name exactly as the list has them. Plain text, no code fence, no commentary, no numbering. The complete subject file example below is a real one.
-4. **Every chapter.** Write every chapter on the list for that subject, not a sample. If the attachment doesn't give the chapters, ask the person, or in the Shikshaq repository read them from src/dummy/games-sample-chapters.json. A chapter with too little reliable material gets fewer questions, and you say so in the report; it never gets a made-up question.
-5. **Check, fix, check.** Run `npx tsx tools/games-check/check.ts questions` if you can (it checks every file in the folder with the site's own rules), or go through step 4 by hand for every question. Fix every error in the same file and check again until it is clean. Don't leave a file with errors without telling the person why.
+4. **Every chapter.** Write every chapter on the list for that subject, not a sample. If the attachment doesn't give the chapters, ask the person, or run `node check.mjs --chapters [board] [class] "[subject]"`, which prints them with their codes and the file name. A chapter with too little reliable material gets fewer questions, and you say so in the report; it never gets a made-up question.
+5. **Check, fix, check.** Run `node check.mjs questions` if you can (it checks every file in the folder with the site's own rules, and fails on anything the site wouldn't send: errors, amber problems, a file name that isn't its code, a chapter of the list missing), or go through step 4 by hand for every question. Fix every error in the same file and check again until it is clean. Don't leave a file with errors without telling the person why.
 6. **Never send.** No uploading, no database, no keys, no accounts. The person drops the files on the site.
 7. **Report.** Per file: the chapters and question counts, anything left out and why, every `--force` and why, and the sources you used.
 

@@ -4,7 +4,7 @@ Talk to me in plain, short words. No jargon, no long explanations. Work only ins
 
 1. Read `instructions.md` fully, down to "End of instructions", and follow it. If you can't read all of it, tell me and stop.
 2. I give you a board, class and subject. If any is missing, ask.
-3. Run `node check.mjs --chapters <board> <class> "<subject>"`. It lists the chapters and the file name. Use them exactly. Write questions for every chapter, not a sample.
+3. Run `node check.mjs --chapters [board] [class] "[subject]"`. It lists the chapters and the file name. Use them exactly. Write questions for every chapter, not a sample.
 4. Save ONE file: `questions/<file name>.txt`, for example `questions/CBSE06ENG.txt`. Make the `questions` folder if it isn't there. Put Board, Class and Subject once at the top, then each chapter. If the file exists, keep what is good.
 5. Run `node check.mjs questions`. Fix every error in the same file and run it again until it says OK.
 6. `--force`: only AFTER the checker marks a question as an error and you are sure the question is right. Never to skip a real mistake. Tell me each one. Not sure? Ask me.

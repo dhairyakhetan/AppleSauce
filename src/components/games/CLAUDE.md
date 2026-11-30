@@ -199,19 +199,21 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   Step 3 has the same card colour as the others, with a Full screen button by its heading; the small preview's
   crossword uses at most 8 answers. Send for approval stays in view (sticky) beside the preview. The phone's "problems
   to fix" button shows only while the results are still below.
-- **Writing questions with an AI (no keys, no database)** (`public/games/master_prompt.md`, `public/games/instructions.md`,
-  `tools/games-check/`): the AI never talks to Supabase. `master_prompt.md` (run locally: it points the AI at the
-  repository's own `public/games/instructions.md`, not the website; the site's copied chatbot prompts still point at the online page) is the prompt to give an AI that can write files in the Shikshaq folder, with the board, class and subject
-  attached: it reads the skill, writes EVERY chapter of that one subject into one file named by its code (`CBSE06ENG.txt`) in a folder
-  called `questions` in the root of where it runs (created if missing), checks it, and never sends anything; the owner drops the files
-  on Write questions. `instructions.md` is now the skill (front matter `name`/`description`, version 2.0): how the site works, how
-  the checker flags questions (red, amber, notes for the HoD, what the database refuses), the five steps, saving into `questions/`, the
-  sources it trusts (the textbook, NCERT, CBSE, CISCE, NIOS, .gov.in, .nic.in, .ac.in, .edu; never forums, Q and A sites, coaching notes or
-  AI pages) and that doubts go to the owner, parts A, B and C, and complete examples (a whole subject file, which is
-  `tools/games-check/samples/CBSE10CAP.txt` and is tested to match, and a `--force` example). Chat use still works: the copied chatbot
-  prompt links to the same page. `tools/games-check/check.ts` is the site's checker as a command, no network
-  (`npx tsx tools/games-check/check.ts questions`: every `.txt` in a folder, or one file; chapters found against the list, errors with
-  what to change, notes for the HoD; exit 1 on errors). The earlier API generator, the bot-door SQL, the key and the sender were removed.
+- **Writing questions with an AI (no keys, no database)** (`public/games/instructions.md`, `tools/games-check/`): the AI never talks to
+  Supabase and nothing is sent by it. `bash tools/games-check/build-kit.sh out.zip` builds the kit: a zip with its files at the top level
+  (`CLAUDE.md`, `master_prompt.md` from `tools/games-check/kit/`, `instructions.md`, `check.mjs` and an empty `questions/`), to unpack into an
+  empty folder and open Claude in. The master prompt is short and plain: read `instructions.md`; get the chapters with
+  `node check.mjs --chapters [board] [class] "[subject]"`; write every chapter into ONE file `questions/CBSE06ENG.txt` (board code, class
+  to two digits, subject code); run `node check.mjs questions` until OK; `--force` only after a question is marked as an error and the AI is
+  sure; facts from the owner's notes, textbooks and official board, government or university sites only, doubts to the owner; never send.
+  `instructions.md` is the skill (version 2.0): how the site works, how the checker flags questions, the five steps, saving, sources, parts
+  A, B and C, and complete examples (a whole subject file, which is `tools/games-check/samples/CBSE10CAP.txt` and is tested to match, and a
+  `--force` example). It is also what the site's copied chatbot prompts link to (the online page), so it names only the kit's commands.
+  `check.ts` (bundled as `check.mjs`) is the site's own checker as a command: `--subjects`, `--chapters`, and a folder or file; it passes a
+  file only when the site would send everything in it (no red error, no amber problem, a name that is its code, every chapter of the list,
+  one subject), and prints the notes an HoD would see. Its list is `src/dummy/games-sample-chapters.json` (25 November 2026). Tests that keep
+  the prompt, the skill and the checker matching: `prompt.test.ts` and `kit.test.ts` (builds the zip, unpacks it and runs it with no
+  repository around). The API generator, the bot-door SQL, the key tool and the sender were removed.
 - **`--force`** (`format.ts`, `dbRefuses`): a line `--force` inside a question's block makes the site send that question although the
   checker called it an error: the errors on its own lines are set aside (kept on `Row.forced`, shown as a note in the list: "Sent with
   --force. The checker said: ..."). What the database itself refuses (`dbRefuses`: the same checks as `games.submit_batch` and the table's
