@@ -31,6 +31,7 @@ import { LegacyAdminRedirect, LegacyPaperApprovalRedirect } from "@/pages/admin/
 const Chatbot = lazy(() => import("@/components/Chatbot").then((m) => ({ default: m.Chatbot })));
 const ProductTourHost = lazy(() => import("@/components/ProductTour").then((m) => ({ default: m.ProductTourHost })));
 const PapersLiveAnnouncement = lazy(() => import("@/components/papers/papers-live-announcement"));
+const WhatsNewPopup = lazy(() => import("@/components/updates/WhatsNewPopup"));
 /* Index stays EAGER: it is the landing route, so code-splitting it would only
    add a round trip before first paint. Everything else is lazy - an /impeccable
    audit flagged a 474KB main chunk with 10 pages bundled in eagerly. */
@@ -49,6 +50,7 @@ const Auth = lazy(() => import("./pages/Auth"));
 const TeacherProfile = lazy(() => import("./pages/TeacherProfile"));
 const Help = lazy(() => import("./pages/Help"));
 const FAQ = lazy(() => import("./pages/FAQ"));
+const Updates = lazy(() => import("./pages/Updates"));
 const Join = lazy(() => import("./pages/Join"));
 const SubmitPaper = lazy(() => import("./pages/SubmitPaper"));
 const BankPaper = lazy(() => import("./pages/BankPaper"));
@@ -260,6 +262,8 @@ const App = () => (
               {/* Shown once, and only to a visitor who has already been through the
                   tour, so a first visit is never two announcements deep. */}
               <PapersLiveAnnouncement />
+              {/* "What's new" walk-through for HODs and admins, once per update (src/content/site-updates.ts). */}
+              <WhatsNewPopup />
             </Suspense>
             <AppShell>
             <RouteTransition>
@@ -301,6 +305,7 @@ const App = () => (
               <Route path="/more" element={<Help />} />
               <Route path="/help" element={<Navigate to="/more" replace />} />
               <Route path="/faq" element={<FAQ />} />
+              <Route path="/updates" element={<Updates />} />
               <Route path="/join" element={<Join />} />
               <Route path="/submit-a-paper" element={<SubmitPaper />} />
               <Route path="/join/apply" element={<JoinApply />} />

@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  HelpCircle, MessageCircleQuestion, Menu, User,
+  HelpCircle, MessageCircleQuestion, Menu, User, Sparkles,
   FileText, BookOpen, School, type LucideIcon,
 } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
@@ -345,6 +345,7 @@ export function Navbar() {
                 <SheetMenuRow to="/subjects" icon={BookOpen} label="Subjects" hairline />
                 <SheetMenuRow to="/schools" icon={School} label="Schools" hairline />
                 <SheetMenuRow to="/faq" icon={MessageCircleQuestion} label="FAQ" hairline />
+                <SheetMenuRow to="/updates" icon={Sparkles} label="What's new" hairline />
                 <SheetMenuRow to="/more" icon={HelpCircle} label="Help" />
               </div>
 

@@ -55,9 +55,29 @@ constraints).
 | `docs/CRAFT.md` | the craft bar: speed budgets, motion, visual system, affordances, flows, content truth, stakeholders. Audits and fixes are judged against it. |
 | `docs/SUPABASE_RUNBOOK.md` | what is left to run against the database, and what is deliberately not a migration. |
 | `docs/FIX_REQUESTS.md` | bug and edit requests raised on the site. **At the start of a session, read the `approved` ones** (the query is in that file); `waiting_for_hod` and `rejected` ones are never acted on. |
+| `src/content/site-updates.ts` | the Updates page's entries, newest first; **add one with every pull request** (see "Updates page" below). |
 | `src/components/games/CLAUDE.md` | the games team's `/games` site (writing, approving and playing revision questions, its own `games` schema in `supabase/games/`): read it before changing anything under `/games`, and follow it for that only. |
 
 ---
+
+## Updates page: every pull request adds an entry (owner, 30 Nov 2026)
+
+`/updates` ("What's new", in the footer, the mobile menu and the signed-in account menu) tells the team and the
+public what changed, so people not in touch with the owner every day can catch up. **Every pull request to `main`,
+including AppleSauce games merges and fix-only work, adds one entry at the TOP of `src/content/site-updates.ts`
+in the same pull request.** The shape and the rules are in `src/lib/site-updates.ts`; `src/lib/site-updates.test.ts`
+fails on a duplicate id, wrong order, an em or en dash, or a button to a page that does not exist.
+
+- `id: 'pr-<n>'`, `pr: <n>` (open the pull request first to get the number, then add the entry and push), `date` = the
+  day it merges (YYYY-MM-DD).
+- Plain English for a non-coder: no file, function or table names.
+- `audience`: `everyone` only if a public visitor would notice it; `hod` for HOD desk and admin features; `team` for
+  checker, games and other staff work. Hidden is display only, never a secret: write nothing private in an entry.
+- `features`: each new thing, with `body`, 2 to 4 `steps`, `where`, a `cta` button to the real page, and a drawn
+  `mockup` (list, dialog, phone, game, checklist or editor; no screenshots).
+- `fixes`: a detailed plain list, one sentence per problem fixed ("X used to happen. Now Y.").
+- `popup: true` when an HOD or admin should be walked through it: they then see a one-time "What's new" pop-up
+  (newest 3 unseen, from the last 21 days) the next time they open the site.
 
 ## Remotes and branches (current since 5 Nov 2026; older text said `shikshaq-2.0`)
 

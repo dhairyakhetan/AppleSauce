@@ -503,6 +503,7 @@ export function Footer({ expandedContent, seamFill = 'background' }: FooterProps
   const supportLinks: FooterLink[] = [
     { to: '/more', label: 'Help' },
     { to: '/faq', label: 'FAQ' },
+    { to: '/updates', label: "What's new" },
     { to: '/terms-of-service', label: 'Terms of Service' },
     { to: '/privacy-policy', label: 'Privacy Policy' },
     ...(isAdmin ? [

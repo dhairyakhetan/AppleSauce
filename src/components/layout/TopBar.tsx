@@ -3,7 +3,7 @@ import { useState, useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
   Heart, GraduationCap, Users,
-  BookMarked, type LucideIcon,
+  BookMarked, Sparkles, type LucideIcon,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -232,6 +232,7 @@ export function TopBar({ className }: { className?: string }) {
                           ))}
                         </div>
                       ))}
+                      <TopBarMenuLink to="/updates" icon={Sparkles} label="What's new" onClick={() => setMenuOpen(false)} />
                       <hr className="border-border" />
                       <button
                         onClick={async () => {
