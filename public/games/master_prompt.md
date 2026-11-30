@@ -4,13 +4,13 @@ Write revision questions for Shikshaq's games, for ONE subject of one board and 
 
 ## 1. Read the skill first
 
-Open https://www.shikshaq.in/games/instructions.md and read all of it, down to the heading "End of instructions". (If you are working inside the Shikshaq repository, read public/games/instructions.md instead.) It is the skill: how the site works, how its checker flags questions, how to write every question, where facts may come from, how to use --force, and full examples. Follow it exactly. If you can't open it, or can read only part of it, tell me and stop. Don't guess the rules.
+Open the file public/games/instructions.md in the Shikshaq folder you are working in (the repository's top folder) and read all of it, down to the heading "End of instructions". It is the skill: how the site works, how its checker flags questions, how to write every question, where facts may come from, how to use --force, and full examples. Follow it exactly. If you can't open the file, or can read only part of it, tell me and stop. Don't guess the rules.
 
 ## 2. What to write
 
 I choose the board, class and subject. They come attached after this prompt or in my message. If any of the three is missing or unclear, ask me before you start.
 
-Write questions for every chapter of that subject. The chapters (their numbers and exact names, and any topics) must match the site's list, so use the ones I attach. If none are attached: inside the Shikshaq repository, read them from src/dummy/games-sample-chapters.json; anywhere else, ask me. Never invent a chapter number or name.
+Write questions for every chapter of that subject. The chapters (their numbers and exact names, and any topics) must match the site's list, so use the ones I attach. If none are attached, read them from src/dummy/games-sample-chapters.json in this folder. Never invent a chapter number or name.
 
 ## 3. Where to save
 
@@ -23,7 +23,7 @@ Write questions for every chapter of that subject. The chapters (their numbers a
 
 ## 4. Check before you finish
 
-Check every question the way the skill's step 4 says. If you can run commands, also run this from the repository's top folder, fix every error it lists in the same file, and run it again until it says OK:
+Check every question the way the skill's step 4 says. If you can run commands, also run this from the Shikshaq folder's top level, fix every error it lists in the same file, and run it again until it says OK:
 
     npx tsx tools/games-check/check.ts questions
 

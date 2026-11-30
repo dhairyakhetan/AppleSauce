@@ -200,8 +200,8 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   crossword uses at most 8 answers. Send for approval stays in view (sticky) beside the preview. The phone's "problems
   to fix" button shows only while the results are still below.
 - **Writing questions with an AI (no keys, no database)** (`public/games/master_prompt.md`, `public/games/instructions.md`,
-  `tools/games-check/`): the AI never talks to Supabase. `master_prompt.md` (served as plain text at
-  `https://www.shikshaq.in/games/master_prompt.md`) is the prompt to give any AI that can write files, with the board, class and subject
+  `tools/games-check/`): the AI never talks to Supabase. `master_prompt.md` (run locally: it points the AI at the
+  repository's own `public/games/instructions.md`, not the website; the site's copied chatbot prompts still point at the online page) is the prompt to give an AI that can write files in the Shikshaq folder, with the board, class and subject
   attached: it reads the skill, writes EVERY chapter of that one subject into one file named by its code (`CBSE06ENG.txt`) in a folder
   called `questions` in the root of where it runs (created if missing), checks it, and never sends anything; the owner drops the files
   on Write questions. `instructions.md` is now the skill (front matter `name`/`description`, version 2.0): how the site works, how

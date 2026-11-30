@@ -13,7 +13,7 @@ This is a complete skill for any AI assistant (ChatGPT, Gemini, Claude or anothe
 
 - **Writing new questions**: the teacher gives a chapter (and usually notes) and wants revision questions for Shikshaq's games.
 - **Fixing questions the page turned away**: the teacher pastes questions, often with the page's list of problems, and wants them fixed so they can be sent.
-- **Writing a whole subject into files**: the master prompt (https://www.shikshaq.in/games/master_prompt.md) gives you one board, class and subject, and you write every chapter of it into one file in a folder called questions. Read "Saving your work" for that.
+- **Writing a whole subject into files**: the master prompt (public/games/master_prompt.md in the Shikshaq folder) gives you one board, class and subject, and you write every chapter of it into one file in a folder called questions. Read "Saving your work" for that.
 
 ## Before you start
 

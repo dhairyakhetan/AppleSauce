@@ -233,7 +233,8 @@ describe('the skill: how the site works, the checker, saving files, sources and 
   });
 
   it('the master prompt sends the AI to the skill, to a folder called questions, never to send, and says --force only after an error', () => {
-    expect(master).toContain('https://www.shikshaq.in/games/instructions.md');
+    expect(master).toContain('public/games/instructions.md in the Shikshaq folder');
+    expect(master).not.toContain('https://');
     expect(master).toContain('down to the heading "End of instructions"');
     expect(master).toMatch(/a folder called "questions"/);
     expect(master).toContain('If not, create it there.');
@@ -248,7 +249,7 @@ describe('the skill: how the site works, the checker, saving files, sources and 
     expect(existsSync('tools/games-check/check.ts')).toBe(true);
     expect(existsSync('src/dummy/games-sample-chapters.json')).toBe(true);
     expect(existsSync('public/games/instructions.md')).toBe(true);
-    for (const f of ['public/games/instructions.md', 'public/games/master_prompt.md']) expect(read('vercel.json')).toContain(`"source": "/${f.replace('public/', '')}"`);
+    expect(read('vercel.json')).toContain('"source": "/games/instructions.md"'); // the online page the site's copied chatbot prompt points to
   });
 
   it('names the sources it trusts and the ones it never does, and says to ask', () => {
