@@ -234,14 +234,14 @@ export default function WhatsAppRedirect() {
         >
           <WhatsAppIcon className="h-[38px] w-[38px] text-whatsapp-text" />
         </span>
-        <h1 className="mt-6 font-display text-[30px] font-black leading-[1.05] tracking-[-0.045em] text-[#24603D]">
+        <h1 className="mt-6 font-display text-[30px] font-black leading-[1.05] tracking-[-0.045em] text-[#24603D] dark:text-[#9FD8B5]">
           {/* 'manual' means the resolved target isn't actually a wa.me link
              (a real, pre-existing fallback path) — "Opening WhatsApp…" would
              be wrong there, so that one branch keeps its own accurate copy;
              every other status uses the entry's literal heading. */}
           {status === 'manual' ? 'Ready to message' : 'Opening WhatsApp…'}
         </h1>
-        <p className="mx-auto mt-2 max-w-[34ch] text-[15px] leading-[1.6] text-[#3E6F53]">
+        <p className="mx-auto mt-2 max-w-[34ch] text-[15px] leading-[1.6] text-[#3E6F53] dark:text-[#B3CDBD]">
           {name
             ? `Connecting you with ${name}. Fees and timings are settled directly between you two. Shikshaq takes no commission.`
             : 'Fees and timings are settled directly between you and the teacher. Shikshaq takes no commission.'}
@@ -263,7 +263,7 @@ export default function WhatsAppRedirect() {
           </Button>
         )}
 
-        <Link to={profilePath} className="tap-44 mt-2 text-[14px] font-semibold text-[#3E6F53]">
+        <Link to={profilePath} className="tap-44 mt-2 text-[14px] font-semibold text-[#3E6F53] dark:text-[#B3CDBD]">
           {name ? `Back to ${name}'s profile` : 'Back to profile'}
         </Link>
       </BentoPanel>

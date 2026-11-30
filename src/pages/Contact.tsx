@@ -229,8 +229,8 @@ export default function Contact() {
                 <WhatsAppIcon className="h-5 w-5" />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="text-[16px] font-bold text-[#24603D]">or just WhatsApp</p>
-                <p className="mt-0.5 text-[14px] text-[#3E6F53]">+91 82409 80312</p>
+                <p className="text-[16px] font-bold text-[#24603D] dark:text-[#9FD8B5]">or just WhatsApp</p>
+                <p className="mt-0.5 text-[14px] text-[#3E6F53] dark:text-[#B3CDBD]">+91 82409 80312</p>
               </div>
             </a>
           </BentoPanel>

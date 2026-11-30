@@ -1003,7 +1003,7 @@ export default function Auth() {
                  of the same reassurance under one repeated label. This names
                  the three things an account actually does and stops. */
               <div className="rounded-[20px] bg-white/[0.06] p-4">
-                <p className="text-[12px] font-bold uppercase tracking-[0.04em] text-[rgba(249,245,241,.5)]">
+                <p className="text-[12px] font-bold uppercase tracking-[0.04em] text-[rgba(249,245,241,.5)] dark:text-[rgba(249,245,241,.64)]">
                   Why sign in
                 </p>
                 <p className="mt-1.5 text-[14px] leading-[1.55] text-[rgba(249,245,241,.75)]">

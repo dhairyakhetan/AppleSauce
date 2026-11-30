@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Mail, ChevronDown, ChevronUp, FileText, GraduationCap } from 'lucide-react';
 import { Logo } from '@/components/Logo';
@@ -724,6 +725,7 @@ export function Footer({ expandedContent, seamFill = 'background' }: FooterProps
                 />
               </a>
               <span>Kolkata, West Bengal, India</span>
+              <ThemeToggle tone="onDark" />
             </div>
           </div>
         </PageContainer>

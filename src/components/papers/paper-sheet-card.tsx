@@ -115,7 +115,7 @@ function PaperSheetCard({ paper, locked = false, className }: PaperSheetCardProp
           aria-hidden
           className="absolute right-0 top-0 h-6 w-6"
           style={{
-            background: `linear-gradient(135deg, transparent 50%, ${palette.meta}33 50%)`,
+            background: `linear-gradient(135deg, transparent 50%, color-mix(in srgb, ${palette.meta} 20%, transparent) 50%)`,
           }}
         />
 
@@ -177,7 +177,7 @@ function PaperSheetCard({ paper, locked = false, className }: PaperSheetCardProp
         {/* Dashed action divider. */}
         <span
           className="mt-auto flex items-center justify-between gap-3 pt-4"
-          style={{ borderTop: `1.5px dashed ${palette.meta}55` }}
+          style={{ borderTop: `1.5px dashed color-mix(in srgb, ${palette.meta} 33%, transparent)` }}
         >
           <Link
             to={href}

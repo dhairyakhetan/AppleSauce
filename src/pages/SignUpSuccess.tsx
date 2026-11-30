@@ -75,11 +75,11 @@ export default function SignUpSuccess() {
           <span className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-[#34B268]">
             <Check className="h-[34px] w-[34px] text-white" strokeWidth={2.5} aria-hidden="true" />
           </span>
-          <h1 className="mt-[22px] font-display text-[34px] font-black leading-[1.02] tracking-[-0.045em] text-[#24603D]">
+          <h1 className="mt-[22px] font-display text-[34px] font-black leading-[1.02] tracking-[-0.045em] text-[#24603D] dark:text-[#9FD8B5]">
             {hasIntent ? 'Account ready.' : "You're in."}
           </h1>
           <h2 className="mt-3.5 text-[16px] font-bold text-foreground">Verify your email</h2>
-          <p className="mt-1.5 text-[15px] leading-[1.55] text-[#3E6F53]">
+          <p className="mt-1.5 text-[15px] leading-[1.55] text-[#3E6F53] dark:text-[#B3CDBD]">
             We sent a link to <strong className="text-foreground">{user.email}</strong>. Open it
             once and your account is confirmed. You can keep browsing in the meantime.
           </p>
@@ -93,7 +93,7 @@ export default function SignUpSuccess() {
               type="button"
               onClick={handleResend}
               disabled={resending}
-              className="flex h-11 w-full items-center justify-center rounded-lg text-[14px] font-semibold text-[#3E6F53] transition-colors duration-tap hover:text-[#24603D] disabled:opacity-disabled"
+              className="flex h-11 w-full items-center justify-center rounded-lg text-[14px] font-semibold text-[#3E6F53] dark:text-[#B3CDBD] transition-colors duration-tap hover:text-[#24603D] dark:hover:text-[#9FD8B5] disabled:opacity-disabled"
             >
               {resending ? 'Resending…' : 'Resend the email'}
             </button>

@@ -46,7 +46,7 @@ const CATEGORY_CHIPS: { key: HelpFaqCategory | 'all'; label: string }[] = [
  *  static 4-item array without silently dropping real content). */
 const GUIDE_TINTS = [
   { tint: 'bg-brand-subtle', ink: 'text-brand-deep' },
-  { tint: 'bg-mint', ink: 'text-[#24603D]' },
+  { tint: 'bg-mint', ink: 'text-[#24603D] dark:text-[#9FD8B5]' },
   { tint: 'bg-brand-blue-subtle', ink: 'text-brand-blue-deep' },
   { tint: 'bg-muted', ink: 'text-foreground' },
 ] as const;

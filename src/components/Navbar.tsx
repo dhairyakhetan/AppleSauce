@@ -1,4 +1,5 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import {
   HelpCircle, MessageCircleQuestion, Menu, User, Sparkles,
   FileText, BookOpen, School, type LucideIcon,
@@ -347,6 +348,11 @@ export function Navbar() {
                 <SheetMenuRow to="/faq" icon={MessageCircleQuestion} label="FAQ" hairline />
                 <SheetMenuRow to="/updates" icon={Sparkles} label="What's new" hairline />
                 <SheetMenuRow to="/more" icon={HelpCircle} label="Help" />
+              </div>
+
+              <div className="mt-2 flex items-center justify-between gap-3 rounded-[24px] bg-muted py-1.5 pl-4 pr-1.5">
+                <span className="text-[15px] font-semibold text-foreground">Theme</span>
+                <ThemeToggle className="bg-background" />
               </div>
 
               {/* One block per staff team the person belongs to, each with its

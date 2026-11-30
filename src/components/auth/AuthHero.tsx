@@ -46,7 +46,7 @@ type Ink = {
 const BRAND_INK: Ink = {
   fill: 'bg-brand', text: 'text-[#1F1F1F]',
   markBg: 'bg-panel', markText: 'text-[#FCFAF7]',
-  quiet: 'text-[rgba(31,31,31,.82)]', onDark: false,
+  quiet: 'text-[rgba(31,31,31,.82)] dark:text-black/80', onDark: false,
 };
 const WHATSAPP_INK: Ink = {
   fill: 'bg-whatsapp', text: 'text-whatsapp-text',
@@ -230,7 +230,7 @@ export function resolveAuthHero(intent: AuthIntent, counts: AuthHeroCounts): Aut
           <Well h={120}>
             <TeacherFragment name={intent.teacherName} subject={intent.subject} area={intent.area} />
             <span className="absolute bottom-0 right-[4%]">
-              <Pill className={`rotate-[4deg] bg-mint text-[#24603D] ${TILT}`}>Your name, or anonymous</Pill>
+              <Pill className={`rotate-[4deg] bg-mint text-[#24603D] dark:text-[#9FD8B5] ${TILT}`}>Your name, or anonymous</Pill>
             </span>
           </Well>
         ),

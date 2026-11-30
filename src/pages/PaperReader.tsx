@@ -542,7 +542,7 @@ export default function PaperReader() {
                         {Array.from({ length: 14 }).map((_, i) => (
                           <span
                             key={i}
-                            className="block whitespace-nowrap font-mono text-label font-semibold text-foreground/[.075]"
+                            className="block whitespace-nowrap font-mono text-label font-semibold text-foreground/[.075] dark:text-black/[.075]"
                             style={{ marginLeft: (i % 3) * 40 }}
                           >
                             {(user?.email || 'shikshaq')} · {openedAt.toLocaleString('en-IN')}

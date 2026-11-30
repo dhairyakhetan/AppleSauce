@@ -291,6 +291,49 @@ export function resolveSubjectFamily(subject: string | null | undefined): Subjec
   return null;
 }
 
+/* ---- Dark theme (30 Nov 2026) ----------------------------------------------
+ * The card tint, title and meta colours are returned as CSS variables with the
+ * light hex as the fallback: `var(--subject-maths-tint, #FCEBDB)`. Nothing
+ * defines those variables in the light theme, so light renders the exact hex it
+ * always did. The `.dark` block in src/index.css defines them from
+ * darkSubjectDeclarations() below (a test keeps the two in step): a near-neutral
+ * card with only a hint of the hue (15% lightness, at most 14% saturation),
+ * a pale tinted title at 82% and a grey meta at 68%, the same
+ * hue as the light colour. `solid` (icon tiles) and `badgeText` stay hex: a
+ * saturated fill reads on either ground. */
+const DARK_TINT_L = 15;
+const DARK_TINT_S_MAX = 14;
+const DARK_TEXT_S = 60;
+const DARK_TEXT_L = 82;
+const DARK_META_S = 10;
+const DARK_META_L = 68;
+
+type ThemedRole = 'tint' | 'text' | 'meta';
+
+function themed(family: SubjectFamily | 'neutral', p: SubjectPalette): SubjectPalette {
+  const v = (role: ThemedRole) => `var(--subject-${family}-${role}, ${p[role]})`;
+  return { ...p, tint: v('tint'), text: v('text'), meta: v('meta') };
+}
+
+/** The theme-aware palette of one family (use this, not paletteFromSeed, in UI). */
+export function paletteForFamily(family: SubjectFamily): SubjectPalette {
+  return themed(family, paletteFromSeed(SUBJECT_SEEDS[family]));
+}
+
+/** The `--subject-*` declarations the `.dark` block in src/index.css carries. */
+export function darkSubjectDeclarations(): string[] {
+  const lines: string[] = [];
+  for (const [family, seed] of Object.entries(SUBJECT_SEEDS)) {
+    lines.push(`--subject-${family}-tint: ${hslToHex(seed.h, Math.min(seed.s, DARK_TINT_S_MAX), DARK_TINT_L)};`);
+    lines.push(`--subject-${family}-text: ${hslToHex(seed.h, DARK_TEXT_S, DARK_TEXT_L)};`);
+    lines.push(`--subject-${family}-meta: ${hslToHex(seed.h, DARK_META_S, DARK_META_L)};`);
+  }
+  lines.push('--subject-neutral-tint: #232428;');
+  lines.push('--subject-neutral-text: #ECEDEF;');
+  lines.push('--subject-neutral-meta: #A1A3AB;');
+  return lines;
+}
+
 /**
  * Look up the palette for a subject. Case-insensitive, punctuation-insensitive,
  * and tolerant of the alias forms that exist in this codebase. Unknown subjects
@@ -298,7 +341,9 @@ export function resolveSubjectFamily(subject: string | null | undefined): Subjec
  */
 export function getSubjectPalette(subject: string | null | undefined): SubjectPalette {
   const family = resolveSubjectFamily(subject);
-  return family ? paletteFromSeed(SUBJECT_SEEDS[family]) : FALLBACK_SUBJECT_PALETTE;
+  return family
+    ? themed(family, paletteFromSeed(SUBJECT_SEEDS[family]))
+    : themed('neutral', FALLBACK_SUBJECT_PALETTE);
 }
 
 /**
@@ -316,11 +361,12 @@ export function getSubjectPalette(subject: string | null | undefined): SubjectPa
  */
 export function paletteFromKey(key: string | null | undefined): SubjectPalette {
   const k = (key ?? '').trim();
-  if (!k) return FALLBACK_SUBJECT_PALETTE;
+  if (!k) return themed('neutral', FALLBACK_SUBJECT_PALETTE);
   const names = Object.keys(SUBJECT_SEEDS) as (keyof typeof SUBJECT_SEEDS)[];
   let hash = 0;
   for (let i = 0; i < k.length; i += 1) hash = (hash * 31 + k.charCodeAt(i)) >>> 0;
-  return paletteFromSeed(SUBJECT_SEEDS[names[hash % names.length]]);
+  const family = names[hash % names.length];
+  return themed(family, paletteFromSeed(SUBJECT_SEEDS[family]));
 }
 
 export default getSubjectPalette;

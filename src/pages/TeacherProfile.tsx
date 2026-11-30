@@ -1144,7 +1144,7 @@ export default function TeacherProfile() {
                 the sticky right column below. Green WhatsApp CTA (design.md §4).
                 Handoff P-008: bg-muted -> bg-mint, radius 20 -> 30. */}
             <BentoPanel ref={primaryCtaRef} fill="mint" className="flex flex-col p-4 lg:hidden">
-              <p className="mb-[12px] text-[14px] leading-[1.55] text-[#3E6F53]">
+              <p className="mb-[12px] text-[14px] leading-[1.55] text-[#3E6F53] dark:text-[#B3CDBD]">
                 Fees and arrangements are settled directly between you and the teacher. Shikshaq takes no commission.
               </p>
               <Button

@@ -14,6 +14,8 @@
          --foreground #1F1F1F                                              */
     --background: 30 40% 96.1%;
     --foreground: 0 0% 12.2%;
+    /* `text-background` (tailwind.config.ts textColor): the cream, in both themes. */
+    --background-ink: 30 40% 96.1%;
 
     --card: 36 45.5% 97.8%;
     --card-foreground: 0 0% 12.2%;
@@ -107,8 +109,8 @@
          lift     the card, a touch higher: hover on a fine pointer only
          table, menu, popover, modal    stages 2 and 3 reuse these, same family
 
-       Light theme only: the site has no dark theme (color-scheme is pinned to
-       light below), so there is no dark twin of any of these. */
+       The dark theme (the `.dark` block below) has its own twin of each:
+       a faint light ring and a deeper black drop. */
     --shadow-ink: 31 31 31;           /* #1F1F1F, the page's own ink */
     --shadow-button:
       0 1px 2px 0 rgb(var(--shadow-ink) / 0.12),
@@ -283,6 +285,166 @@
     --sidebar-accent-foreground: 30 10% 15%;
     --sidebar-border: 35 20% 88%;
     --sidebar-ring: 30 10% 25%;
+  }
+
+  /* ---- Dark theme (30 Nov 2026; PRD "Dark mode for Shikshaq") ------------
+     `.dark` on <html>, set by next-themes and, before first paint, by the
+     script at the top of index.html. NEUTRAL, not warm: the PRD's warm
+     browns read as muddy to the owner (30 Nov 2026), so the dark ground is a
+     plain near-black with a faint cool cast:
+         page #111214   card #1B1C1F   muted #232428   hairline #2F3036
+         text #ECEDEF (14.6:1 on card)   secondary #A1A3AB (6.7:1)
+     Orange and indigo FILLS are softened (see below) so big blocks do not
+     glare; indigo as TEXT moves to #8B93FF, see `.dark .text-brand-blue`.
+     Staff screens never get this class yet (phase 2, src/lib/theme.ts).     */
+  .dark {
+    color-scheme: dark;
+
+    --background: 228 8% 7.1%;            /* #111214 */
+    --foreground: 220 8% 93%;             /* #ECEDEF */
+    --card: 225 7% 11.4%;                 /* #1B1C1F */
+    --card-foreground: 220 8% 93%;
+    --popover: 225 7% 11.4%;
+    --popover-foreground: 220 8% 93%;
+    --primary: 220 8% 93%;
+    --primary-foreground: 228 8% 7.1%;
+    --secondary: 230 7% 17.6%;            /* #2A2B30 */
+    --secondary-foreground: 220 8% 93%;
+    --muted: 228 7% 14.7%;                /* #232428 */
+    --muted-foreground: 228 6% 65%;        /* #A1A3AB, 6.7:1 on card */
+    --accent: 230 7% 17.6%;
+    --accent-foreground: 220 8% 93%;
+    /* Text on card 4.8:1; as a fill it carries the page ink (5.0:1), not white. */
+    --destructive: 0 75% 64%;
+    --destructive-foreground: 0 0% 12.2%;
+    --border: 231 7% 19.8%;               /* #2F3036 */
+    --input: 231 7% 19.8%;
+    --ring: 225 8% 80%;
+
+    --warm-page: #111214;
+    --warm-card: #1B1C1F;
+    --warm-muted: #232428;
+    --warm-band: #26272B;
+    --warm-hairline: #2F3036;
+    --warm-hairline-raised: #33343A;
+    --warm-hairline-strong: #43454C;
+    /* Lighter than the page and the cards, so the footer, the top bar and the
+       dark pills stay a visible slab instead of melting into the page. */
+    --panel-dark: #2A2B30;
+
+    --text-prose: #D4D5DA;
+    --text-secondary: #A1A3AB;
+    --text-tertiary: #979AA2;
+    --text-quaternary: #8B8D95;          /* 5.0:1 on card */
+    --mint: #1C2622;
+    --mint-solid: #2E9E5C;
+    --peach-tint: #29231E;
+
+    /* Softer fills in dark (owner, 30 Nov 2026: the full #FF8000 and #4351FF
+       blocks glared). Still clearly the brand; white on the indigo 6.3:1. */
+    --brand: 30 85% 48%;                 /* #E27912 */
+    --brand-hover: 30 85% 43%;
+    /* Pure black ink on the softer orange: 6.8:1 solid, 4.9:1 at the /75
+       tints the big orange panels use for their secondary lines. */
+    --brand-foreground: 0 0% 0%;
+    --brand-blue: 235 55% 50%;           /* #3945C6 */
+    --brand-subtle: 28 22% 14%;          /* a hint of orange, not a brown wash */
+    --brand-deep: 30 100% 68%;           /* #FFAD5C, 7.9:1 on its tint */
+    --brand-blue-subtle: 235 22% 16%;    /* a hint of indigo */
+    --brand-blue-deep: 236 100% 77%;     /* #8B93FF, 5.5:1 on its tint */
+    --brand-blue-hover: 235 62% 58%;
+
+    --mosaic-blue-bg: 210 18% 16%;
+    --mosaic-blue-text: 210 60% 82%;
+    --mosaic-mint-bg: 168 16% 15%;
+    --mosaic-mint-text: 168 50% 78%;
+    --mosaic-purple-bg: 262 16% 17%;
+    --mosaic-purple-text: 262 60% 84%;
+
+    --success: #4CAF50;
+    --success-subtle-bg: #1B2A20;
+    --success-subtle-text: #8FD19E;
+    --error-secondary-text: #A1A3AB;
+    --surface-panel-light: #222327;
+
+    /* Shadows: an ink ring vanishes on a dark page, so the ring becomes a
+       faint light hairline and the drop a deeper black. Same family, same
+       names, so every consumer moves at once. */
+    --tactile-edge: 0 0% 0%;
+    --shadow-button:
+      0 1px 2px 0 rgb(0 0 0 / 0.5),
+      0 0 0 1px rgb(255 255 255 / 0.08);
+    --shadow-button-hover:
+      0 1px 2px 0 rgb(0 0 0 / 0.55),
+      0 0 0 1px rgb(255 255 255 / 0.12);
+    --shadow-card:
+      0 0 0 1px rgb(255 255 255 / 0.07),
+      0 1px 2px 0 rgb(0 0 0 / 0.45),
+      0 3px 4px -2px rgb(0 0 0 / 0.35);
+    --shadow-card-lift:
+      0 0 0 1px rgb(255 255 255 / 0.1),
+      0 1px 2px 0 rgb(0 0 0 / 0.5),
+      0 6px 8px -4px rgb(0 0 0 / 0.45);
+    --shadow-table: 0 0 0 1px rgb(255 255 255 / 0.06);
+    --shadow-menu:
+      0 0 0 1px rgb(255 255 255 / 0.1),
+      0 1px 2px 0 rgb(0 0 0 / 0.5),
+      0 6px 12px -4px rgb(0 0 0 / 0.55);
+    --shadow-modal:
+      0 0 0 1px rgb(255 255 255 / 0.1),
+      0 1px 2px 0 rgb(0 0 0 / 0.5),
+      0 8px 16px -4px rgb(0 0 0 / 0.55);
+    --shadow-card-bone: 0 0 0 1px #2F3036, 0 10px 26px rgba(0, 0, 0, 0.4);
+    --shadow-card-mint: 0 10px 26px rgba(0, 0, 0, 0.4);
+
+    --sidebar-background: 225 7% 11.4%;
+    --sidebar-foreground: 220 8% 93%;
+    --sidebar-primary: 220 8% 93%;
+    --sidebar-primary-foreground: 228 8% 7.1%;
+    --sidebar-accent: 230 7% 17.6%;
+    --sidebar-accent-foreground: 220 8% 93%;
+    --sidebar-border: 231 7% 19.8%;
+    --sidebar-ring: 225 8% 80%;
+
+    /* Subject cards (src/lib/subject-palette.ts, darkSubjectDeclarations()). */
+    --subject-maths-tint: #2C2621;
+    --subject-maths-text: #EDCFB6;
+    --subject-maths-meta: #B6ADA5;
+    --subject-science-tint: #212C25;
+    --subject-science-text: #B6EDCD;
+    --subject-science-meta: #A5B6AC;
+    --subject-english-tint: #212C2C;
+    --subject-english-text: #B6EDED;
+    --subject-english-meta: #A5B6B6;
+    --subject-commerce-tint: #21242C;
+    --subject-commerce-text: #B6C8ED;
+    --subject-commerce-meta: #A5ABB6;
+    --subject-computer-tint: #28212C;
+    --subject-computer-text: #DAB6ED;
+    --subject-computer-meta: #B0A5B6;
+    --subject-hindi-tint: #2C2121;
+    --subject-hindi-text: #EDB6B6;
+    --subject-hindi-meta: #B6A5A5;
+    --subject-history-tint: #2C2721;
+    --subject-history-text: #EDD6B6;
+    --subject-history-meta: #B6AFA5;
+    --subject-geography-tint: #212C28;
+    --subject-geography-text: #B6EDDA;
+    --subject-geography-meta: #A5B6B0;
+    --subject-neutral-tint: #232428;
+    --subject-neutral-text: #ECEDEF;
+    --subject-neutral-meta: #A1A3AB;
+  }
+
+
+  /* Indigo as text: #4351FF is only 3.01:1 on the dark card, so text and
+     links take the lighter indigo the site already keeps for dark surfaces. */
+  .dark .bg-foreground.text-background {
+    color: hsl(var(--background));
+  }
+
+  .dark .text-brand-blue {
+    color: var(--indigo-link-on-dark);
   }
 
 }
@@ -527,7 +689,7 @@
 
   /* Solid opaque version of .glass-dark: same rule -- flat fill only. */
   .solid-dark {
-    background-color: rgb(27, 26, 24);
+    background-color: var(--panel-dark);
     color: hsl(var(--background));
   }
 
