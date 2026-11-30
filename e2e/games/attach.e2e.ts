@@ -32,7 +32,7 @@ async function drop(page: Page, files: Dropped[]) {
 
 test('dragging files over the page blurs it and says Drop files here, and dragging away removes it', async ({ page }) => {
   await openPage(page);
-  const dt = await dragOver(page, [sample('15.txt')]);
+  const dt = await dragOver(page, [sample('CBSE10CAP.txt')]);
   await expect(page.getByText('Drop files here')).toBeVisible();
   await page.dispatchEvent('body', 'dragleave', { dataTransfer: dt });
   await expect(page.getByText('Drop files here')).toHaveCount(0);
@@ -43,7 +43,7 @@ test('dragging files over the page blurs it and says Drop files here, and draggi
 
 test('two dropped subject files replace the writing sections with their counts, and nothing is fixed', async ({ page }) => {
   await openPage(page);
-  await drop(page, [sample('15.txt'), sample('85.txt')]);
+  await drop(page, [sample('CBSE10CAP.txt'), sample('CBSE10MMD.txt')]);
   await expect(page.getByRole('heading', { name: 'Your files' })).toBeVisible();
   await expect(page.getByRole('heading', { name: '1. Write' })).toBeHidden();
   await expect(page.getByRole('heading', { name: '2. Check' })).toBeHidden();
@@ -61,17 +61,17 @@ test('two dropped subject files replace the writing sections with their counts, 
 
 test('sends every question without an error, in one go', async ({ page }) => {
   await openPage(page);
-  await drop(page, [sample('15.txt')]);
+  await drop(page, [sample('CBSE10CAP.txt')]);
   await page.getByRole('button', { name: 'Send all 15 questions' }).click();
   await expect(page.locator('section[aria-labelledby="files-h"]')).toContainText('Sent 15 questions for approval');
 });
 
 test('refuses names that are not a subject number, and any file past the tenth', async ({ page }) => {
   await openPage(page);
-  await drop(page, [sample('15.txt', 'CAP.txt')]);
+  await drop(page, [sample('CBSE10CAP.txt', 'CAP.txt')]);
   await expect(page.getByRole('heading', { name: 'Your files' })).toHaveCount(0);
-  await drop(page, [sample('15.txt'), sample('15.txt', 'questions.txt')]);
-  await expect(page.getByRole('alert')).toContainText("questions.txt: name each file by its subject's number");
+  await drop(page, [sample('CBSE10CAP.txt'), sample('CBSE10CAP.txt', 'questions.txt')]);
+  await expect(page.getByRole('alert')).toContainText("questions.txt: name each file by its code");
   await page.getByRole('button', { name: 'Remove all files' }).click();
   await expect(page.getByRole('heading', { name: 'Your files' })).toHaveCount(0);
 });

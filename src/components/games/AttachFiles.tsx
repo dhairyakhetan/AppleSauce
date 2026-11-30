@@ -48,7 +48,7 @@ export function DropOverlay({ on, onFiles }: { on: boolean; onFiles: (files: Fil
         kind === 'ok' ? 'border-brand-blue' : 'border-destructive')}>
         <FileText className="size-12 text-foreground" aria-hidden />
         <p className="text-2xl font-bold text-foreground">{kind === 'ok' ? 'Drop files here' : 'Only .txt files can be dropped'}</p>
-        <p className="max-w-sm px-4 text-[15px] text-warm-prose">Up to {FILES_MAX} files, one subject each, named by the subject's number, such as 9.txt.</p>
+        <p className="max-w-sm px-4 text-[15px] text-warm-prose">Up to {FILES_MAX} files, one subject each, named by its code, such as CBSE06ENG.txt.</p>
       </div>
     </div>
   );

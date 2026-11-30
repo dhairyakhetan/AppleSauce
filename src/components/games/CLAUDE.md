@@ -224,16 +224,16 @@ ones on the device, with no AI. Brought in from the games site (`main` of
 - **Question files** (`components/games/AttachFiles.tsx`, `lib/games/subject-files.ts`): dragging files over Write questions blurs the
   page and says "Drop files here" in a dashed border (`DropOverlay`; the browser shows only a file's type while dragging, so any file
   type shows it, with "Only .txt files can be dropped" when every file has another type). A drop is read on the device (no server):
-  only `.txt` files named by a subject's number are taken (`15.txt`; the number is the subject's place in `SUBJECTS`, so 9 is Science, and
-  new subjects only go at the end so a number never changes; `subject-files.test.ts` pins them), up to 10 (the same name is fine for
-  another class), each at most 2 MB; anything else is refused with a reason. The dropped text becomes the Questions box's text as
+  only `.txt` files named by their code are taken (`CBSE06ENG.txt`: board, class to two digits and subject code, the start of every
+  chapter's code, `CBSE06ENG01`; `subjectId`/`namedId`, so no two subjects share a name and a name must be a board, class 1 to 12 and
+  subject on the site), up to 10, each at most 2 MB; anything else, including a chapter's code, is refused with a reason. The dropped text becomes the Questions box's text as
   written (`joinFiles`, with Undo) and, while files are here, `FilesPanel` replaces the Write, Check, preview and Send sections with: counts
   of files, subjects, chapters and questions; each file's board, class, subject, chapters against the list and each chapter's own code
   (`CBSE10CAP01`; every chapter of the list has a unique one, tested); its errors and notes; and "Send all N questions", which sends every
   question without an error through the usual `send`. Questions with an error stay as written and aren't sent; "Fix the errors in the box"
   shows the text marked as usual. Warnings: a name that doesn't match the file's subject, a chapter of the list missing, two subjects in one
-  file, the same subject twice. Samples: `tools/games-generate/samples/15.txt` (clean: Class 10 Computer Applications, 3 chapters) and
-  `85.txt` (Class 10 Multimedia, 4 mistakes on purpose). Tests: `subject-files.test.ts`, `e2e/games/attach.e2e.ts`.
+  file, the same subject twice. Samples: `tools/games-generate/samples/CBSE10CAP.txt` (clean: Class 10 Computer Applications, 3 chapters) and
+  `CBSE10MMD.txt` (Class 10 Multimedia, 4 mistakes on purpose). Tests: `subject-files.test.ts`, `e2e/games/attach.e2e.ts`.
 - **"Undo" messages** (`offerUndo`) are closed by the page after 7 seconds: the toast's own timer stops while the pointer is over its strip
   along the bottom, and a button just pressed often leaves it there.
 
