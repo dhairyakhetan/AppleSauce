@@ -49,33 +49,33 @@ if (!files.length) { console.error(`No .txt files in ${target}.`); process.exit(
 
 /*
  * A file passes only if the site would send everything in it: no red errors, no amber problems (an amber question isn't
- * sent either), a name that is its code, every chapter of the list present and one subject only. Notes for the HoD
- * don't stop anything.
+ * sent either), a name that is its code, every chapter of the list present and one subject only. Only what fails is
+ * printed, one line per question with its reasons, so a clean run costs one line. Notes for the HoD (never a failure) are
+ * printed only with --notes.
  */
 const list = loadList();
-let failed = 0;
+const showNotes = process.argv.includes('--notes');
+const clip = (t: string, n = 70) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+let failedFiles = 0;
+let failedQuestions = 0;
 for (const path of files) {
+  const name = basename(path);
   const text = readFileSync(path, 'utf8').replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
-  const a = describe(basename(path), text, list);
+  const a = describe(name, text, list);
   const { rows, issues } = format(text);
   const all = [...issues, ...checkList(text, rows, list).issues];
   const { byRow, general } = problemsByRow(rows, all);
-  const tag = (x: { level: string }) => (x.level === 'error' ? 'ERROR' : 'PROBLEM');
-  console.log(`\n=== ${basename(path)}: ${a.subject ? `${a.board} Class ${a.class} ${a.subject}` : 'no subject found'}, ${a.chapters.length} chapter(s)${a.onList !== null ? ` of ${a.onList} on the list` : ''}, ${a.questions} question(s)`);
-  for (const w of a.warnings) console.log(`  PROBLEM with the file: ${w}`);
+  const out: string[] = [];
+  for (const w of a.warnings) out.push(`${name}: ${w}`);
   for (const [i, xs] of byRow) {
     const r = rows[i];
-    console.log(`\nLine ${r.line} (${r.chapter_id ?? 'no chapter code'}): "${r.question}"`);
-    for (const x of xs) console.log(`  ${tag(x)} (line ${x.line}): ${x.fix ?? x.text}`);
+    out.push(`${name} line ${r.line} (${r.chapter_id ?? 'no chapter code'}) "${clip(r.question)}": ${[...new Set(xs.map((x) => x.fix ?? x.text))].join(' | ')}`);
+    failedQuestions += 1;
   }
-  for (const x of general) console.log(`\n${tag(x)} (line ${x.line}): ${x.fix ?? x.text}`);
-  const noted = rows.map((r) => ({ r, d: [...(r.forced ? [`Sent with --force. The checker said: ${r.forced.join(' ')}`] : []), ...doubts(r, rows)] })).filter((x) => x.d.length);
-  for (const { r, d } of noted) { console.log(`\nNote for the HoD, line ${r.line}: "${r.question}"`); d.forEach((x) => console.log(`  - ${x}`)); }
-  const count = all.length + a.warnings.length;
-  if (count) failed += 1;
-  console.log(count
-    ? `\n${basename(path)}: ${count} thing(s) to fix. Fix them in this same file and run this again.`
-    : `\n${basename(path)}: OK, nothing to fix${noted.length ? `, ${noted.length} with a note for the HoD (fix those too if you can)` : ''}.`);
+  for (const x of general) out.push(`${name} line ${x.line}: ${x.fix ?? x.text}`);
+  if (showNotes) for (const r of rows) { const d = [...(r.forced ? [`Sent with --force. The checker said: ${r.forced.join(' ')}`] : []), ...doubts(r, rows)]; if (d.length) out.push(`${name} line ${r.line} note for the HoD: ${d.join(' | ')}`); }
+  if (all.length || a.warnings.length) failedFiles += 1;
+  if (out.length) console.log(out.join('\n'));
 }
-console.log(failed ? `\n${failed} of ${files.length} file(s) need fixing.` : `\nAll ${files.length} file(s) are OK.`);
-process.exit(failed ? 1 : 0);
+console.log(failedFiles ? `${failedQuestions} question(s) to fix in ${failedFiles} of ${files.length} file(s). Fix them in the same files, then run this again.` : `OK: ${files.length} file(s), nothing to fix.`);
+process.exit(failedFiles ? 1 : 0);

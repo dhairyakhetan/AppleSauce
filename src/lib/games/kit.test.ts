@@ -33,14 +33,18 @@ describe('the kit', () => {
     copyFileSync('tools/games-check/samples/CBSE10MMD.txt', join(out, 'questions', 'CBSE10MMD.txt'));
     const bad = run('questions');
     expect(bad.code).toBe(1);
-    expect(bad.text).toContain('CBSE10MMD.txt: 4 thing(s) to fix');
+    expect(bad.text).toContain('3 question(s) to fix in 1 of 2 file(s)');
+    expect(bad.text).toContain('CBSE10MMD.txt line 19 (CBSE10MMD01)');
+    expect(bad.text).toContain('Give 3 wrong options on the Wrong: line (it has 2).');
+    expect(bad.text).not.toContain('CBSE10CAP'); // only what failed is printed
+    expect(run('questions/CBSE10CAP.txt').text.trim()).toBe('OK: 1 file(s), nothing to fix.');
   });
 
   it('fails what the site would not send even when it is only amber, a wrong file name, or a missing chapter', () => {
     const cap = readFileSync('tools/games-check/samples/CBSE10CAP.txt', 'utf8');
     const write = (name: string, text: string) => { mkdirSync(join(out, 'one'), { recursive: true }); copyFileSync('/dev/null', join(out, 'one', name)); execFileSync('bash', ['-c', `cat > ${JSON.stringify(join(out, 'one', name))}`], { input: text }); return run(`one/${name}`); };
-    expect(write('CBSE10CAP.txt', cap.replace(/Fill: .*\n/, '')).text).toContain('PROBLEM'); // no Fill line: amber
-    expect(write('wrong.txt', cap).text).toContain('PROBLEM with the file');
+    expect(write('CBSE10CAP.txt', cap.replace(/Fill: .*\n/, '')).code).toBe(1); // no Fill line: amber
+    expect(write('wrong.txt', cap).text).toContain('wrong.txt: The file is named wrong.txt, but its chapters are CBSE10CAP01');
     expect(write('CBSE10CAP.txt', cap.replace(/Chapter 3[^]*$/, '')).text).toContain('Chapter 3 of the list is not in this file');
   });
 
@@ -48,4 +52,20 @@ describe('the kit', () => {
     expect(readFileSync(join(out, 'instructions.md'), 'utf8')).toBe(readFileSync('public/games/instructions.md', 'utf8'));
     expect(readFileSync(join(out, 'master_prompt.md'), 'utf8')).toBe(readFileSync('tools/games-check/kit/master_prompt.md', 'utf8'));
   });
+});
+
+describe('speed', () => {
+  it('checks a subject of 3,000 questions in well under a second', () => {
+    const out = mkdtempSync(join(tmpdir(), 'kitspeed-'));
+    const zip = join(out, 'k.zip');
+    execFileSync('bash', ['tools/games-check/build-kit.sh', zip], { stdio: 'pipe' });
+    execFileSync('unzip', ['-q', zip, '-d', out]);
+    const head = 'Board: CBSE\nClass: 10\nSubject: Computer Applications\n\n';
+    const chapters = ['Networking', 'HTML', 'Cyber Ethics'].map((name, c) => `Chapter ${c + 1}: ${name}\n\n` + Array.from({ length: 80 }, (_, i) => `Q: Fact number ${c}${i} about the topic ${'abcdefghij'[i % 10]}\nA: Answer${c}x${i}\nFill: The fact number ${c}${i} is ___ in the chapter.\nWrong: Wrong${i}a; Wrong${i}b; Wrong${i}c\nLevel: easy\n`).join('\n')).join('\n');
+    mkdirSync(join(out, 'questions'), { recursive: true });
+    execFileSync('bash', ['-c', `cat > ${JSON.stringify(join(out, 'questions', 'CBSE10CAP.txt'))}`], { input: head + chapters });
+    const t = Date.now();
+    execFileSync('node', ['check.mjs', 'questions'], { cwd: out, stdio: 'pipe' });
+    expect(Date.now() - t).toBeLessThan(1500);
+  }, 60_000);
 });

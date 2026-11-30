@@ -236,6 +236,8 @@ describe('the skill: how the site works, the checker, saving files, sources and 
     expect(master).toContain('Read `instructions.md` fully, down to "End of instructions"');
     expect(master).toContain('node check.mjs --chapters [board] [class] "[subject]"');
     expect(master).toContain('node check.mjs questions');
+    expect(master).toContain('It prints only the questions that failed, each with its reason, and is very fast.');
+    expect(master).toContain("Don't check them one by one as you go.");
     expect(master).toContain('questions/CBSE06ENG.txt');
     expect(master).toContain('Make the `questions` folder if it isn\'t there.');
     expect(master).toMatch(/Never send or upload anything/);

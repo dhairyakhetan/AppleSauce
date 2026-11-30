@@ -149,7 +149,7 @@ Part C has good blocks and the common bad ones, each with the page's message and
 
 ## 4. Check every question before you reply
 
-Go through the questions one by one and check each of these in order. Fix anything that fails, then check that question again.
+Go through the questions one by one and check each of these in order. Fix anything that fails, then check that question again. (If you have `node check.mjs`, don't do this by hand: write the whole subject, then let the checker do it, as "Saving your work" says.)
 
 1. **Chapter and Topic lines**: the chapter lines are exactly as given, the question is under a Topic line, and the Topic lines follow step 1.
 2. **Complete**: Q, A, Fill, Wrong and Level are all there. A True/False question has only Q (a statement), Level, and `A: True` or `A: False` with nothing after the word.
@@ -188,7 +188,7 @@ Do this when you were given the master prompt or can write files; otherwise skip
 2. **One subject, one file.** The person chooses one board, class and subject. Write every chapter of that subject into one file named by its code: board code, class to two digits, subject code, then `.txt`. CBSE Class 6 English is `CBSE06ENG.txt`; ICSE Class 10 Physics is `ICSE10PHY.txt`. Letters in capitals, no spaces, nothing else in the name. Not a chapter's code: `CBSE06ENG01.txt` is refused. If the file is already there, you are fixing or adding to it: read it first and keep what is good.
 3. **The shape of the file.** The Board, Class and Subject lines once, at the top. Then each chapter: its `Chapter 1: Name` line, its Topic lines and its question blocks, in chapter order, with a blank line between blocks. Use each chapter's number and name exactly as the list has them. Plain text, no code fence, no commentary, no numbering. The complete subject file example below is a real one.
 4. **Every chapter.** Write every chapter on the list for that subject, not a sample. If the attachment doesn't give the chapters, ask the person, or run `node check.mjs --chapters [board] [class] "[subject]"`, which prints them with their codes and the file name. A chapter with too little reliable material gets fewer questions, and you say so in the report; it never gets a made-up question.
-5. **Check, fix, check.** Run `node check.mjs questions` if you can (it checks every file in the folder with the site's own rules, and fails on anything the site wouldn't send: errors, amber problems, a file name that isn't its code, a chapter of the list missing), or go through step 4 by hand for every question. Fix every error in the same file and check again until it is clean. Don't leave a file with errors without telling the person why.
+5. **Write first, then check once.** Write the whole subject without checking each question as you go. Then run `node check.mjs questions` if you can. It is very fast and prints only what fails: one line per question with its reasons, and anything the site wouldn't send (errors, amber problems, a file name that isn't its code, a chapter of the list missing). Fix just those questions in the same file and run it again until it says OK. Without the checker, go through step 4 by hand for every question instead. Don't leave a file with problems without telling the person why.
 6. **Never send.** No uploading, no database, no keys, no accounts. The person drops the files on the site.
 7. **Report.** Per file: the chapters and question counts, anything left out and why, every `--force` and why, and the sources you used.
 
