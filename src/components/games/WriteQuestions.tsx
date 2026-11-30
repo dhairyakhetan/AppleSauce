@@ -1,6 +1,6 @@
 import { Fragment, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowDown, Check, Copy, Send, Trash2, X } from 'lucide-react';
+import { ArrowDown, Check, ChevronDown, Copy, Send, Trash2, X } from 'lucide-react';
 import type { GamesApi, SendResult } from '@/lib/games/api';
 import { bySubject, checkBoard, checkClass, checkDetail, checkSubject, DETAIL_KEYS, detailLine, LABEL, parseNumbered, readDetails, readMeta, standardDetail, writeDetail, type DetailKey } from '@/lib/games/details';
 import { chaptersFor, checkList, isOpen, sameName } from '@/lib/games/catalog';
@@ -8,14 +8,14 @@ import { usableIn } from '@/lib/games/engine';
 import { asText, doubts, EXAMPLE, format, lineLevels, missing, problemsByRow, visibleIssues, type Issue } from '@/lib/games/format';
 import { chatbotPrompt, fixPrompt } from '@/lib/games/prompt';
 import { tidyText } from '@/lib/games/tidy';
-import { type ListChapter, type ListTopic, type Row, type SentBack } from '@/lib/games/rows';
+import { sentTogether, type ListChapter, type ListTopic, type Row, type SentBack } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { GamePreview } from './GamePreview';
 import { Guide } from './Guide';
-import { btn, chip, copyText, day, FIELD, GAME_NAMES, lineKind, LINKISH, offerUndo, plural } from './helpers';
+import { btn, chip, copyText, day, FIELD, GAME_NAMES, lineKind, LINKISH, offerUndo, plural, useLatch } from './helpers';
 import { Picker } from './Picker';
-import { ActionIcon, Labelled, RowsTable } from './shared';
+import { ActionIcon, Labelled, Reveal, RowsTable } from './shared';
 import './games.css';
 
 /* Write questions: people on the games team write questions in one format (a block per question: Q:, A:, Also:, Fill:,
@@ -27,6 +27,8 @@ import './games.css';
 
 const HINT: Record<DetailKey, string> = { board: 'CBSE', class: '10', subject: 'Science', chapter: '1: Chemical Reactions' };
 /** The example's questions: they are only for trying the page, so they are never sent while the example is loaded. */
+/** The most line buttons one problem shows before "and N more". */
+const LINE_CHIPS = 12;
 const EXAMPLE_QUESTIONS = new Set(format(EXAMPLE).rows.map((r) => r.question.toLowerCase()));
 const motion = (): ScrollBehavior => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 const SECTION = 'flex flex-col gap-4 rounded-[24px] bg-muted p-4 sm:p-6';
@@ -82,6 +84,51 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
   onRetryCatalog: () => void;
 }) {
   const [raw, setRaw] = useState('');
+  /*
+   * A dropdown pick or a topic button types its new line into the box, a letter at a time, like a person (about half a
+   * second; at once for anyone who asked for less motion). Lines it removes go at once. The box is read-only while it
+   * types, and anything that reads the text first finishes it (`settled`), so nothing ever works on half a line.
+   */
+  const rawNow = useRef(raw);
+  rawNow.current = raw;
+  const typing = useRef<{ final: string; timer: number; done?: () => void } | null>(null);
+  const [animating, setAnimating] = useState(false);
+  const settled = () => {
+    const a = typing.current;
+    if (!a) return rawNow.current;
+    clearTimeout(a.timer);
+    typing.current = null;
+    rawNow.current = a.final;
+    setRaw(a.final);
+    setAnimating(false);
+    a.done?.();
+    return a.final;
+  };
+  const typeTo = (next: string, done?: () => void) => {
+    const from = settled();
+    const was = new Set(from.split('\n'));
+    const lines = next.split('\n');
+    const typed = lines.map((l, i) => (l.trim() && !was.has(l) ? i : -1)).filter((i) => i >= 0);
+    const total = typed.reduce((n, i) => n + lines[i].length, 0);
+    const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!total || still || total > 160) { rawNow.current = next; setRaw(next); done?.(); return; }
+    const step = Math.min(28, Math.max(8, 500 / total));
+    let line = 0;
+    let at = 0;
+    const show = () => lines.map((l, i) => { const k = typed.indexOf(i); return k < 0 || k < line ? l : k > line ? '' : l.slice(0, at); }).join('\n');
+    const tick = () => {
+      at++;
+      if (at > lines[typed[line]].length) { line++; at = 0; }
+      if (line >= typed.length) { settled(); return; }
+      setRaw(show());
+      typing.current!.timer = window.setTimeout(tick, step * (0.6 + Math.random() * 0.8));
+    };
+    typing.current = { final: next, timer: 0, done };
+    setAnimating(true);
+    setRaw(show());
+    typing.current.timer = window.setTimeout(tick, step);
+  };
+  useEffect(() => () => clearTimeout(typing.current?.timer), []);
   /** The text as it was last sent: leaving the page with anything else asks first, as it isn't saved. */
   const [kept, setKept] = useState('');
   const [done, setDone] = useState('');
@@ -131,7 +178,10 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
     return () => io.disconnect();
   }, []);
 
-  const text = useDeferredValue(raw);
+  // while a pick is typing its line in, everything that reads the text (the checks, the dropdowns, the problem list)
+  // reads the finished text, so a half-typed "Board: CB" never shows an error for a moment
+  const settledText = animating && typing.current ? typing.current.final : raw;
+  const text = useDeferredValue(settledText);
   const { rows, issues: formatIssues } = useMemo(() => format(text), [text]);
   /** Moving the cursor to another line ends "still typing" there; arriving on a line shows its problems. */
   const moveCaret = (line: number) => {
@@ -142,13 +192,13 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
     if (line !== null) setCaret(line);
     setTypingLine(line);
   };
-  const details = readDetails(raw);
+  const details = readDetails(settledText);
   /**
    * The chapter lines the text last had: the autocorrect puts one back at the top if it is deleted (once the writer has
    * moved below the top lines). A pick, Clear or Try an example sets them; typing a new one replaces it.
    */
   const keep = useRef<Partial<Record<DetailKey, string>>>({});
-  useEffect(() => { for (const k of DETAIL_KEYS) if (details[k].trim()) keep.current[k] = details[k]; });
+  useEffect(() => { if (typing.current) return; for (const k of DETAIL_KEYS) if (details[k].trim()) keep.current[k] = details[k]; });
   const remember = (t: string) => { keep.current = { ...readDetails(t) }; return t; };
   const autoFix = (text: string, at: number | null, leave?: ReadonlySet<string>) => tidyText(text, { list: catalog.list ?? [], caret: at, keep: keep.current, leave });
   const gaps = missing(rows);
@@ -195,11 +245,17 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
     [all, typingLine, typingBox, raw, rows]);
   const errors = issues.filter((x) => x.level === 'error').length;
   const toFix = issues.length;
-  /** The problems to fix, one entry per line (a line can have more than one). */
-  const byLine = useMemo(() => {
-    const m = new Map<number, Issue[]>();
-    for (const x of issues) m.set(x.line, [...(m.get(x.line) ?? []), x]);
-    return [...m];
+  /** The problems to fix, one entry per message: the same problem on several lines is listed once, with every line it
+   * is on (in order of the first one). */
+  const byProblem = useMemo(() => {
+    const m = new Map<string, { level: Issue['level']; text: string; lines: number[] }>();
+    for (const x of issues) {
+      const k = `${x.level}\u0000${x.text}`;
+      const g = m.get(k) ?? { level: x.level, text: x.text, lines: [] };
+      if (!g.lines.includes(x.line)) g.lines.push(x.line);
+      m.set(k, g);
+    }
+    return [...m.values()].map((g) => ({ ...g, lines: g.lines.sort((a, b) => a - b) })).sort((a, b) => a.lines[0] - b.lines[0] || (a.level === 'error' ? 0 : 1) - (b.level === 'error' ? 0 : 1));
   }, [issues]);
 
   /**
@@ -248,8 +304,8 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
   const loadExample = () => { setAskExample(false); steady(exampleBtn.current, () => replaceAll(EXAMPLE, 'Example loaded', true)); };
 
   /** "Fix it" on a sent-back question: it goes in the Questions box with its details (the text before it can be had back with Undo). */
-  const fix = (a: SentBack) => {
-    replaceAll(asText([a]), 'Question loaded');
+  const fix = (as: SentBack[]) => {
+    replaceAll(asText(as), as.length === 1 ? 'Question loaded' : `${as.length} questions loaded`);
     setSent(null);
     box.current?.scrollIntoView({ behavior: motion(), block: 'center' });
     box.current?.focus({ preventScroll: true });
@@ -263,6 +319,7 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
   const broken = mine.filter(({ r, i }) => status(r, i));
   const stray = problems.general.filter((x) => x.level === 'error');
   const ready = sendable.length;
+  const stoppedSays = useLatch(stopped ? { broken: broken.length, mine: mine.length, stray: stray.length, ready } : null);
   // the text lives only on this page: closing or reloading it with questions not yet sent asks first
   const unsaved = own.length > 0 && raw !== kept;
   useEffect(() => {
@@ -324,7 +381,7 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
    * otherwise this Topic line goes after the line the cursor is on (or replaces it when it is empty). Either way the
    * cursor moves to the line after it, ready for the first question. */
   const addTopic = (t: ListTopic) => {
-    const lines = raw.split('\n');
+    const lines = settled().split('\n');
     const topicLine = `Topic ${t.topic_no}: ${t.name}`;
     const cur = caret >= 1 && caret <= lines.length ? caret - 1 : lines.length - 1;
     // the Topic line the cursor is under (none once a Chapter line is passed), and whether a question follows it
@@ -351,14 +408,13 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
     if (at === lines.length - 1) lines.push('');
     const next = lines.join('\n');
     const pos = lines.slice(0, at + 1).join('\n').length + 1;
-    setRaw(next);
-    requestAnimationFrame(() => {
+    typeTo(next, () => requestAnimationFrame(() => {
       const ta = box.current;
       if (!ta) return;
       ta.focus({ preventScroll: true });
       ta.setSelectionRange(pos, pos);
       moveCaret(at + 2);
-    });
+    }));
   };
 
   /**
@@ -420,17 +476,17 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
   const subjectName = checkSubject(details.subject).name;
   const boardsOn = [...new Set(list.map((c) => c.board))].sort();
   const boardOk = boardsOn.includes(boardName);
-  const classesOn = boardOk ? [...new Set(list.filter((c) => c.board === boardName).map((c) => c.class))].sort((a, b) => a - b) : [];
+  const classesOn = boardOk ? [...new Set(list.filter((c) => c.board === boardName).map((c) => c.class))].sort((a, b) => b - a) : []; // highest first
   const classOk = classNo !== null && classesOn.includes(classNo);
   const subjectsOn = classOk ? [...new Set(list.filter((c) => c.board === boardName && c.class === classNo).map((c) => c.subject))].sort(bySubject) : [];
   const subjectOk = subjectsOn.includes(subjectName);
 
   /** A pick goes into the text; the boxes after it that no longer fit (another board's class, say) are emptied. */
-  const pickDetail = (k: DetailKey, v: string) => setRaw((r) => {
+  const pickText = (r: string, k: DetailKey, v: string) => {
     let t = k === 'chapter'
       ? writeDetail(r, 'chapter', (() => { const c = listed.find((x) => String(x.chapter_no) === v); return c ? `${c.chapter_no}: ${c.name}` : ''; })())
       : writeDetail(r, k, v);
-    if (k === 'chapter') return remember(t);
+    if (k === 'chapter') return t;
     const fits = (d: Record<DetailKey, string>, upTo: 'class' | 'subject') => list.some((c) => c.board === checkBoard(d.board).name
       && c.class === checkClass(d.class).value && (upTo === 'class' || c.subject === checkSubject(d.subject).name));
     let d = readDetails(t);
@@ -441,8 +497,40 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
     const typedCh = parseNumbered(d.chapter, 'chapter');
     // a chapter on the list for the new pick stays, also one written with its number only ("Chapter 4")
     if (d.chapter && !chaptersFor(list, d.board, d.class, d.subject).some((c) => c.chapter_no === typedCh.no && (!typedCh.name || sameName(c.name, typedCh.name)))) t = writeDetail(t, 'chapter', '');
-    return remember(t);
-  });
+    return t;
+  };
+
+  /**
+   * A pick that changes a detail already set (another chapter, say) when the box has questions of the writer's own asks
+   * whether to clear them; the example's questions, or none, are cleared without asking.
+   */
+  const [askChange, setAskChange] = useState<{ k: DetailKey; v: string } | null>(null);
+  const shownChange = useLatch(askChange);
+  // the example and the errors popups also keep their words as they close (replacing or removing changes them at once)
+  const exampleSays = useLatch(askExample ? own.length : null);
+  // what it says, as it was when it asked (Clear empties the box while the popup is still closing)
+  const changeSays = useLatch(askChange ? { n: own.length, chapter: details.chapter.trim() } : null);
+  const applyPick = (k: DetailKey, v: string, clear: boolean) => {
+    setAskChange(null);
+    const now = settled();
+    if (clear && headOf(now).trim() !== now.trim()) {
+      const head = headOf(now);
+      replaceAll(head, example ? 'Example cleared' : 'Questions cleared');
+      rawNow.current = head;
+      typeTo(remember(pickText(head, k, v)));
+      return;
+    }
+    typeTo(remember(pickText(now, k, v)));
+  };
+  const pickDetail = (k: DetailKey, v: string) => {
+    const now = settled();
+    const next = pickText(now, k, v);
+    if (next === now) return;
+    const changing = !!readDetails(now)[k].trim() && readDetails(next)[k] !== readDetails(now)[k];
+    if (!changing || !rows.length) { applyPick(k, v, false); return; }
+    if (own.length) setAskChange({ k, v });
+    else applyPick(k, v, true);
+  };
 
   /** One dropdown. `needs`: the box to fill in first (it says so, and on hover), or null when it can be used. */
   const listField = (k: DetailKey, options: { value: string; label: string; meta?: string; tone?: 'good' }[], value: string, needs: string | null, wide?: string) => {
@@ -548,7 +636,7 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
 
           <div className="flex flex-col gap-1.5">
             <label htmlFor="q" className="text-[12px] font-semibold text-warm-secondary">Questions</label>
-            <Editor value={raw} onChange={(t) => { if (!t.trim()) keep.current = {}; setRaw(t); }} onPaste={(all) => { setBatch((b) => b + 1); if (all) { setExample(false); keep.current = {}; } }} onTyping={typedOn} issues={issues} boxRef={box} caret={caret} setCaret={moveCaret} onTopLine={followBox} autoFix={autoFix} />
+            <Editor value={raw} readOnly={animating} onChange={(t) => { if (!t.trim()) keep.current = {}; setRaw(t); }} onPaste={(all) => { setBatch((b) => b + 1); if (all) { setExample(false); keep.current = {}; } }} onTyping={typedOn} issues={issues} boxRef={box} caret={caret} setCaret={moveCaret} onTopLine={followBox} autoFix={autoFix} />
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" ref={exampleBtn} className={btn('card')} onClick={() => (own.length ? setAskExample(true) : loadExample())}>Try an example</button>
@@ -584,27 +672,22 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
                 {toFix - errors > 0 && <span className="flex items-center gap-1.5 text-[13px] text-warm-secondary"><span className="size-2 rounded-full bg-brand" aria-hidden />{toFix - errors} amber</span>}
               </p>
               <ul className="mt-2 flex flex-col gap-2">
-                {byLine.slice(0, 50).map(([line, xs]) => {
-                  const worst = xs.some((x) => x.level === 'error') ? 'error' : 'warn';
-                  return (
-                    <li key={line} className="flex items-start gap-2.5">
-                      <button type="button" onClick={() => goTo(line)} aria-label={`Line ${line}: go to it`}
-                        className={cn('mt-px shrink-0 rounded-full px-2 py-0.5 text-[12px] font-bold tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
-                          worst === 'error' ? 'bg-destructive text-destructive-foreground hover:bg-destructive/85' : 'bg-brand text-foreground hover:bg-brand/85')}>
-                        Line {line}
-                      </button>
-                      <div className="flex flex-col gap-1 text-foreground">
-                        {xs.map((x, j) => (
-                          <p key={`${j}|${x.text}`} className="flex items-start gap-1.5">
-                            {xs.length > 1 && <span className={cn('mt-2 size-1.5 shrink-0 rounded-full', x.level === 'error' ? 'bg-destructive' : 'bg-brand')} aria-hidden />}
-                            <span>{x.text}</span>
-                          </p>
-                        ))}
-                      </div>
-                    </li>
-                  );
-                })}
-                {byLine.length > 50 && <li className="text-warm-secondary">and problems on {byLine.length - 50} more lines</li>}
+                {byProblem.slice(0, 50).map((g) => (
+                  <li key={`${g.level}|${g.text}`} className="flex flex-col gap-1">
+                    <div className="flex flex-wrap gap-1">
+                      {g.lines.slice(0, LINE_CHIPS).map((line) => (
+                        <button key={line} type="button" onClick={() => goTo(line)} aria-label={`Line ${line}: go to it`}
+                          className={cn('rounded-full px-2 py-0.5 text-[12px] font-bold tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+                            g.level === 'error' ? 'bg-destructive text-destructive-foreground hover:bg-destructive/85' : 'bg-brand text-foreground hover:bg-brand/85')}>
+                          Line {line}
+                        </button>
+                      ))}
+                      {g.lines.length > LINE_CHIPS && <span className="px-1 py-0.5 text-[12px] font-semibold text-warm-secondary">and {g.lines.length - LINE_CHIPS} more</span>}
+                    </div>
+                    <p className="text-foreground">{g.text}</p>
+                  </li>
+                ))}
+                {byProblem.length > 50 && <li className="text-warm-secondary">and {plural(byProblem.length - 50, 'more problem')}</li>}
               </ul>
             </div>
           )}
@@ -612,7 +695,7 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
 
           <div ref={tableBox} className="rounded-2xl bg-card p-3 sm:p-4 lg:max-h-[640px] lg:overflow-y-auto lg:overscroll-contain">
             {rows.length ? (
-              <RowsTable key={batch} rows={rows} problem={status} doubts={(r) => doubts(r)} doubtsLabel="Sent with a note for the HoD"
+              <RowsTable key={batch} rows={rows} problem={status} doubts={(r) => doubts(r, rows)} doubtsLabel="Sent with a note for the HoD"
                 games={(r) => usableIn({ id: String(r.line), question: r.question, answer: r.answer, also: r.also, fill: r.fill, wrong: r.wrong_options }).map((t) => GAME_NAMES[t])} />
             ) : <p className="py-6 text-center text-[14px] text-warm-secondary">Your questions will appear here.</p>}
           </div>
@@ -655,11 +738,24 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
           )}
           {sendError && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">Couldn't send: {sendError}</p>}
         </form>
+        <Dialog open={!!askChange} onOpenChange={(o) => { if (!o) setAskChange(null); }}>
+          <DialogContent className="max-w-md rounded-2xl bg-card">
+            <DialogTitle>Clear your questions for the new {shownChange ? LABEL[shownChange.k].toLowerCase() : 'chapter'}?</DialogTitle>
+            <DialogDescription>
+              The Questions box has {plural(changeSays?.n ?? 0, 'question')} for {changeSays?.chapter ? `Chapter ${changeSays.chapter}` : 'the details chosen now'}. Clear {changeSays?.n === 1 ? 'it' : 'them'} to start on the new one, or keep {changeSays?.n === 1 ? 'it' : 'them'} under the new details. Clearing can be undone for a few seconds.
+            </DialogDescription>
+            <div className="flex flex-col gap-2 sm:flex-row-reverse">
+              <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => askChange && applyPick(askChange.k, askChange.v, true)}>Clear and change</button>
+              <button type="button" className={btn('card', 'w-full sm:w-auto')} onClick={() => askChange && applyPick(askChange.k, askChange.v, false)}>Keep them</button>
+              <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => setAskChange(null)}>Cancel</button>
+            </div>
+          </DialogContent>
+        </Dialog>
         <Dialog open={askExample} onOpenChange={setAskExample}>
           <DialogContent className="max-w-md rounded-2xl bg-card">
             <DialogTitle>Replace your questions with the example?</DialogTitle>
             <DialogDescription>
-              The {plural(own.length, 'question')} in the Questions box will be replaced by the example. You can undo it for a few seconds afterwards.
+              The {plural(exampleSays ?? 0, 'question')} in the Questions box will be replaced by the example. You can undo it for a few seconds afterwards.
             </DialogDescription>
             <div className="flex flex-col gap-2 sm:flex-row-reverse">
               <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={loadExample}>Replace with the example</button>
@@ -671,12 +767,12 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
           <DialogContent className="max-w-lg rounded-2xl bg-card">
             <DialogTitle>There are errors in the questions</DialogTitle>
             <DialogDescription>
-              {broken.length ? `${broken.length} of ${plural(mine.length, 'question')} can't be sent as ${broken.length === 1 ? 'it is' : 'they are'}` : 'Some lines can\'t be read'}
-              {broken.length > 0 && stray.length > 0 && `, and ${plural(stray.length, 'other line')} can't be read`}. Check says what is wrong with each.
+              {stoppedSays?.broken ? `${stoppedSays.broken} of ${plural(stoppedSays.mine, 'question')} can't be sent as ${stoppedSays.broken === 1 ? 'it is' : 'they are'}` : 'Some lines can\'t be read'}
+              {!!stoppedSays?.broken && !!stoppedSays.stray && `, and ${plural(stoppedSays.stray, 'other line')} can't be read`}. Check says what is wrong with each.
             </DialogDescription>
             <div className="flex flex-col gap-2">
               <button type="button" className={btn('brand', 'w-full')} disabled={!ready || sending} onClick={removeAndSend}>
-                <Trash2 aria-hidden />{ready ? `Remove those and send ${plural(ready, 'question')}` : 'Nothing left to send'}
+                <Trash2 aria-hidden />{stoppedSays?.ready ? `Remove those and send ${plural(stoppedSays.ready, 'question')}` : 'Nothing left to send'}
               </button>
               <button type="button" className={btn('dark', 'w-full')} onClick={() => void copy('fix', fixPrompt(raw, rows, all))}>
                 <ActionIcon done={done === 'fix'}><Copy /></ActionIcon>Copy prompt to fix them
@@ -707,7 +803,7 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
 function SentBackPanel({ panelRef, alerts, open, setOpen, focus, onSeen, onDismiss, onRetry, onFix }: {
   panelRef: RefObject<HTMLElement>;
   alerts: Alerts; open: boolean; setOpen: (o: boolean) => void; focus: string[];
-  onSeen: (ids: string[]) => void; onDismiss: (ids: string[], gone?: boolean) => void; onRetry: () => void; onFix: (a: SentBack) => void;
+  onSeen: (ids: string[]) => void; onDismiss: (ids: string[], gone?: boolean) => void; onRetry: () => void; onFix: (as: SentBack[]) => void;
 }) {
   const list = alerts.list ?? [];
   const unseen = list.filter((a) => !a.seen);
@@ -722,6 +818,8 @@ function SentBackPanel({ panelRef, alerts, open, setOpen, focus, onSeen, onDismi
   }, [open, unseenIds, onSeen]);
   useEffect(() => { if (!open) setFresh(new Set()); }, [open]);
   const pointAt = new Set(focus);
+  /** The batches whose questions are shown ("Show the N questions"). */
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   if (alerts.error && !alerts.list) {
     return (
@@ -743,43 +841,77 @@ function SentBackPanel({ panelRef, alerts, open, setOpen, focus, onSeen, onDismi
         </h2>
         <button type="button" className={btn('card')} aria-expanded={open} aria-controls="back-list" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'See why'}</button>
       </div>
-      {!open && (
+      {/* the summary shrinks away as the list grows, so nothing below jumps */}
+      <Reveal open={!open}>
         <p className="mt-1 text-[14px] text-warm-prose">
           {!waitingFix ? (list.length === 1 ? 'It has been sent again.' : 'All of them have been sent again.')
             : waitingFix === list.length ? (list.length === 1 ? 'It needs fixing.' : list.length === 2 ? 'Both need fixing.' : `All ${list.length} need fixing.`)
             : `${waitingFix} of ${list.length} ${waitingFix === 1 ? 'needs' : 'need'} fixing.`}
         </p>
-      )}
-      {open && (
+      </Reveal>
+      <Reveal open={open}>
         <ul id="back-list" className="mt-3 flex flex-col gap-2">
-          {list.map((a) => (
-            <li key={a.id} className={cn('relative flex flex-col gap-1 rounded-2xl bg-card p-4 pr-12 text-[14px]', pointAt.has(a.id) && 'ring-2 ring-brand')}>
-              <button type="button" aria-label="Remove from this list" title="Remove from this list"
-                className="absolute right-2 top-2 flex size-9 items-center justify-center rounded-full text-warm-secondary transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                onClick={() => { onSeen([a.id]); onDismiss([a.id]); offerUndo('Removed from the list', () => onDismiss([a.id], false)); }}>
-                <X className="size-4" aria-hidden />
-              </button>
-              <p className="text-[12px] text-warm-meta">
-                {[a.chapter_no !== null && `Chapter ${a.chapter_no}`, a.chapter].filter(Boolean).join(': ')}{a.topic && ` · ${a.topic}`}
-                {fresh.has(a.id) && <span className="ml-2 rounded-full bg-brand px-1.5 py-0.5 text-[11px] font-bold text-foreground">New</span>}
-              </p>
-              <p className="text-foreground">{a.question}</p>
-              <p className="font-semibold text-foreground">{a.answer}</p>
-              <p className="rounded-xl bg-brand-subtle px-3 py-2 text-foreground"><b>Why:</b> {a.note}</p>
-              <p className="text-[12px] text-warm-meta">
-                Sent back by {a.reviewer}{a.reviewedAt && `, ${day(a.reviewedAt)}`}.
-                {a.now && (a.now === 'approved' ? ' Since sent again, and approved.' : ' Since sent again, and waiting for an HoD.')}
-              </p>
-              {!a.now && <button type="button" className={chip('dark', 'mt-1 w-fit')} onClick={() => onFix(a)}>Fix it in the Questions box</button>}
-            </li>
-          ))}
+          {sentTogether(list).map((g) => {
+            const a = g[0];
+            const ids = g.map((x) => x.id);
+            const toFix = g.filter((x) => !x.now);
+            const remove = () => { onSeen(ids); onDismiss(ids); offerUndo(g.length === 1 ? 'Removed from the list' : `${g.length} questions removed from the list`, () => onDismiss(ids, false)); };
+            const chapters = uniq(g.map((x) => [x.chapter_no !== null && `Chapter ${x.chapter_no}`, x.chapter].filter(Boolean).join(': ')));
+            return (
+              <li key={ids.join(',')} className={cn('relative flex flex-col gap-1 rounded-2xl bg-card p-4 pr-12 text-[14px]', g.some((x) => pointAt.has(x.id)) && 'ring-2 ring-brand')}>
+                <button type="button" aria-label="Remove from this list" title="Remove from this list"
+                  className="absolute right-2 top-2 flex size-9 items-center justify-center rounded-full text-warm-secondary transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                  onClick={remove}>
+                  <X className="size-4" aria-hidden />
+                </button>
+                <p className="text-[12px] text-warm-meta">
+                  {chapters.join(' · ')}{g.length === 1 && a.topic && ` · ${a.topic}`}
+                  {g.some((x) => fresh.has(x.id)) && <span className="ml-2 rounded-full bg-brand px-1.5 py-0.5 text-[11px] font-bold text-foreground">New</span>}
+                </p>
+                {g.length === 1 ? (
+                  <>
+                    <p className="text-foreground">{a.question}</p>
+                    <p className="font-semibold text-foreground">{a.answer}</p>
+                  </>
+                ) : (
+                  <p className="font-semibold text-foreground">{g.length} questions from one batch, sent back together</p>
+                )}
+                <p className="rounded-xl bg-brand-subtle px-3 py-2 text-foreground"><b>Why:</b> {a.note}</p>
+                {g.length > 1 && (
+                  <div className="text-[13px]">
+                    <button type="button" className={cn(LINKISH, 'flex items-center gap-1')} aria-expanded={expanded.has(ids[0])}
+                      onClick={() => setExpanded((e) => { const n = new Set(e); if (n.has(ids[0])) n.delete(ids[0]); else n.add(ids[0]); return n; })}>
+                      <ChevronDown aria-hidden className={cn('size-3.5 transition-transform duration-200', expanded.has(ids[0]) && 'rotate-180')} />
+                      {expanded.has(ids[0]) ? 'Hide' : 'Show'} the {g.length} questions
+                    </button>
+                    <Reveal open={expanded.has(ids[0])}>
+                      <ol className="mt-1 flex list-decimal flex-col gap-0.5 pl-5 text-warm-prose">
+                        {g.map((x) => <li key={x.id}>{x.question} <b className="text-foreground">{x.answer}</b>{x.now && <span className="text-warm-meta"> (sent again)</span>}</li>)}
+                      </ol>
+                    </Reveal>
+                  </div>
+                )}
+                <p className="text-[12px] text-warm-meta">
+                  Sent back by {a.reviewer}{a.reviewedAt && `, ${day(a.reviewedAt)}`}.
+                  {g.length === 1 ? (a.now && (a.now === 'approved' ? ' Since sent again, and approved.' : ' Since sent again, and waiting for an HoD.'))
+                    : toFix.length < g.length && ` ${g.length - toFix.length} of them since sent again.`}
+                </p>
+                {toFix.length > 0 && (
+                  <button type="button" className={chip('dark', 'mt-1 w-fit')} onClick={() => onFix(toFix)}>
+                    {toFix.length === 1 ? 'Fix it in the Questions box' : `Fix ${toFix.length === g.length ? 'them' : `the ${toFix.length} still to fix`} in the Questions box`}
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
-      )}
+      </Reveal>
     </section>
   );
 }
 
 const uniq = <T,>(xs: T[]) => [...new Set(xs)];
+
 /** The chosen value if it is one of the options; the only option when there is just one. */
 const fit = <T,>(v: T, options: T[]) => (options.includes(v) ? v : options.length === 1 ? options[0] : undefined);
 
@@ -806,7 +938,7 @@ function ChapterPicker({ open, setOpen, catalog, start, onCopy }: {
 
   const boards = uniq(list.map((c) => c.board)).sort();
   const board = fit(pick.board, boards);
-  const classes = uniq(list.filter((c) => c.board === board).map((c) => c.class)).sort((a, b) => a - b);
+  const classes = uniq(list.filter((c) => c.board === board).map((c) => c.class)).sort((a, b) => b - a); // highest first
   const cls = fit(Number(pick.cls), classes);
   const subjects = uniq(list.filter((c) => c.board === board && c.class === cls).map((c) => c.subject)).sort(bySubject);
   const subject = fit(pick.subject, subjects);
@@ -870,8 +1002,10 @@ function fixedLines(old: string, next: string): string[] {
   return out;
 }
 
-function Editor({ value, onChange, onPaste, onTyping, issues, boxRef, caret, setCaret, onTopLine, autoFix }: {
+function Editor({ value, readOnly, onChange, onPaste, onTyping, issues, boxRef, caret, setCaret, onTopLine, autoFix }: {
   value: string;
+  /** A pick or topic button is typing its line in. */
+  readOnly?: boolean;
   onChange: (v: string) => void;
   /** A paste; `all` when it replaces all the text (or the box was empty). */
   onPaste: (all: boolean) => void;
@@ -904,7 +1038,7 @@ function Editor({ value, onChange, onPaste, onTyping, issues, boxRef, caret, set
   const declined = useRef<string | null>(null);
   const runFix = (focused: boolean) => {
     const ta = boxRef.current;
-    if (!ta || !autoFix) return;
+    if (!ta || !autoFix || ta.readOnly) return;
     // the box is back to the text from before the last fix (Ctrl+Z): those lines are left as the writer wants them
     if (lastFix.current && ta.value === lastFix.current.before) {
       for (const l of lastFix.current.lines) leave.current.add(l);
@@ -1024,7 +1158,7 @@ function Editor({ value, onChange, onPaste, onTyping, issues, boxRef, caret, set
             {'​'}
           </div>
         </div>
-        <textarea id="q" ref={boxRef} spellCheck={false} value={value} aria-invalid={errors > 0} aria-describedby="caret-note"
+        <textarea id="q" ref={boxRef} spellCheck={false} value={value} readOnly={readOnly} aria-busy={readOnly || undefined} aria-invalid={errors > 0} aria-describedby="caret-note"
           onChange={(e) => {
             onChange(e.target.value);
             // Ctrl+Z on a fix: the browser leaves the restored text selected, and the next key would replace it; the

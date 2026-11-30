@@ -78,7 +78,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   (one number and one name per topic). `lib/games/catalog.ts` checks the
   Questions box against it as people write (the database refuses the rest
   anyway); Board, Class, Subject and Chapter are dropdowns of what is on
-  the list (typing boxes only if the list can't load), each waiting for the one before (greyed out, "Select Board first" on hover),
+  the list (typing boxes only if the list can't load; classes highest first, here and on every games page), each waiting for the one before (greyed out, "Select Board first" on hover),
   the Chapter dropdown showing how many approved questions each chapter has; the topics become buttons.
 - **Dummy mode:** `?dummy=1` on any `/games` page, or the preview toggle's
   "Games team" buttons, runs the real pages against
@@ -87,6 +87,10 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   electives and skill subjects less the rarest removed on 25 November 2026), so the Board dropdown's counts are the real
   list's. The made-up questions and their topics sit on real chapters of it (`HOMES` in `games-fake-api.ts`: for example
   the made-up Heat is the list's Heat Transfer in Nature), and their header lines are rewritten to match (`MOVED`).
+  It starts with something for every part: approved questions the games play with; waiting batches, one of them
+  (Meera Iyer's ISC Class 12 Physics, `WAITING_PHYSICS`) mostly fine but with one of each "Please check" note, so
+  Approve all asks first and the flagged box has work; and questions sent back to you, two on their own and three sent
+  back together with one reason (`SENT_BACK_REACTIONS`), which Write questions shows as one batch.
   The tests start with the made-up chapters only (`createFakeGamesApi(false, false)`).
   Dummy mode is in its own chunk loaded only in the test build, so none of this reaches the live site.
   Its banner switches between admin, HoD, member, not on the team, and signed
@@ -107,9 +111,50 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   send" or "Copy prompt to fix them" (`fixPrompt` in `prompt.ts`).
 - **What the page can't be sure of goes to the HoD** (`doubts` in `format.ts`): an answer that may be two
   answers ("Kolkata or Calcutta"), "in the map" or "from the table", a full stop on only some of the answer and
-  options, a wrong option that contains the answer. These don't stop a question: Write questions shows "Sent with
+  options, a wrong option that contains the answer (only for answers made of words: a formula option such as "kq/r^2"
+  holding "kq/r" is plainly wrong, and "dV/dr" isn't two answers), an answer that repeats a word next to the ___ so it
+  doesn't fit the gap (`fillGap`: the word before the ___ is the answer's first word, or the word after it is in the
+  answer), an answer much longer than every wrong option, an answer and options that write × and x (or ² and ^)
+  differently, a True/False statement with "always", "never" or "only", and two questions in one topic with the same
+  answer (`doubts(r, others)`, with the batch or the Questions box as `others`). These don't stop a question: Write questions shows "Sent with
   a note for the HoD", and Approve questions works out the same notes from the question and shows "Please check".
-  Nothing is stored, so it needs no database change. Clear mistakes stay errors.
+  Each note says, in plain words, what it found (quoting the answer or option), why it matters and what to do ("The
+  wrong option "-1.6 x 10^-20" uses the letter "x", while the answer and the other options use the times sign "×". In
+  multiple choice it is easy to rule out, so write them all the same way."). The × and x (or ² and ^) note says which is
+  the odd one out: only an answer written differently from every wrong option gives the answer away; a wrong option
+  written differently is only easy to rule out. It names each in words, as the letter x and × look the same at 12px. a question with two or more
+  notes shows them as a numbered list (`RowsTable` in `shared.tsx`).
+  Nothing is stored, so it needs no database change. Clear mistakes stay errors. On Approve questions a cross clears a
+  question's notes until the page is opened again (`cleared`, in memory only); "Approve all" on a batch with flagged
+  questions asks first (View them, Approve all anyway); the flagged box shows only those, with Clear all and Send all
+  back (one typed reason), then what was done, with Approve all the rest and Undo. The asking and the flagged box are
+  one popup whose steps change in place (`Morph` in `shared.tsx`: the box eases to its new size and the new step rises
+  in), so nothing closes and opens again in between. Each batch has Copy batch (its
+  questions as text, any size: a browser can't put a file on the clipboard).
+- **Try the games** (`TryGames.tsx`, `Revise.tsx` full size): the same Board, Class, Subject and Chapter dropdowns as Write
+  questions (`Picker`), listing only chapters with enough approved questions for at least one game (`playable`), highest
+  class first and opening there. With none, it plays the page's own example (its good questions) and says "(demo mode)"
+  (`demoQuestions`); dummy mode's banner has "No approved questions" to see it. How the games play (`GameView.tsx`): in
+  the crossword and fill in the blank nothing is marked while answers are being typed; once every square or gap is
+  filled they are all checked at once (the crossword says how many letters are wrong and checks again as they are
+  changed; fill in the blank's Check answers, or Enter on the last gap). Enter goes to the next clue or gap not yet
+  answered (Shift+Enter back, in the crossword), and finishing a crossword word goes on to the next one. The clue being
+  answered is a light line just above the grid. In the word search a rounded highlight follows the finger between
+  letters along the nearest of the eight directions, settles on whole letters on letting go, stays round each word found
+  in its colour, and fades out red on a miss. Matching and multiple choice still answer at once (a tap is the answer).
+  The crossword's clue line is `w-0 min-w-full` (as wide as the grid, never widening its column) and two lines tall at
+  least, so the clue list and the grid don't move as the clue changes. Multiple choice shows each question as its own
+  card ("3 of 10") with lettered options (A, B, C…) on cards of their own. Matching shows two headed columns, Questions numbered
+  1, 2… and Answers lettered A, B…; either side can be picked first, the other side then waits (dashed edges); a
+  matched pair takes one colour on both sides (any but the bright blue of a picked card, `PAIR_COLOURS`) and each shows
+  its partner's label ("→ G", "← 1"); a wrong pair flashes red with a small shake.
+  The layout pass (unslop, 27 November 2026): the crossword and word search grids size their squares to the card's
+  width (`.games-fit`, a container in `games.css`, and `100cqw` in `--cell`), so on a phone they fit inside the card
+  instead of running off it; the crossword's clue numbers are at least 9px. The four dropdowns sit two a row on a
+  phone (Subject and Chapter full width) and four a row from `sm`. The five game tabs are one row that scrolls sideways
+  on a narrow screen, with New puzzle beside it. Each game's instruction is one short sentence or two. An empty Fill
+  gap is a grey box that turns white with a blue edge when typed in. `play.e2e.ts` checks the fit and the one row at
+  390px.
 - **Nothing is guessed from a question.** Each game uses only what was written
   for it: `Also` lines are the only other answers that count, `Fill` is the
   only fill-in sentence, `Wrong` the only multiple-choice options
@@ -135,13 +180,20 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   A green, Also teal, Fill blue, Wrong orange-brown, Level light grey; labels a little lighter). The textarea's text is
   see-through and the copy behind it (`games-backdrop` in `WriteQuestions.tsx`, `lineKind` in `helpers.ts`) is what shows, so the copy
   must keep exactly the textarea's font, padding and width: no bold, no other font size.
-- **Write questions, small behaviours:** Clear (and "Start a new batch") removes the questions but keeps the chapter
+- **Write questions, small behaviours:** a dropdown pick or a topic button types its line into the box a letter at a
+  time (`typeTo`, about half a second, at once with reduced motion; the box is read-only meanwhile, and anything that
+  reads the text finishes it first with `settled`). Changing a Board, Class, Subject or Chapter already set when the box
+  has questions of the writer's own asks "Clear your questions for the new chapter?" (Clear and change, with Undo; Keep
+  them; Cancel); the example's questions, or none, are cleared without asking. Setting a detail for the first time
+  never asks. Clear (and "Start a new batch") removes the questions but keeps the chapter
   lines; Try an example asks first when the box has questions of your own (Undo works either way); both keep the
   pressed button where it was on screen (`steady`), so the page never jumps. Topic buttons show a tick and how many
   questions are under each topic. In the preview, a greyed-out game's tab says on hover what it needs, and tapping it says so under the tabs (for phones).
 - **Write questions, the layout pass (unslop):** a cross on each sent-back question removes it from the list for good
   on that device (kept in `localStorage` under `games.sentBack.dismissed` by `pages/Games.tsx`, which leaves them out
-  of the list and the tab's count; the database has no place for it). A removed one comes back only when the same question is sent again unchanged (the send says so, with "See why"). The problem list has one entry per line, the
+  of the list and the tab's count; the database has no place for it). A removed one comes back only when the same question is sent again unchanged (the send says so, with "See why"). Questions of one batch sent back together with one reason (same reason, same moment: `sentTogether` in `rows.ts`)
+  are one entry, with the reason, "Show the N questions" and "Fix them in the Questions box". The list is checked again
+  each time Write questions is opened. The problem list has one entry per line, the
   line number coloured red or amber and the text dark; clicking it centres the whole question in the box (measured on
   the copy behind the box, as lines wrap). Under each result only the games it is left out of ("Not in: Word search").
   Step 3 has the same card colour as the others, with a Full screen button by its heading; the small preview's
@@ -149,9 +201,25 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   to fix" button shows only while the results are still below.
 - **Browser tests:** `npm run e2e` (Playwright, `playwright.config.ts`, files in `e2e/games/*.e2e.ts`) starts the dev
   server with the preview tools on and a placeholder Supabase address, and drives Write questions and Chapters in dummy
-  mode: the autocorrect and its Undo, the dropdowns, sent-back questions, the preview's greyed-out games, Bulk add and
+  mode: the autocorrect and its Undo, the dropdowns (typed in, and asking before a change clears questions), the merged
+  problem list, flagged batches on Approve questions (`flagged.e2e.ts`), Try the games (`play.e2e.ts`), sent-back questions, the preview's greyed-out games, Bulk add and
   Bulk remove. No database or keys needed. `@playwright/test` is pinned to the Playwright version whose browser is
   installed. Not in `npm test` or CI (vitest runs in node with no browser); run it after changing these pages.
+- **Motion (Apple's fluid-interface rules: settle with no bounce, start from where things are, turn around mid-way):**
+  the tab rows (the parts, Approve's Waiting/Approved/Sent back, the games) have one highlight that glides to the tab
+  chosen (`SlidingPill` in `shared.tsx`, inside a `relative` row; tabs carry `data-pill`); a new part, tab or puzzle
+  fades and rises in without being mounted again (`useEnter` in `helpers.ts`); parts that open and close (the sent-back
+  list, "Show the N questions", Approve's chapter rows and "Why is this going back?") grow and shrink from their
+  current height (`Reveal` in `shared.tsx`; a `flow-root`, so its margins are counted the same while it moves and after,
+  and nothing shifts when it settles). When a part's height changes, the blocks below the change (sections, list rows,
+  anything `data-flip`) slide to their new place instead of jumping (`useSmoothLayout` in `helpers.ts`, on the part's
+  element in `pages/Games.tsx`): each block's place is noted in its part or parent block, again just before each press
+  or key, and the browser's own scroll to keep the view steady is allowed for, so a change above the view moves
+  nothing on screen; it leaves what a `Reveal` is already moving alone. While a pick types its line in, the page checks the finished text, so no
+  error shows for a half-typed line. All of it is still with reduced motion. `e2e/games/motion.e2e.ts` measures it.
+- **Popups open and close smoothly:** every games popup stays mounted and is opened with `open`, so Radix plays the
+  site's open and close animations (`overlay-modal`); a popup's words are kept as they were while it closes (`useLatch`
+  in `helpers.ts`), as clearing or replacing changes them at once. Reduced motion turns the movement off.
 - **Questions and answers are never reworded.** Only a bullet or number before
   a label, Markdown bold around it, quotes or bold around a whole part, and
   extra spaces are removed.

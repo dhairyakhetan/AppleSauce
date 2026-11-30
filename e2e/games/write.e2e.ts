@@ -72,6 +72,16 @@ test.describe('the autocorrect', () => {
   });
 });
 
+test('the same problem on several lines is listed once, with every line it is on', async ({ page }) => {
+  const box = await writePage(page);
+  const qs = ['Thermometer', 'Kelvin', 'Mercury'].map((a, i) => `Q: Question ${i + 1} about temperature\nA: ${a}\nWrong: One; Two; Three\nLevel: easy`);
+  await box.fill('Board: CBSE\nClass: 7\nSubject: Science\nChapter 7: Heat Transfer in Nature\n\n' + qs.join('\n\n'));
+  await clickAway(page);
+  const entry = page.getByRole('listitem').filter({ hasText: 'No Fill: line' });
+  await expect(entry).toHaveCount(1);
+  await expect(entry.getByRole('button', { name: /^Line \d+: go to it$/ })).toHaveCount(3);
+});
+
 test.describe('the dropdowns', () => {
   test('each waits for the one before, and a pick writes its line', async ({ page }) => {
     const box = await writePage(page);
@@ -137,9 +147,11 @@ test.describe('questions sent back', () => {
     await panel.getByRole('button', { name: 'See why' }).click();
     const items = panel.getByRole('button', { name: 'Remove from this list' });
     const before = await items.count();
-    await panel.getByRole('button', { name: 'Fix it in the Questions box' }).first().click();
+    // a question sent back on its own: put it in the box, unchanged, then remove it from the list
+    const one = panel.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Fix it in the Questions box' }) }).first();
+    await one.getByRole('button', { name: 'Fix it in the Questions box' }).click();
     await expect(box).toHaveValue(/Q: /);
-    await items.first().click();
+    await one.getByRole('button', { name: 'Remove from this list' }).click();
     await expect(items).toHaveCount(before - 1);
     // keep only the first question block (the one sent back), unchanged
     const text = await box.inputValue();

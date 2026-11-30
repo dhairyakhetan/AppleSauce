@@ -19,7 +19,7 @@
  * not sent: the page offers to leave those out, or to copy a prompt that asks the chatbot to fix them.
  */
 import { hasContent, sameAnswer } from './engine/answers';
-import { blanks, BLANK, isTrueFalse, shows } from './engine/shared';
+import { blanks, BLANK, isTrueFalse, loose, shows } from './engine/shared';
 import { boardClassProblem, chapterId, checkBoard, checkClass, checkNumbered, checkSubject, readMeta, topicId, type Level, type MetaKey, type Problem } from './details';
 import { DIFFICULTIES, type Difficulty, type Row } from './rows';
 
@@ -616,20 +616,99 @@ Level: medium
  * decides. Worked out from the question itself, so the Write questions page (for the teacher) and the Approve
  * questions page (for the HoD) always show the same notes, with nothing stored.
  */
-export function doubts(r: Pick<Row, 'question' | 'answer' | 'also' | 'fill' | 'wrong_options'>): string[] {
+/** An answer of words: letters, spaces, hyphens and apostrophes only. */
+const WORDY = /^[\p{L}\p{M}\s'’-]+$/u;
+
+/**
+ * A word right next to the ___ that the answer has too: "becomes ___" with "Becomes one-fourth" (the word before the gap
+ * is the answer's first word), "the ___ force" with "Force" (the word after it is the answer's last), or "the ___ of"
+ * with "Sum of resistances". Read with the answer in the gap, the sentence says the word twice. Null when it reads
+ * cleanly.
+ */
+export function fillGap(fill: string, answer: string): string | null {
+  const m = fill.match(/(?:^|[^\p{L}\p{M}])([\p{L}\p{M}]+)?[^\p{L}\p{M}_]*_{3,}[^\p{L}\p{M}_]*([\p{L}\p{M}]+)?/u);
+  if (!m) return null;
+  const words: string[] = answer.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? [];
+  if (!words.length) return null;
+  const before = m[1]?.toLowerCase();
+  const after = m[2]?.toLowerCase();
+  const twice = before && words[0] === before ? before
+    : after && (words[words.length - 1] === after || (words.length > 1 && words.includes(after))) ? after : null;
+  if (!twice) return null;
+  const read = fill.replace(/_{3,}/, answer);
+  return `With the answer in the gap, the Fill sentence reads "${read}", so "${twice}" comes twice. Take "${twice}" out of the answer or out of the sentence.`;
+}
+
+/** How an answer or option writes "times" and powers (×, x or *; ² or ^), so a different style can be spotted. */
+const styleOf = (s: string) => ({
+  times: /×/.test(s) ? '×' : (s.match(/[\d)]\s*([x*])\s*[\d(]/i)?.[1].toLowerCase() ?? null),
+  power: /[²³⁴⁵⁶⁷⁸⁹⁰¹⁻]/.test(s) ? '²' : /\^/.test(s) ? '^' : null,
+});
+/** Each style in words: on screen the letter x and the times sign × look almost the same. */
+const STYLE_NAME: Record<string, string> = {
+  '×': 'the times sign "×"', x: 'the letter "x"', '*': 'a star "*"', '²': 'a raised power ("²")', '^': 'a "^" for the power',
+};
+/** Words that make a True/False statement true only sometimes, more often than not ("all" and "only" are left out:
+ * they are in plainly true statements far more often, "All living things are made of cells"). */
+const ABSOLUTE = /\b(always|never|none|every|no one|nothing)\b/i;
+const wordCount = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
+
+export function doubts(
+  r: Pick<Row, 'question' | 'answer' | 'also' | 'fill' | 'wrong_options'> & Partial<Pick<Row, 'chapter_id' | 'chapter' | 'topic_no'>>,
+  /** The other questions sent with it (its batch, or the Questions box), for notes that compare questions. */
+  others: readonly (Pick<Row, 'question' | 'answer'> & Partial<Pick<Row, 'chapter_id' | 'chapter' | 'topic_no'>>)[] = [],
+): string[] {
   const out: string[] = [];
   const picture = [r.question, r.fill ?? ''].map((t) => t.match(MAYBE_PICTURE)?.[0]).find(Boolean);
   if (picture && !NEEDS_PICTURE.test(r.question) && !NEEDS_PICTURE.test(r.fill ?? '')) {
-    out.push(`It says "${picture}": check that it doesn't need a picture, map or table the games can't show.`);
+    out.push(`The question says "${picture}", but the games show text only, with no pictures, maps or tables. Check that it can be answered without one.`);
   }
-  const two = r.answer.match(/\S+\s+or\s+\S+/i)?.[0] ?? r.answer.match(/\p{L}{2,}\/\p{L}{2,}/u)?.[0];
-  if (two && !/\s\/\s/.test(r.answer)) out.push(`The answer may be two answers ("${two}"). If so, the second belongs on an Also line.`);
-  const all = [r.answer, ...(r.wrong_options ?? [])];
+  // (a formula such as "dV/dr" or "kq/r" isn't two answers: words on both sides of the "/" are at least 3 letters)
+  const two = r.answer.match(/\S+\s+or\s+\S+/i)?.[0] ?? r.answer.match(/\p{L}{3,}\/\p{L}{3,}/u)?.[0];
+  if (two && !/\s\/\s/.test(r.answer)) out.push(`The answer "${r.answer}" looks like two answers in one. If both are right, keep one on the A: line and put the other on an Also: line.`);
+  const wrong = r.wrong_options ?? [];
+  const all = [r.answer, ...wrong];
   const stops = all.filter((x) => /\p{L}\.$/u.test(x) && !/\..+\.$/.test(x));
-  if (stops.length && stops.length < all.length) out.push('Only some of the answer and wrong options end with a full stop, which can give the answer away in multiple choice.');
-  for (const o of r.wrong_options ?? []) {
-    const x = [r.answer, ...(r.also ?? [])].find((a) => shows(o, { answer: a }));
-    if (x) out.push(`The wrong option "${o}" contains the answer "${x}": check that it isn't partly right.`);
+  if (stops.length && stops.length < all.length) {
+    out.push(`Some choices end with a full stop (${stops.map((x) => `"${x}"`).join(', ')}) and others don't. In multiple choice the odd one out is easy to guess, so end them all the same way.`);
   }
+  const gap = r.fill ? fillGap(r.fill, r.answer) : null;
+  if (gap) out.push(gap);
+  // the answer stands out among the options by its length ("Becomes one-fourth" among "Twice", "Half")
+  const n = wordCount(r.answer);
+  if (wrong.length && n >= 3 && wrong.every((o) => wordCount(o) <= n - 2)) {
+    out.push(`The answer "${r.answer}" is much longer than every wrong option. In multiple choice the longest choice is easy to guess, so make them about the same length.`);
+  }
+  // ... or by how it writes "times" or a power. Only when the answer is the odd one out does it give the answer away;
+  // a wrong option written differently is only easy to rule out (and the letter x looks like × on screen, so say which)
+  const mine = styleOf(r.answer);
+  for (const k of ['times', 'power'] as const) {
+    if (!mine[k]) continue;
+    const styled = wrong.filter((o) => styleOf(o)[k]);
+    const odd = styled.filter((o) => styleOf(o)[k] !== mine[k]);
+    if (!odd.length) continue;
+    const theirs = [...new Set(odd.map((o) => STYLE_NAME[styleOf(o)[k]!]))].join(' and ');
+    if (odd.length === styled.length) {
+      out.push(`The answer "${r.answer}" uses ${STYLE_NAME[mine[k]!]}, but the wrong options use ${theirs}. In multiple choice the one that looks different is easy to pick, so write them all the same way.`);
+    } else {
+      const list = odd.map((o) => `"${o}"`).join(', ');
+      out.push(`The wrong option${odd.length > 1 ? 's' : ''} ${list} ${odd.length > 1 ? 'use' : 'uses'} ${theirs}, while the answer and the other options use ${STYLE_NAME[mine[k]!]}. In multiple choice ${odd.length > 1 ? 'they are' : 'it is'} easy to rule out, so write them all the same way.`);
+    }
+    break;
+  }
+  for (const o of wrong) {
+    // only for answers made of words: a formula option ("kq/r^2") holding the answer's formula ("kq/r") is plainly wrong
+    const x = [r.answer, ...(r.also ?? [])].find((a) => WORDY.test(a) && shows(o, { answer: a }));
+    if (x) out.push(`The wrong option "${o}" has the answer "${x}" inside it, so it may count as right too. Check that it is really wrong, or change it.`);
+  }
+  // a True/False statement with "always" or "never" is often true only sometimes
+  if (isTrueFalse(r.answer)) {
+    const word = r.question.match(ABSOLUTE)?.[0];
+    if (word) out.push(`This True/False statement says "${word}". Statements with that word are often true only sometimes, so check that the answer holds every time.`);
+  }
+  // two questions under one topic with the same answer: often the same fact asked twice, and matching can't use both
+  const where = (q: Partial<Pick<Row, 'chapter_id' | 'chapter' | 'topic_no'>>) => `${q.chapter_id ?? q.chapter ?? ''}\u0000${q.topic_no ?? ''}`;
+  const twin = !isTrueFalse(r.answer) && others.find((o) => o !== (r as object) && where(o) === where(r) && loose(o.answer) === loose(r.answer) && loose(o.question) !== loose(r.question));
+  if (twin) out.push(`Another question in this topic, "${twin.question}", has the same answer ("${twin.answer}"). Check that the two don't ask the same thing.`);
   return out;
 }

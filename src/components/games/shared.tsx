@@ -1,8 +1,8 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
-import { Check } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Check, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Row } from '@/lib/games/rows';
-import { GAME_NAMES, LINKISH, lineKind, type LineKind } from './helpers';
+import { EASE_SETTLE, GAME_NAMES, LINKISH, lessMotion, lineKind, type LineKind } from './helpers';
 
 /* What the games pages share on screen: the grouped table of rows, loading, failure and empty states, and the icon that
    becomes a check mark. The plain helpers (button looks, dates, saving a file, "Undo") are in helpers.ts. */
@@ -18,7 +18,7 @@ export function ActionIcon({ done, children }: { done: boolean; children: ReactN
 }
 
 /** The rows as they will be stored, grouped under a heading for each chapter and topic. */
-export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, rowClass, games, problem, doubts, doubtsLabel = 'Please check', oneChapter = false }: {
+export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, rowClass, games, problem, doubts, doubtsLabel = 'Please check', onClearDoubts, oneChapter = false }: {
   rows: R[];
   /** A stable key per row, so rows that leave or arrive don't disturb the others. */
   keyOf?: (r: R, i: number) => string | number;
@@ -32,6 +32,8 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, ro
   /** Things the page can't be sure are wrong, for the HoD to decide (`doubts` in format.ts), and what to call them. */
   doubts?: (r: R) => string[];
   doubtsLabel?: string;
+  /** A cross on the notes that hides them (the HoD desk: until the page is opened again). */
+  onClearDoubts?: (r: R) => void;
   /** The rows are one chapter, already named above them (Approve questions' chapter rows): no chapter heading. */
   oneChapter?: boolean;
 }) {
@@ -107,8 +109,22 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, ro
           </p>
         )}
         {unsure.length > 0 && (
-          <div className="col-span-full ml-9 rounded-lg bg-brand-blue-subtle px-2 py-1 text-[12px] text-brand-blue-deep sm:col-start-2 sm:ml-0">
-            <b>{doubtsLabel}:</b> {unsure.join(' ')}
+          <div className="col-span-full ml-9 flex items-start gap-1 rounded-lg bg-brand-blue-subtle py-1 pl-2 pr-1 text-[12px] text-brand-blue-deep sm:col-start-2 sm:ml-0">
+            {unsure.length === 1
+              ? <p className="min-w-0 flex-1 py-0.5"><b>{doubtsLabel}:</b> {unsure[0]}</p>
+              : (
+                <div className="min-w-0 flex-1 space-y-1 py-0.5">
+                  <p><b>{doubtsLabel}:</b></p>
+                  {unsure.map((u, i) => <p key={i} className="flex gap-1.5"><span aria-hidden>{i + 1}.</span><span>{u}</span></p>)}
+                </div>
+              )}
+            {onClearDoubts && (
+              <button type="button" aria-label={`Clear: ${doubtsLabel.toLowerCase()}`} title="Clear this note (it comes back when the page is opened again)"
+                onClick={() => onClearDoubts(r)}
+                className="tap-44 flex size-6 shrink-0 items-center justify-center rounded-full transition-colors duration-150 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+                <X className="size-3.5" aria-hidden />
+              </button>
+            )}
           </div>
         )}
         {extra && <div className="col-span-full pl-9 sm:col-start-2">{extra(r)}</div>}
@@ -154,4 +170,92 @@ export function Coloured({ text }: { text: string }) {
     const kind = lineKind(l);
     return <span key={i} className={kind ? `gl-${kind}` : undefined}>{i > 0 && '\n'}<Labelled body={l} kind={kind} /></span>;
   })}</>;
+}
+
+/**
+ * Content that changes in place (a popup's steps): the box eases to the new content's height, and the new content (a
+ * new `step`) rises in. Rings on its edges stay visible (a little padding inside the clip).
+ */
+export function Morph({ step, children, className }: { step: string; children: ReactNode; className?: string }) {
+  const inner = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = inner.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setHeight(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div className={cn('games-morph -m-1 overflow-hidden p-1', className)} style={height === null ? undefined : { height: height + 8 }}>
+      <div ref={inner}>
+        <div key={step} className="games-morph-in">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The highlight behind the chosen tab of a row of tabs: it glides from the last one to `active` (the tab with
+ * `data-pill={active}`). It goes inside the row, which is `relative`; the tabs sit above it (`relative z-[1]`) with no
+ * background of their own when chosen. It follows the row as it wraps or resizes, and doesn't slide in on the first
+ * showing. (It finds the row as its own parent, so it is right from the first showing.)
+ */
+export function SlidingPill({ active, className }: { active: string; className?: string }) {
+  const self = useRef<HTMLSpanElement>(null);
+  const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const placed = useRef(false);
+  useLayoutEffect(() => {
+    const r = self.current?.parentElement;
+    if (!r) return;
+    const place = () => {
+      const el = r.querySelector<HTMLElement>(`[data-pill="${active}"]`);
+      setBox(el ? { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight } : null);
+    };
+    place();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(place);
+    ro.observe(r);
+    for (const c of r.children) ro.observe(c);
+    return () => ro.disconnect();
+  }, [active]);
+  useEffect(() => { if (box) placed.current = true; }, [box]);
+  return (
+    <span ref={self} aria-hidden className={cn('pointer-events-none absolute left-0 top-0 rounded-full', placed.current && 'games-pill', !box && 'invisible', className)}
+      style={box ? { transform: `translate(${box.x}px, ${box.y}px)`, width: box.w, height: box.h } : undefined} />
+  );
+}
+
+/**
+ * A part that opens and closes in place (a list, a reason box): it grows to its height as it opens and shrinks away as
+ * it closes, starting from wherever it is, so a second click mid-way turns it around without a jump. Not on the first
+ * showing, and at once with reduced motion.
+ */
+export function Reveal({ open, children, className }: { open: boolean; children: ReactNode; className?: string }) {
+  // on the page while open, and while closing (until it has shrunk away)
+  const [present, setPresent] = useState(open);
+  if (open && !present) setPresent(true);
+  const ref = useRef<HTMLDivElement>(null);
+  const was = useRef(open);
+  const moving = useRef(false);
+  useLayoutEffect(() => {
+    const before = was.current;
+    was.current = open;
+    if (before === open) return; // the first showing, or nothing changed
+    const el = ref.current;
+    if (!el) return;
+    if (lessMotion() || typeof el.animate !== 'function') { if (!open) setPresent(false); return; }
+    // from where it is now: its height mid-way through the last move, its full height if open, nothing if just put back
+    const from = moving.current || before ? el.getBoundingClientRect().height : 0;
+    for (const a of el.getAnimations()) a.cancel();
+    const to = open ? el.scrollHeight : 0;
+    el.style.overflow = 'hidden';
+    moving.current = true;
+    const a = el.animate([{ height: `${from}px`, opacity: open && !from ? 0 : 1 }, { height: `${to}px`, opacity: open ? 1 : 0 }],
+      { duration: open ? 280 : 220, easing: EASE_SETTLE, fill: open ? 'none' : 'forwards', id: 'reveal' });
+    a.onfinish = () => { moving.current = false; el.style.overflow = ''; if (!open) setPresent(false); };
+  }, [open]);
+  // flow-root: the margins inside it stay inside it, while it moves and after, so its height is the same either way and
+  // nothing shifts when it settles
+  return present ? <div ref={ref} className={cn('flow-root', className)}>{children}</div> : null;
 }

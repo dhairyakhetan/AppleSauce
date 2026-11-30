@@ -77,11 +77,22 @@
 .games-c3 { --pair: hsl(var(--brand-deep)); }
 .games-c4 { --pair: hsl(var(--mosaic-blue-text)); }
 .games-c5 { --pair: hsl(var(--mosaic-mint-text)); }
-.games-matched { background: var(--pair); color: hsl(var(--card)); }
+/* Matching: a matched pair, on both sides, in its colour; its badge solid, and the partner's label beside it */
+.games-pair { background: color-mix(in srgb, var(--pair) 10%, hsl(var(--card))); border-color: color-mix(in srgb, var(--pair) 55%, transparent); }
+.games-pair-badge { background: var(--pair); color: hsl(var(--card)); }
+.games-pair-link { background: color-mix(in srgb, var(--pair) 16%, transparent); color: var(--pair); }
+/* a wrong pair: a small shake, side to side */
+@keyframes games-shake { 0%, 100% { translate: 0 0; } 25% { translate: -4px 0; } 50% { translate: 3px 0; } 75% { translate: -2px 0; } }
+.games-shake { animation: games-shake 320ms var(--ease-out-strong); }
+@media (prefers-reduced-motion: reduce) { .games-shake { animation: none; } }
+
+/* The games' grids size their squares from the width of the game they are in (100cqw: `games-fit`, GameView's root),
+   not from the screen, so a grid always fits its card, on a phone too. */
+.games-fit { container-type: inline-size; }
 
 /* Word search: one square per letter, as big as fits (smaller in the preview). */
 .games-ws-grid {
-  --cell: min(36px, calc((100vw - 72px) / var(--n)));
+  --cell: min(36px, calc((100cqw - 2px) / var(--n)));
   display: grid;
   grid-template-columns: repeat(var(--n), var(--cell));
   width: max-content;
@@ -93,8 +104,10 @@
   user-select: none;
   -webkit-user-select: none;
 }
-.games-compact .games-ws-grid { --cell: min(24px, calc((100vw - 96px) / var(--n))); }
+.games-compact .games-ws-grid { --cell: min(24px, calc((100cqw - 2px) / var(--n))); }
 .games-ws-cell {
+  position: relative;
+  z-index: 1;
   display: grid;
   place-items: center;
   width: var(--cell);
@@ -102,21 +115,44 @@
   font: 600 calc(var(--cell) * 0.48) ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color: hsl(var(--foreground));
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: color 160ms ease;
 }
-.games-ws-cell.found { background: color-mix(in srgb, var(--pair) 16%, hsl(var(--card))); color: var(--pair); }
-.games-ws-cell.on,
-.games-ws-cell.anchor { background: hsl(var(--brand-blue)); color: hsl(var(--brand-blue-foreground)); }
+.games-ws-cell.found { color: var(--pair); }
+.games-ws-cell.on { color: hsl(var(--brand-blue-deep)); }
+/* the highlight a word is drawn with (WordSearchGame): a rounded bar under the letters that follows the finger, and
+   stays round each word found, in its colour */
+.games-ws-grid { position: relative; }
+.games-ws-cap {
+  position: absolute;
+  z-index: 0;
+  height: calc(var(--cell) * 0.82);
+  border-radius: 999px;
+  transform-origin: calc(var(--cell) * 0.41) 50%;
+  background: hsl(var(--brand-blue) / 0.18);
+  box-shadow: inset 0 0 0 2px hsl(var(--brand-blue) / 0.55);
+  pointer-events: none;
+  transition: background-color 200ms var(--ease-out-strong), box-shadow 200ms var(--ease-out-strong), opacity 300ms var(--ease-out-strong);
+}
+.games-ws-cap.is-settling { transition: width 160ms var(--ease-out-strong), background-color 200ms, box-shadow 200ms, opacity 300ms; }
+.games-ws-cap.is-found {
+  background: color-mix(in srgb, var(--pair) 18%, transparent);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--pair) 70%, transparent);
+  animation: games-cap-in 260ms var(--ease-out-strong) both;
+}
+.games-ws-cap.is-miss { background: hsl(var(--destructive) / 0.14); box-shadow: inset 0 0 0 2px hsl(var(--destructive) / 0.6); animation: games-cap-out 420ms var(--ease-out-strong) both; }
+@keyframes games-cap-in { from { opacity: 0.4; } to { opacity: 1; } }
+@keyframes games-cap-out { 0%, 40% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .games-ws-cap { transition: none; animation: none; } }
 
 /* Crossword: squares share their borders. */
 .games-cw-grid {
-  --cell: min(38px, calc((100vw - 72px) / var(--cols)));
+  --cell: min(38px, calc((100cqw - 2px) / var(--cols)));
   display: grid;
   grid-template-columns: repeat(var(--cols), var(--cell));
   width: max-content;
   padding: 1px 0 0 1px;
 }
-.games-compact .games-cw-grid { --cell: min(26px, calc((100vw - 96px) / var(--cols))); }
+.games-compact .games-cw-grid { --cell: min(26px, calc((100cqw - 2px) / var(--cols))); }
 .games-cw-cell {
   position: relative;
   display: grid;
@@ -140,11 +176,24 @@
   position: absolute;
   top: 1px;
   left: 2px;
-  font: 500 calc(var(--cell) * 0.27) / 1 Geist, system-ui, sans-serif;
+  font: 500 max(9px, calc(var(--cell) * 0.27)) / 1 Geist, system-ui, sans-serif; /* never too small to read */
   color: hsl(var(--muted-foreground));
 }
 .games-cw-input { position: absolute; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px; pointer-events: none; }
 
 @media (hover: hover) {
-  .games-ws-cell:not(.found):not(.on):not(.anchor):hover { background: hsl(var(--muted)); }
+  .games-ws-cell:not(.found):not(.on):hover { color: hsl(var(--brand-blue)); }
 }
+/* A popup whose content changes (the flagged box's steps): the new content rises in a little as the box eases to its
+   new height (Morph in shared.tsx). Nothing moves for anyone who asked for less motion. */
+@keyframes games-morph-in { from { opacity: 0; translate: 0 6px; } to { opacity: 1; translate: 0 0; } }
+.games-morph { transition: height 260ms var(--ease-out-strong); }
+.games-morph-in { animation: games-morph-in 220ms var(--ease-out-strong) both; }
+@media (prefers-reduced-motion: reduce) {
+  .games-morph { transition: none; }
+  .games-morph-in { animation: none; }
+}
+/* The highlight behind the chosen tab glides to the next one (SlidingPill in shared.tsx): critically damped, no
+   bounce, and a new click redirects it from where it is. */
+.games-pill { transition: transform 320ms var(--ease-out-strong), width 320ms var(--ease-out-strong), height 320ms var(--ease-out-strong); }
+@media (prefers-reduced-motion: reduce) { .games-pill { transition: none; } }
