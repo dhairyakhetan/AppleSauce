@@ -685,6 +685,11 @@ describe('what the page is unsure of goes to the HoD, without stopping the quest
     expect(read(block('Look at the figure and name the bulb', 'Bulb', 'Stem; Cap; Scale')).issues[0]).toMatch(/can't use a figure/);
   });
 
+  it('operator answers: = and != are different, so != can be a wrong option for =', () => {
+    const r = read(block('Symbol used to assign a value to a variable', '=', '==; !=; <=', 'Python uses the symbol ___ for assignment.'));
+    expect(r.issues).toEqual([]);
+  });
+
   it('a full stop on only some of the answer and options', () => {
     expect(read(block('Lightest gas', 'Hydrogen.', 'Oxygen; Nitrogen; Helium')).doubts[0]).toMatch(/Some choices end with a full stop \("Hydrogen\."\) and others don't/);
     expect(read(block('Lightest gas', 'Hydrogen', 'Oxygen; Nitrogen; Helium')).doubts).toEqual([]);
@@ -741,6 +746,9 @@ describe('what the page is unsure of goes to the HoD, without stopping the quest
     const { rows } = format(two);
     expect(doubts(rows[0], rows)).toEqual(['Another question in this topic, "Unit named after a French physicist", has the same answer ("coulomb"). Check that the two don\'t ask the same thing.']);
     expect(doubts(rows[0])).toEqual([]); // with no other questions given, nothing to compare
+    // answers made only of symbols are different answers, not "the same answer" with nothing left to compare
+    const ops = format(`${head}Q: Operator used for remainder\nA: %\nFill: The ___ operator gives the rest after division.\nWrong: //; **; /\nLevel: easy\n\nQ: Operator used for powers\nA: **\nFill: The ___ operator raises to a power.\nWrong: %; //; *\nLevel: easy`).rows;
+    expect(doubts(ops[0], ops)).toEqual([]);
     const other = format(two.replace('Level: easy\n\nQ: Unit named', 'Level: easy\n\nTopic 2: Transfer of Heat\n\nQ: Unit named')).rows;
     expect(doubts(other[0], other)).toEqual([]); // another topic
   });

@@ -708,7 +708,7 @@ export function doubts(
   }
   // two questions under one topic with the same answer: often the same fact asked twice, and matching can't use both
   const where = (q: Partial<Pick<Row, 'chapter_id' | 'chapter' | 'topic_no'>>) => `${q.chapter_id ?? q.chapter ?? ''}\u0000${q.topic_no ?? ''}`;
-  const twin = !isTrueFalse(r.answer) && others.find((o) => o !== (r as object) && where(o) === where(r) && loose(o.answer) === loose(r.answer) && loose(o.question) !== loose(r.question));
+  const twin = !isTrueFalse(r.answer) && others.find((o) => o !== (r as object) && where(o) === where(r) && sameAnswer(o.answer, r.answer) && loose(o.question) !== loose(r.question));
   if (twin) out.push(`Another question in this topic, "${twin.question}", has the same answer ("${twin.answer}"). Check that the two don't ask the same thing.`);
   return out;
 }

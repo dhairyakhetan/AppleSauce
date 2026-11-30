@@ -69,6 +69,17 @@ describe('wrong: nothing the writer didn\'t write counts', () => {
   });
 });
 
+describe('operators that look alike are different answers', () => {
+  it('!= is not =, and := is not =, but == is still not =', () => {
+    for (const [a, b] of [['!=', '='], [':=', '='], ['==', '='], ['<=', '='], ['!=', '==']]) {
+      expect(sameAnswer(a, b), `${a} vs ${b}`).toBe(false);
+      expect(m(a, b), `${a} typed for ${b}`).toBe('wrong');
+    }
+    expect(m('!=', '!=')).toBe('right');
+    expect(m(' != ', '!=')).toBe('right');
+  });
+});
+
 describe('almost: half a point for a spelling slip, and only that', () => {
   it('one letter missing, extra or swapped with the next, in a word of 5 letters or more', () => {
     for (const [t, a] of [['Photosynthsis', 'Photosynthesis'], ['Mitochondira', 'Mitochondria'], ['Chlorophyl', 'Chlorophyll'], ['Exotehrmic', 'Exothermic'], ['Galvanisatoin', 'Galvanisation'], ['Thar Desrt', 'Thar Desert']]) {
