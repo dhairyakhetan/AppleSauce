@@ -205,6 +205,9 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   to 3 rounds, drops what is still wrong (as "Remove those and send" does) and saves one `.txt` per chapter to paste into
   Write questions; HoDs still approve. It has its own `package.json` (the Anthropic SDK is not a dependency of the site)
   and needs `ANTHROPIC_API_KEY` in the environment only. `loop.test.ts` tests the loop with a fake model (no network).
+  `check.ts` is the same checker as a command with no network (`npx tsx tools/games-generate/check.ts file.txt`: errors with
+  what to change, notes for the HoD, exit 1 on errors); `CLOUD_PROMPT.md` is a prompt for a cloud Claude Code session that
+  needs no API key: it reads the rules, writes `games-questions/<ChapterId>.txt` files and loops on `check.ts` until OK.
   Sending straight to the database needs a bot team member and a function in the `games` schema: not built, as it is
   a database change.
 - **Browser tests:** `npm run e2e` (Playwright, `playwright.config.ts`, files in `e2e/games/*.e2e.ts`) starts the dev
