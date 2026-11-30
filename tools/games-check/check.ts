@@ -63,7 +63,10 @@ for (const path of files) {
   const text = readFileSync(path, 'utf8').replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
   const a = describe(name, text, list);
   const { rows, issues } = format(text);
-  const all = [...issues, ...checkList(text, rows, list).issues];
+  const fromList = checkList(text, rows, list).issues;
+  // this checker's list of chapters is from 25 November 2026: the live site may have chapters it doesn't
+  const OLD_LIST = ' (This checker\'s chapter list may be older than the site\'s: if the chapter really is on the site, don\'t change it, tell the owner.)';
+  const all = [...issues, ...fromList.map((x) => ({ ...x, text: x.text + OLD_LIST, fix: x.fix ? x.fix + OLD_LIST : undefined }))];
   const { byRow, general } = problemsByRow(rows, all);
   const out: string[] = [];
   for (const w of a.warnings) out.push(`${name}: ${w}`);
@@ -77,5 +80,5 @@ for (const path of files) {
   if (all.length || a.warnings.length) failedFiles += 1;
   if (out.length) console.log(out.join('\n'));
 }
-console.log(failedFiles ? `${failedQuestions} question(s) to fix in ${failedFiles} of ${files.length} file(s). Fix them in the same files, then run this again.` : `OK: ${files.length} file(s), nothing to fix.`);
+console.log(failedFiles ? `${failedQuestions} question(s) flagged in ${failedFiles} of ${files.length} file(s). The checker can be wrong: for each one, fix it if it is a real mistake; add --force to it if you are sure it is right and the checker is wrong (and tell the owner); ask the owner if unsure. Then run this again.` : `OK: ${files.length} file(s), nothing to fix.`);
 process.exit(failedFiles ? 1 : 0);

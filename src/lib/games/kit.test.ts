@@ -33,7 +33,9 @@ describe('the kit', () => {
     copyFileSync('tools/games-check/samples/CBSE10MMD.txt', join(out, 'questions', 'CBSE10MMD.txt'));
     const bad = run('questions');
     expect(bad.code).toBe(1);
-    expect(bad.text).toContain('3 question(s) to fix in 1 of 2 file(s)');
+    expect(bad.text).toContain('3 question(s) flagged in 1 of 2 file(s)');
+    expect(bad.text).toContain('The checker can be wrong');
+    expect(bad.text).toContain('add --force');
     expect(bad.text).toContain('CBSE10MMD.txt line 19 (CBSE10MMD01)');
     expect(bad.text).toContain('Give 3 wrong options on the Wrong: line (it has 2).');
     expect(bad.text).not.toContain('CBSE10CAP'); // only what failed is printed
@@ -46,6 +48,15 @@ describe('the kit', () => {
     expect(write('CBSE10CAP.txt', cap.replace(/Fill: .*\n/, '')).code).toBe(1); // no Fill line: amber
     expect(write('wrong.txt', cap).text).toContain('wrong.txt: The file is named wrong.txt, but its chapters are CBSE10CAP01');
     expect(write('CBSE10CAP.txt', cap.replace(/Chapter 3[^]*$/, '')).text).toContain('Chapter 3 of the list is not in this file');
+  });
+
+  it('a flagged question that is right passes once --force is on it, red or amber, and the kit says so', () => {
+    const cap = readFileSync('tools/games-check/samples/CBSE10CAP.txt', 'utf8');
+    const noFill = cap.replace(/(Q: Network that covers[^\n]*\nA: LAN\n)Fill: [^\n]*\n/, '$1');
+    mkdirSync(join(out, 'two'), { recursive: true });
+    const put = (text: string) => { execFileSync('bash', ['-c', `cat > ${JSON.stringify(join(out, 'two', 'CBSE10CAP.txt'))}`], { input: text }); return run('two'); };
+    expect(put(noFill).code).toBe(1);
+    expect(put(noFill.replace(/(Q: Network that covers[^]*?Level: \w+\n)/, '$1--force\n')).code).toBe(0);
   });
 
   it('the skill and prompt inside are the repository\'s own', () => {

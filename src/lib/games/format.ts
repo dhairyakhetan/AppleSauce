@@ -361,11 +361,11 @@ export function format(raw: string): { rows: Row[]; issues: Issue[] } {
       line: b.line, end: b.end, under: [c.boardLine, c.classLine, c.subjectLine, c.chapterLine, c.topicLine].filter(Boolean),
     };
     rows.push(row);
-    // `--force`: the checker's errors on this question are set aside and the question is sent as it is, for the HoD to read
+    // `--force`: the checker's errors and amber problems on this question are set aside and the question is sent as it is, for the HoD to read
     // (and shown to the writer as a note). What the database itself refuses can't be forced.
     if (b.force) {
       // (errors on its own lines, whether found while reading them, such as a second A: line, or when checking it)
-      const mine = issues.filter((x) => x.level === 'error' && x.line >= b.line && x.line <= b.end);
+      const mine = issues.filter((x) => x.line >= b.line && x.line <= b.end); // red and amber alike: neither is sent
       const hard = dbRefuses(row);
       if (hard) err(b.force, `--force can't send this question: the database would refuse it (${hard}).`, `Fix the question: the database refuses it (${hard}). --force can't send it.`);
       else if (mine.length) {

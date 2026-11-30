@@ -230,18 +230,21 @@ describe('the skill: how the site works, the checker, saving files, sources and 
     expect(page).toContain('more than 5 wrong options or Also answers');
     expect(page).toContain('Nothing can force these through.');
     expect(page).toContain('Put the line `--force` on its own line inside a question\'s block');
+    expect(page).toContain('it can be wrong about a particular question');
   });
 
   it('the master prompt sends the AI to the skill and the checker in its own folder, to a folder called questions, never to send, and says --force only after an error', () => {
     expect(master).toContain('Read `instructions.md` fully, down to "End of instructions"');
     expect(master).toContain('node check.mjs --chapters [board] [class] "[subject]"');
     expect(master).toContain('node check.mjs questions');
-    expect(master).toContain('It prints only the questions that failed, each with its reason, and is very fast.');
+    expect(master).toContain('It prints only the questions it flagged, each with its reason, and is very fast.');
+    expect(master).toContain('The checker can be wrong. Judge each flagged question yourself.');
+    expect(master).toContain('add a line `--force` inside that question and tell me which and why');
     expect(master).toContain("Don't check them one by one as you go.");
     expect(master).toContain('questions/CBSE06ENG.txt');
-    expect(master).toContain('Make the `questions` folder if it isn\'t there.');
+    expect(master).toContain('Make the `questions` folder if missing.');
     expect(master).toMatch(/Never send or upload anything/);
-    expect(master).toMatch(/only AFTER the checker marks a question as an error/);
+    expect(master).toMatch(/Never use `--force` just to get past a real mistake/);
     expect(master).toMatch(/plain, short words\. No jargon/);
     expect(master).not.toMatch(/sql|hash|supabase|api key|https?:/i);
     expect(master).not.toMatch(/[–—]/);

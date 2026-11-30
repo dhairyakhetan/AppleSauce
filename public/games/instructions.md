@@ -43,7 +43,7 @@ What else you need to know:
 
 ## How the checker flags questions
 
-The site's checker is plain code that reads the text line by line. You may have a copy (`node check.mjs questions`); if you don't, you are the checker: step 4 lists everything it looks at. Know what it does with each kind of problem:
+The site's checker is plain code with fixed rules that reads the text line by line. It is usually right, but it can be wrong about a particular question (that is what `--force` is for), so judge each thing it flags instead of obeying it blindly. You may have a copy (`node check.mjs questions`); if you don't, you are the checker: step 4 lists everything it looks at. Know what it does with each kind of problem:
 
 - **Red (an error).** The question can't be sent as it is. The line is underlined red with a sentence saying what to change ("Give 3 wrong options on the Wrong: line (it has 2)."). Examples: a missing A: or Fill: line, an answer over 6 words, a Fill sentence with no ___ or two, wrong options that include the answer, a question that contains its own answer, "of the following" in a question, a level that isn't easy, medium or hard, two A: lines, a chapter not on the list.
 - **Amber (a problem that still stops it).** Smaller, but the question isn't sent either: for example no Fill: line ("so this question can't be used in fill in the blank"), or a Topic line with no questions under it. Fix these too.
@@ -54,7 +54,7 @@ When the site reads a file it counts the chapters it found against the list, and
 
 ### --force: only for a question that is right and flagged wrong
 
-Put the line `--force` on its own line inside a question's block (anywhere between its Q: and the next Q:) and the site sends that question even though the checker flagged it. The page shows the checker's complaint as a note beside that question in the list, and what the database itself refuses still can't be sent.
+Put the line `--force` on its own line inside a question's block (anywhere between its Q: and the next Q:) and the site sends that question even though the checker flagged it, red or amber. The page shows the checker's complaint as a note beside that question in the list, and what the database itself refuses still can't be sent.
 
 Use it only like this:
 
@@ -188,7 +188,7 @@ Do this when you were given the master prompt or can write files; otherwise skip
 2. **One subject, one file.** The person chooses one board, class and subject. Write every chapter of that subject into one file named by its code: board code, class to two digits, subject code, then `.txt`. CBSE Class 6 English is `CBSE06ENG.txt`; ICSE Class 10 Physics is `ICSE10PHY.txt`. Letters in capitals, no spaces, nothing else in the name. Not a chapter's code: `CBSE06ENG01.txt` is refused. If the file is already there, you are fixing or adding to it: read it first and keep what is good.
 3. **The shape of the file.** The Board, Class and Subject lines once, at the top. Then each chapter: its `Chapter 1: Name` line, its Topic lines and its question blocks, in chapter order, with a blank line between blocks. Use each chapter's number and name exactly as the list has them. Plain text, no code fence, no commentary, no numbering. The complete subject file example below is a real one.
 4. **Every chapter.** Write every chapter on the list for that subject, not a sample. If the attachment doesn't give the chapters, ask the person, or run `node check.mjs --chapters [board] [class] "[subject]"`, which prints them with their codes and the file name. A chapter with too little reliable material gets fewer questions, and you say so in the report; it never gets a made-up question.
-5. **Write first, then check once.** Write the whole subject without checking each question as you go. Then run `node check.mjs questions` if you can. It is very fast and prints only what fails: one line per question with its reasons, and anything the site wouldn't send (errors, amber problems, a file name that isn't its code, a chapter of the list missing). Fix just those questions in the same file and run it again until it says OK. Without the checker, go through step 4 by hand for every question instead. Don't leave a file with problems without telling the person why.
+5. **Write first, then check once.** Write the whole subject without checking each question as you go. Then run `node check.mjs questions` if you can. It is very fast and prints only what fails: one line per question with its reasons, and anything the site wouldn't send (errors, amber problems, a file name that isn't its code, a chapter of the list missing). Judge each flagged question yourself: fix a real mistake in the same file; if you are sure the question is right and the checker is wrong, add `--force` to it and tell the person; if you are not sure, ask. Then run it again until it says OK. Without the checker, go through step 4 by hand for every question instead. Don't leave a file with problems without telling the person why.
 6. **Never send.** No uploading, no database, no keys, no accounts. The person drops the files on the site.
 7. **Report.** Per file: the chapters and question counts, anything left out and why, every `--force` and why, and the sources you used.
 

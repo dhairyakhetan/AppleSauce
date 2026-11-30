@@ -794,6 +794,14 @@ describe('--force', () => {
     expect(dbRefuses({ chapter_id: 'CBSE08SOC04', question: 'q', answer: 'x', also: [], fill: 'The answer is ___ here.', wrong_options: ['a', 'b', 'c'] })).toBeNull();
   });
 
+  it('also sets aside an amber problem, which would stop the question just the same', () => {
+    const noFill = `${head}Q: Network that covers one building\nA: LAN\nWrong: WAN; MAN; PAN\nLevel: easy\n`;
+    expect(format(noFill).issues.map((x) => x.level)).toEqual(['warn']);
+    const r = format(`${noFill}--force\n`);
+    expect(r.issues).toEqual([]);
+    expect(r.rows[0].forced?.[0]).toMatch(/No Fill: line/);
+  });
+
   it('a --force with no question above it is an error', () => {
     expect(format(`${head}--force\n`).issues.some((x) => x.level === 'error' && /no Q: line above/.test(x.text))).toBe(true);
   });

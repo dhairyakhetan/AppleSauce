@@ -215,7 +215,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   the prompt, the skill and the checker matching: `prompt.test.ts` and `kit.test.ts` (builds the zip, unpacks it and runs it with no
   repository around). The API generator, the bot-door SQL, the key tool and the sender were removed.
 - **`--force`** (`format.ts`, `dbRefuses`): a line `--force` inside a question's block makes the site send that question although the
-  checker called it an error: the errors on its own lines are set aside (kept on `Row.forced`, shown as a note in the list: "Sent with
+  checker called it an error: the errors and amber problems on its own lines are set aside (kept on `Row.forced`, shown as a note in the list: "Sent with
   --force. The checker said: ..."). What the database itself refuses (`dbRefuses`: the same checks as `games.submit_batch` and the table's
   limits: more than 5 wrong options or Also answers, empty or over-100 options, an option equal to the answer, a bad Fill, no chapter
   code, a question over 300 or answer over 100 characters) stays an error with "--force can't send this question". Errors on the Board,
