@@ -41,6 +41,8 @@ export interface Row {
   /** Its last line, and the detail lines it is under (Board, Class, Subject, Chapter, Topic). Not exported. */
   end?: number;
   under?: number[];
+  /** Sent with `--force`: what the checker said was wrong with it, which was set aside. Not exported. */
+  forced?: string[];
 }
 
 // ---------------------------------------------------------------- rows as files

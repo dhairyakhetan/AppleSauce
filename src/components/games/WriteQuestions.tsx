@@ -8,11 +8,11 @@ import { usableIn } from '@/lib/games/engine';
 import { asText, doubts, EXAMPLE, format, lineLevels, missing, problemsByRow, visibleIssues, type Issue } from '@/lib/games/format';
 import { chatbotPrompt, fixPrompt } from '@/lib/games/prompt';
 import { tidyText } from '@/lib/games/tidy';
-import { describeAll, joinFiles, readDropped } from '@/lib/games/subject-files';
-import { sentTogether, type ListChapter, type ListTopic, type Row, type SentBack } from '@/lib/games/rows';
+import { alreadyOnSite, describe as describeFile, describeAll, fixFilesPrompt, joinFiles, readDropped, siteOf } from '@/lib/games/subject-files';
+import { sentTogether, type BankQuestion, type ListChapter, type ListTopic, type Row, type SentBack } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { DropOverlay, FilesPanel } from './AttachFiles';
+import { DropOverlay, FilesPanel, Rejected } from './AttachFiles';
 import { GamePreview } from './GamePreview';
 import { Guide } from './Guide';
 import { btn, chip, copyText, day, FIELD, GAME_NAMES, lineKind, LINKISH, offerUndo, plural, useLatch } from './helpers';
@@ -153,15 +153,12 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
   const [stopped, setStopped] = useState(false);
   const boxTimer = useRef(0);
   /** How many approved questions each chapter has (shown in the Chapter dropdown); null until loaded, or if it can't be. */
-  const [inBank, setInBank] = useState<Map<string, number> | null>(null);
+  const [bankList, setBankList] = useState<BankQuestion[] | null>(null);
+  const inBank = useMemo(() => (bankList ? siteOf(bankList).counts : null), [bankList]);
   /** Counted again after each send (an HoD may have approved some since). */
   const [bankTry, setBankTry] = useState(0);
   useEffect(() => {
-    api.loadQuestionBank().then((qs) => {
-      const m = new Map<string, number>();
-      for (const q of qs) if (q.chapter_id) m.set(q.chapter_id, (m.get(q.chapter_id) ?? 0) + 1);
-      setInBank(m);
-    }, () => setInBank(null));
+    api.loadQuestionBank().then(setBankList, () => setBankList(null));
   }, [api, bankTry]);
   const box = useRef<HTMLTextAreaElement>(null);
   const results = useRef<HTMLElement>(null);
@@ -350,16 +347,29 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
   /** Question files dropped on the page: their text is the Questions box's text (as written), and while any are here the
    * page shows them instead of the writing and checking sections. */
   const [files, setFiles] = useState<{ name: string; text: string }[]>([]);
-  const [refused, setRefused] = useState<string[]>([]);
+  /** Files turned away, each with its reason; they fade out by themselves (`Rejected`). */
+  const [refused, setRefused] = useState<{ id: number; text: string }[]>([]);
+  const refusals = useRef(0);
+  const refuse = (texts: string[]) => setRefused((r) => [...r, ...texts.map((text) => ({ id: ++refusals.current, text }))]);
   const takeFiles = async (picked: File[]) => {
     const { next, refused: no } = await readDropped(picked, files);
-    setRefused(no);
-    if (next !== files) { setFiles(next); replaceAll(joinFiles(next), `${plural(next.length, 'file')} loaded`); }
+    // a file with nothing new for the site is turned away: the chapters' counts are compared first (instant), and only
+    // chapters with the same count are compared question by question
+    const site = bankList ? siteOf(bankList) : null;
+    const keep = files.slice();
+    for (const f of next) {
+      if (files.includes(f)) continue; // already here
+      const a = describeFile(f.name, f.text, catalog.list ?? null);
+      if (site && alreadyOnSite(a, site)) { no.push(`${f.name}: already on the site. Its ${plural(a.questions, 'question')} in ${plural(a.chapterIds.length, 'chapter')} are exactly what the site has, so it was left out.`); continue; }
+      const at = keep.findIndex((x) => x.name === f.name);
+      if (at >= 0) keep[at] = f; else keep.push(f);
+    }
+    if (no.length) refuse(no);
+    if (keep.length !== files.length || keep.some((f, i) => f !== files[i])) { setFiles(keep); replaceAll(joinFiles(keep), `${plural(keep.length, 'file')} loaded`); }
   };
   const dropFile = (i: number) => {
     const next = files.filter((_, k) => k !== i);
     setFiles(next);
-    setRefused([]);
     replaceAll(next.length ? joinFiles(next) : '', next.length ? 'File removed' : 'Files removed');
   };
   const fileInfo = useMemo(() => describeAll(files, catalog.list ?? null), [files, catalog.list]);
@@ -584,15 +594,16 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
       <SentBackPanel panelRef={backPanel} alerts={alerts} open={backOpen} setOpen={setBackOpen} focus={backFocus} onSeen={onSeen} onDismiss={onDismiss} onRetry={onRetryAlerts} onFix={fix} />
 
       <DropOverlay on onFiles={(f) => void takeFiles(f)} />
-      {files.length > 0 && (
-        <FilesPanel className={SECTION} info={fileInfo} refused={refused} sending={sending} ready={ready} withErrors={broken.length} canSend={!!listCheck}
+      {files.length > 0 ? (
+        <FilesPanel className={SECTION} info={fileInfo} refused={refused} onGone={(id) => setRefused((r) => r.filter((x) => x.id !== id))}
+          sending={sending} ready={ready} withErrors={broken.length} canSend={!!listCheck} copied={done === 'files'}
           onAdd={(f) => void takeFiles(f)} onRemove={dropFile} onSend={sendFiles}
-          onClear={() => { setFiles([]); setRefused([]); replaceAll('', 'Files removed'); setSent(null); }}
-          onFix={() => { setFiles([]); setRefused([]); }}>
+          onClear={() => { setFiles([]); replaceAll('', 'Files removed'); setSent(null); }}
+          onCopy={() => void copy('files', fixFilesPrompt(fileInfo))}>
           {sendError && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">Couldn't send: {sendError}</p>}
           {sentNote}
         </FilesPanel>
-      )}
+      ) : <Rejected items={refused} onGone={(id) => setRefused((r) => r.filter((x) => x.id !== id))} />}
 
       <div className={cn('grid grid-cols-1 items-start gap-4 lg:grid-cols-2', files.length > 0 && 'hidden')}>
         <section className={SECTION} aria-labelledby="in-h">
@@ -735,7 +746,7 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
 
           <div ref={tableBox} className="rounded-2xl bg-card p-3 sm:p-4 lg:max-h-[640px] lg:overflow-y-auto lg:overscroll-contain">
             {rows.length ? (
-              <RowsTable key={batch} rows={rows} problem={status} doubts={(r) => doubts(r, rows)} doubtsLabel="Sent with a note for the HoD"
+              <RowsTable key={batch} rows={rows} problem={status} doubts={(r) => [...(r.forced ? [`Sent with --force. The checker said: ${r.forced.join(' ')}`] : []), ...doubts(r, rows)]} doubtsLabel="Sent with a note for the HoD"
                 games={(r) => usableIn({ id: String(r.line), question: r.question, answer: r.answer, also: r.also, fill: r.fill, wrong: r.wrong_options }).map((t) => GAME_NAMES[t])} />
             ) : <p className="py-6 text-center text-[14px] text-warm-secondary">Your questions will appear here.</p>}
           </div>

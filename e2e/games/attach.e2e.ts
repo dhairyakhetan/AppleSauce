@@ -4,7 +4,7 @@ import { open, writePage } from './helpers';
 
 /* Question files: dragged over the page they show "Drop files here"; dropped, they replace the writing and checking sections
    with a list of the files and one button to send everything. */
-const dir = 'tools/games-generate/samples/';
+const dir = 'tools/games-check/samples/';
 const sample = (name: string, as = name) => ({ name: as, type: 'text/plain', text: readFileSync(`${dir}${name}`, 'utf8') });
 
 /** The site's one-time "What's new" popup can open over the page a moment after it loads: close it. */
@@ -54,9 +54,7 @@ test('two dropped subject files replace the writing sections with their counts, 
   await expect(panel.getByText('subjects', { exact: true })).toBeVisible();
   // valid questions go; the 3 with errors (4 errors) stay as written
   await expect(page.getByRole('button', { name: 'Send all 21 questions' })).toBeEnabled();
-  await panel.getByRole('button', { name: 'Fix the errors in the box' }).click();
-  await expect(page.getByRole('heading', { name: '1. Write' })).toBeVisible();
-  await expect(page.locator('textarea#q')).toHaveValue(/Level: very hard/);
+  await expect(panel.getByRole('button', { name: 'Copy prompt to fix the errors' })).toBeVisible();
 });
 
 test('sends every question without an error, in one go', async ({ page }) => {
@@ -69,7 +67,10 @@ test('sends every question without an error, in one go', async ({ page }) => {
 test('refuses names that are not a subject number, and any file past the tenth', async ({ page }) => {
   await openPage(page);
   await drop(page, [sample('CBSE10CAP.txt', 'CAP.txt')]);
+  const rejected = page.getByRole('alert').filter({ hasText: 'CAP.txt: name each file by its code' });
+  await expect(rejected).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Your files' })).toHaveCount(0);
+  await expect(rejected).toHaveCount(0, { timeout: 10_000 }); // fades away and removes itself
   await drop(page, [sample('CBSE10CAP.txt'), sample('CBSE10CAP.txt', 'questions.txt')]);
   await expect(page.getByRole('alert')).toContainText("questions.txt: name each file by its code");
   await page.getByRole('button', { name: 'Remove all files' }).click();
@@ -88,4 +89,23 @@ test('the Cleared message goes away by itself even with the pointer next to it',
   await page.mouse.move(width / 2, height - 60); // over the strip the message sits in
   await expect(toast).toHaveCount(0, { timeout: 12_000 });
   await expect(box).toBeVisible();
+});
+
+test('copies a prompt with each chapter code and the wrong questions, and a fixed file drops in over the old one', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openPage(page);
+  await drop(page, [sample('CBSE10MMD.txt')]);
+  await page.getByRole('button', { name: 'Copy prompt to fix the errors' }).click();
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toContain('Chapter code CBSE10MMD01 (Chapter 1: Surfaces and Materials)');
+  expect(text).toContain('Chapter code CBSE10MMD03');
+  expect(text).toContain('Save the same file again, under the same name');
+  const fixed = sample('CBSE10MMD.txt');
+  fixed.text = fixed.text.replace('Wrong: Alpha map; Light map', 'Wrong: Alpha map; Light map; Normal map').replace('Level: very hard', 'Level: hard')
+    .replace(/A: MAYA\nA: Maya\nA: Autodesk Maya\n/, 'A: MAYA\n');
+  await drop(page, [fixed]);
+  const panel = page.locator('section[aria-labelledby="files-h"]');
+  await expect(panel).toContainText('No problems found');
+  await expect(panel.getByText('file', { exact: true })).toBeVisible(); // still one file, not two
+  await expect(page.getByRole('button', { name: 'Send all 9 questions' })).toBeEnabled();
 });

@@ -1,16 +1,16 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { chapterId, checkBoard, checkSubject } from './details';
-import { format } from './format';
+import { asText, format } from './format';
 import type { ListChapter } from './rows';
-import { describe as read, describeAll, FILES_MAX, joinFiles, namedId, readDropped, subjectId, whyNot } from './subject-files';
+import { alreadyOnSite, describe as read, describeAll, FILES_MAX, fixFilesPrompt, joinFiles, namedId, readDropped, siteOf, subjectId, whyNot } from './subject-files';
 import { SUBJECTS } from './details';
 
 const sample = JSON.parse(readFileSync('src/dummy/games-sample-chapters.json', 'utf8')) as { groups: { board: string; class: number; subject: string; chapters: [number, string][] }[] };
 const list: ListChapter[] = sample.groups.flatMap((g) => g.chapters.map(([no, name]): ListChapter => ({
   chapter_id: chapterId(checkBoard(g.board).code, g.class, checkSubject(g.subject).code, no) ?? '', board: g.board, class: g.class, subject: g.subject, chapter_no: no, name, topics: [], open: true,
 })));
-const dir = 'tools/games-generate/samples/';
+const dir = 'tools/games-check/samples/';
 const CAP = readFileSync(`${dir}CBSE10CAP.txt`, 'utf8');
 const MMD = readFileSync(`${dir}CBSE10MMD.txt`, 'utf8');
 
@@ -115,5 +115,84 @@ describe('putting the files in the box', () => {
     expect(issues.filter((x) => x.level === 'error')).toHaveLength(4);
     // the errors are on the lines of the second file
     expect(Math.min(...issues.filter((x) => x.level === 'error').map((x) => x.line))).toBeGreaterThan(CAP.split('\n').length);
+  });
+});
+
+describe('against what the site already has', () => {
+  const file = read('CBSE10CAP.txt', CAP, list);
+  const bankOf = (chapters: number[], keep = (_q: string) => true) => Object.entries(file.byChapter)
+    .filter(([id]) => chapters.includes(Number(id.slice(-2))))
+    .flatMap(([id, qs]) => qs.filter(keep).map((question) => ({ chapter_id: id, question })));
+
+  it('a file whose chapters are all on the site with the same questions is turned away', () => {
+    expect(alreadyOnSite(file, siteOf(bankOf([1, 2, 3])))).toBe(true);
+  });
+
+  it('a chapter the site lacks, or has a different number of questions for, keeps the file, without reading any text', () => {
+    expect(alreadyOnSite(file, siteOf(bankOf([1, 2])))).toBe(false); // chapter 3 is new
+    expect(alreadyOnSite(file, siteOf(bankOf([1, 2, 3]).slice(1)))).toBe(false); // one fewer
+    const site = siteOf(bankOf([1, 2, 3]).slice(1));
+    let read = 0;
+    const spy = { counts: site.counts, texts: (id: string) => { read += 1; return site.texts(id); } };
+    expect(alreadyOnSite(file, spy)).toBe(false);
+    expect(read).toBe(0); // the first chapter's count already differs
+  });
+
+  it('the same number of questions with different wording is not the same', () => {
+    const changed = bankOf([1, 2, 3]).map((q, i) => (i === 4 ? { ...q, question: 'something else entirely' } : q));
+    expect(alreadyOnSite(file, siteOf(changed))).toBe(false);
+  });
+
+  it('a file with no chapters is never "already there"', () => {
+    expect(alreadyOnSite(read('CBSE10CAP.txt', 'hello', list), siteOf([]))).toBe(false);
+  });
+});
+
+describe('asking the AI to fix what was turned away', () => {
+  it('lists each broken question under its exact chapter code, with its lines and what to change, and says to save the same file', () => {
+    const a = read('CBSE10MMD.txt', MMD, list);
+    expect(a.broken.map((b) => b.code)).toEqual(['CBSE10MMD01', 'CBSE10MMD02', 'CBSE10MMD03']);
+    const p = fixFilesPrompt([a, read('CBSE10CAP.txt', CAP, list)]);
+    expect(p).toContain('File CBSE10MMD.txt');
+    expect(p).toContain('Chapter code CBSE10MMD01 (Chapter 1: Surfaces and Materials)');
+    expect(p).toContain('Chapter code CBSE10MMD03 (Chapter 3: Texturing in Photoshop and Autodesk MAYA)');
+    expect(p).toContain('Q: Material setting that makes a surface look bumpy');
+    expect(p).toMatch(/- Give 3 wrong options on the Wrong: line \(it has 2\)/);
+    expect(p).toContain('Save the same file again, under the same name');
+    expect(p).toContain('"--force"');
+    expect(p).not.toContain('File CBSE10CAP.txt'); // nothing wrong in it
+  });
+
+  it('a question with --force is not broken', () => {
+    const forced = MMD.replace('Level: very hard\n', 'Level: very hard\n--force\n');
+    expect(read('CBSE10MMD.txt', forced, list).errors).toBe(read('CBSE10MMD.txt', MMD, list).errors - 1);
+  });
+});
+
+describe('the same file again', () => {
+  const f = (name: string, text: string) => ({ name, type: 'text/plain', size: text.length, text: async () => text });
+  it('replaces the one with that name, so a fixed file takes the old one\'s place', async () => {
+    const one = await readDropped([f('CBSE10CAP.txt', CAP), f('CBSE10MMD.txt', MMD)], []);
+    const fixed = MMD.replace('Level: very hard', 'Level: hard');
+    const two = await readDropped([f('CBSE10MMD.txt', fixed)], one.next);
+    expect(two.next.map((x) => x.name)).toEqual(['CBSE10CAP.txt', 'CBSE10MMD.txt']);
+    expect(two.next[1].text).toBe(fixed);
+    expect(two.refused).toEqual([]);
+  });
+});
+
+describe('with the dummy site\'s own approved questions', () => {
+  it('a file written from a chapter the site already has, exactly, is turned away; one more question and it is kept', async () => {
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
+    const { createFakeGamesApi } = await import('../../dummy/games-fake-api');
+    const bank = await createFakeGamesApi(false, false).loadQuestionBank();
+    const first = bank[0];
+    const same = bank.filter((q) => q.chapter_id === first.chapter_id);
+    const text = asText(same);
+    const a = read(`${first.chapter_id!.slice(0, -2)}.txt`, text, null);
+    expect(a.byChapter[first.chapter_id!]).toHaveLength(same.length);
+    expect(alreadyOnSite(a, siteOf(bank))).toBe(true);
+    const more = read('x.txt', `${text}\nQ: A brand new question about something else entirely\nA: Zebra\nFill: The striped animal is a ___ in the savannah.\nWrong: Lion; Giraffe; Rhino\nLevel: easy\n`, null);
+    expect(alreadyOnSite(more, siteOf(bank))).toBe(false);
   });
 });

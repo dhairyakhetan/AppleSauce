@@ -1,10 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { format, MAX_ALSO, MAX_ANSWER_WORDS, MAX_OPTIONS, MAX_PER_CHAPTER, MAX_PER_TOPIC, MAX_QUESTION, MIN_OPTIONS, missing, NO_FILL } from './format';
 import { checkList } from './catalog';
 import { readBulk } from './list-draft';
 import { bulkPrompt, chapterLines, chatbotPrompt, fixPrompt, INSTRUCTIONS_URL, topicLines } from './prompt';
 import { DIFFICULTIES, type ListChapter } from './rows';
+import { describe as describeFile } from './subject-files';
 
 /* The chatbot prompts and the checker must agree: a chatbot follows the prompt, and the checker reads what it writes.
    The prompt is made for one chapter on the list, so it carries that chapter's lines and topics and nothing about any
@@ -190,5 +191,67 @@ describe('the plain instructions page agrees with the checker', () => {
     expect(page).toContain('At least 3 other words around the ___');
     expect(page).toContain('A True/False question is different: it has only Q, A and Level');
     for (const label of ['Q:', 'A:', 'Also:', 'Fill:', 'Wrong:', 'Level:']) expect(page).toContain(label);
+  });
+});
+
+/* The skill (public/games/instructions.md) also covers the site, the checker, --force, sources and saving files, and the
+   master prompt (public/games/master_prompt.md) sends an AI to it. Their examples and claims must agree with the code. */
+describe('the skill: how the site works, the checker, saving files, sources and --force', () => {
+  const page = read('public/games/instructions.md');
+  const master = read('public/games/master_prompt.md');
+
+  it('starts as a skill, with a name and a description, and has every part it promises', () => {
+    expect(page.startsWith('---\nname: shikshaq-games-questions\ndescription: ')).toBe(true);
+    for (const h of ['## How the site works', '## How the checker flags questions', '### --force: only for a question that is right and flagged wrong', '## Saving your work: the questions folder',
+      '## Where the facts come from, and when to ask', '## Complete subject file example', '## Example of using --force']) expect(page).toContain(h);
+  });
+
+  it('its subject file example is the sample file, and the checker and the file reader find no problem in it and three chapters', () => {
+    const sample = read('tools/games-check/samples/CBSE10CAP.txt');
+    const block = page.slice(page.indexOf('## Complete subject file example')).match(/```\n([\s\S]*?)```/)![1];
+    expect(block.trim()).toBe(sample.trim());
+    const a = describeFile('CBSE10CAP.txt', block, null);
+    expect(a).toMatchObject({ chapterIds: ['CBSE10CAP01', 'CBSE10CAP02', 'CBSE10CAP03'], questions: 15, errors: 0, notes: 0 });
+    expect(a.warnings).toEqual([]);
+  });
+
+  it('the --force example is flagged without the line and is clean with it, as it says', () => {
+    const block = page.slice(page.indexOf('## Example of using --force')).match(/```\n([\s\S]*?)```/)![1];
+    const head = 'Board: CBSE\nClass: 8\nSubject: Social Science\nChapter 4: Colonialism\nTopic 1: Laws\n\n';
+    const without = format(head + block.replace(/\n--force\n?$/, '\n'));
+    expect(without.issues.map((x) => x.text)).toEqual(['The answer has 7 words. Answers must be short: at most 6 words. Put the rest in the question.']);
+    const withIt = format(head + block);
+    expect(withIt.issues).toEqual([]);
+    expect(withIt.rows[0].forced).toHaveLength(1);
+    expect(page).toContain('The answer has 7 words.');
+  });
+
+  it('describes the checker as it is: the limits the database sets, and that --force cannot get past them', () => {
+    expect(page).toContain('more than 5 wrong options or Also answers');
+    expect(page).toContain('Nothing can force these through.');
+    expect(page).toContain('Put the line `--force` on its own line inside a question\'s block');
+  });
+
+  it('the master prompt sends the AI to the skill, to a folder called questions, never to send, and says --force only after an error', () => {
+    expect(master).toContain('https://www.shikshaq.in/games/instructions.md');
+    expect(master).toContain('down to the heading "End of instructions"');
+    expect(master).toMatch(/a folder called "questions"/);
+    expect(master).toContain('If not, create it there.');
+    expect(master).toContain('questions/CBSE06ENG.txt');
+    expect(master).toMatch(/Never send, upload or submit anything, and don't use any database, key or account/);
+    expect(master).toMatch(/Use it only AFTER a question has been marked as an error/);
+    expect(master).not.toMatch(/sql|hash|supabase|api key/i);
+    expect(master).not.toMatch(/[–—]/);
+  });
+
+  it('every command and path the master prompt names exists', () => {
+    expect(existsSync('tools/games-check/check.ts')).toBe(true);
+    expect(existsSync('src/dummy/games-sample-chapters.json')).toBe(true);
+    expect(existsSync('public/games/instructions.md')).toBe(true);
+    for (const f of ['public/games/instructions.md', 'public/games/master_prompt.md']) expect(read('vercel.json')).toContain(`"source": "/${f.replace('public/', '')}"`);
+  });
+
+  it('names the sources it trusts and the ones it never does, and says to ask', () => {
+    for (const w of ['ncert.nic.in', 'cbseacademic.nic.in', 'cisce.org', 'Quora', 'Brainly', 'Leave that fact out and bring the doubt to the person']) expect(page).toContain(w);
   });
 });

@@ -1,0 +1,14 @@
+# games-check
+
+The games site's checker as a command, for an AI (or a person) that has written question files. No network, no key, no database.
+
+```
+npx tsx tools/games-check/check.ts questions                  every .txt in the folder "questions"
+npx tsx tools/games-check/check.ts questions/CBSE06ENG.txt    one file
+```
+
+It lists, per file, the chapters it found against the site's list, every question with an error and what to change, and the notes an HoD would see. Exit code 1 when a file has errors. The list of chapters it checks against is `src/dummy/games-sample-chapters.json` (25 November 2026): a chapter added to the live site since is reported as not on the list here.
+
+`samples/` holds two example files: `CBSE10CAP.txt` (clean) and `CBSE10MMD.txt` (four mistakes on purpose), to drop on Write questions and see how it reads them.
+
+The prompt to give an AI is `public/games/master_prompt.md`, and the skill it reads is `public/games/instructions.md`. The AI saves its files in a folder called `questions` and you drop them on the site; nothing here sends anything.

@@ -114,7 +114,32 @@ interface Block {
   fill?: { v: string; line: number };
   wrong?: { v: string[]; line: number };
   level?: { v: string; line: number };
+  /** The line of a `--force` in the block. */
+  force?: number;
   ctx: Context;
+}
+
+
+const normDb = (t: string) => t.trim().replace(/[\s?.!:;,।]+$/u, '').replace(/\s+/g, ' ').toLowerCase();
+/**
+ * What the database itself refuses (the same checks as `games.submit_batch` and the table's own limits), so that
+ * `--force` can't send a question that would stop a whole batch. Null when it would take it.
+ */
+export function dbRefuses(r: Pick<Row, 'chapter_id' | 'question' | 'answer' | 'also' | 'fill' | 'wrong_options'>): string | null {
+  if (!r.chapter_id) return 'it has no chapter code';
+  if (!r.question || r.question.length > 300) return 'a question is 1 to 300 characters';
+  if (!r.answer || r.answer.length > 100) return 'an answer is 1 to 100 characters';
+  const mine = (xs: string[], what: string) => {
+    if (xs.length > 5) return `more than 5 ${what}`;
+    if (xs.some((x) => !x || x.length > 100)) return `a ${what.replace(/s$/, '')} is empty or over 100 characters`;
+    if (xs.some((x) => normDb(x) === normDb(r.answer))) return `a ${what.replace(/s$/, '')} is the same as the answer`;
+    if (new Set(xs.map(normDb)).size !== xs.length) return `the same ${what.replace(/s$/, '')} twice`;
+    return null;
+  };
+  const bad = mine(r.wrong_options, 'wrong options') ?? mine(r.also, 'other answers');
+  if (bad) return bad;
+  if (r.fill && (r.fill.length > 300 || !/_{3,}/.test(r.fill) || /_{3,}[^_].*_{3,}/.test(r.fill))) return 'the Fill sentence needs exactly one ___ and at most 300 characters';
+  return null;
 }
 
 export function format(raw: string): { rows: Row[]; issues: Issue[] } {
@@ -329,12 +354,26 @@ export function format(raw: string): { rows: Row[]; issues: Issue[] } {
     else if (inChapter > MAX_PER_CHAPTER) err(b.line, `More than ${MAX_PER_CHAPTER} questions in this chapter.`, over('the chapter', MAX_PER_CHAPTER));
 
     const level = b.level ? levelOf(b.level.v) : undefined;
-    rows.push({
+    const row: Row = {
       chapter_id: cid, topic_id: tid, board: c.board, class: c.class, subject: c.subject, chapter_no: c.chapter_no, chapter: c.chapter,
       topic_no: topicNo, topic: c.topic, question_no: n, question: q, answer: a, also, fill: b.fill?.v ?? null,
       wrong_options: b.wrong?.v ?? [], difficulty: level && DIFFICULTIES.includes(level) ? level : null,
       line: b.line, end: b.end, under: [c.boardLine, c.classLine, c.subjectLine, c.chapterLine, c.topicLine].filter(Boolean),
-    });
+    };
+    rows.push(row);
+    // `--force`: the checker's errors on this question are set aside and the question is sent as it is, for the HoD to read
+    // (and shown to the writer as a note). What the database itself refuses can't be forced.
+    if (b.force) {
+      // (errors on its own lines, whether found while reading them, such as a second A: line, or when checking it)
+      const mine = issues.filter((x) => x.level === 'error' && x.line >= b.line && x.line <= b.end);
+      const hard = dbRefuses(row);
+      if (hard) err(b.force, `--force can't send this question: the database would refuse it (${hard}).`, `Fix the question: the database refuses it (${hard}). --force can't send it.`);
+      else if (mine.length) {
+        const gone = new Set(mine);
+        for (let i = issues.length - 1; i >= 0; i--) if (gone.has(issues[i])) issues.splice(i, 1);
+        row.forced = mine.map((x) => x.text);
+      }
+    }
   };
 
   const close = () => {
@@ -351,6 +390,14 @@ export function format(raw: string): { rows: Row[]; issues: Issue[] } {
     const t = text.trim();
     if (!t) { gap = true; return; }
     if (/^(```|~~~)/.test(t)) { inFence = !inFence; return; } // a chatbot's code fence
+
+    if (/^--force$/i.test(t)) {
+      gap = false;
+      if (!block) return err(line, 'This --force line has no Q: line above it. Put it inside the question it is for.', 'Move --force into the question it is for, or remove it.');
+      block.end = line;
+      block.force ??= line;
+      return;
+    }
 
     const label = readLabel(t);
     if (label) {

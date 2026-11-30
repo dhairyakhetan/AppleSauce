@@ -199,28 +199,26 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   Step 3 has the same card colour as the others, with a Full screen button by its heading; the small preview's
   crossword uses at most 8 answers. Send for approval stays in view (sticky) beside the preview. The phone's "problems
   to fix" button shows only while the results are still below.
-- **Writing questions with the Claude API** (`tools/games-generate/`, run on your own computer, not part of the site):
-  `generate.ts` asks Claude for a chapter's questions with `public/games/instructions.md` as the rules (cached), checks
-  the reply with the site's own `format()` and `checkList()` (`loop.ts`), sends the problems back with `fixPrompt()` for up
-  to 3 rounds, drops what is still wrong (as "Remove those and send" does) and saves one `.txt` per chapter to paste into
-  Write questions; HoDs still approve. It has its own `package.json` (the Anthropic SDK is not a dependency of the site)
-  and needs `ANTHROPIC_API_KEY` in the environment only. `loop.test.ts` tests the loop with a fake model (no network).
-  `check.ts` is the same checker as a command with no network (`npx tsx tools/games-generate/check.ts file.txt`: errors with
-  what to change, notes for the HoD, exit 1 on errors); `WRITER_PROMPT.md` is the prompt for the bot's persona, Sir Quiz-a-Lot, for any
-  Claude session (no API key): the chapters are attached after it, it asks if none is, reads the rules, writes
-  `games-questions/<ChapterId>.txt` files, loops on `check.ts` until OK, and sends only when told to.
-  **The bot door** (`supabase/games/PASTE_IN_SUPABASE_SQL_EDITOR_bot_door.sql`, a paste file with a dry run, like
-  install.sql; tested on PGlite in `lib/games/bot-door.test.ts`): `games.bots` (an id, the name HoDs see, the SHA-256 hash
-  of a secret key, a daily limit, on or off) and `games.bot_submit_batch(key, questions)`, which a script with only the
-  site's public key can call. It checks the key, then runs `games._submit_core`, a copy of `games.submit_batch`'s own checks
-  and saving (a test fails if the two differ), so questions land in Waiting as `bot:<id>` for HoDs to approve; over the
-  day's limit (India time) the whole send is undone. Nothing existing is changed, except that schema `games` is opened
-  (usage) to `anon`; every other function stays closed to it. `tools/games-generate/make-bot-key.ts` makes the key and its
-  hash (only the hash goes in the SQL; the key stays in the owner's `GAMES_BOT_KEY`, never in a cloud session).
-  `tools/games-generate/send.ts` (with `sender.ts`) sends the checked files in `games-questions/` through it: a dry run unless
-  `--yes`, `--first 1` for a one-question test, files with errors are never sent, and unchanged files already sent are
-  skipped (`out/ledger.json`). `tools/games-generate/README.md` lists every tool. Not yet installed on the live database.
-
+- **Writing questions with an AI (no keys, no database)** (`public/games/master_prompt.md`, `public/games/instructions.md`,
+  `tools/games-check/`): the AI never talks to Supabase. `master_prompt.md` (served as plain text at
+  `https://www.shikshaq.in/games/master_prompt.md`) is the prompt to give any AI that can write files, with the board, class and subject
+  attached: it reads the skill, writes EVERY chapter of that one subject into one file named by its code (`CBSE06ENG.txt`) in a folder
+  called `questions` in the root of where it runs (created if missing), checks it, and never sends anything; the owner drops the files
+  on Write questions. `instructions.md` is now the skill (front matter `name`/`description`, version 2.0): how the site works, how
+  the checker flags questions (red, amber, notes for the HoD, what the database refuses), the five steps, saving into `questions/`, the
+  sources it trusts (the textbook, NCERT, CBSE, CISCE, NIOS, .gov.in, .nic.in, .ac.in, .edu; never forums, Q and A sites, coaching notes or
+  AI pages) and that doubts go to the owner, parts A, B and C, and complete examples (a whole subject file, which is
+  `tools/games-check/samples/CBSE10CAP.txt` and is tested to match, and a `--force` example). Chat use still works: the copied chatbot
+  prompt links to the same page. `tools/games-check/check.ts` is the site's checker as a command, no network
+  (`npx tsx tools/games-check/check.ts questions`: every `.txt` in a folder, or one file; chapters found against the list, errors with
+  what to change, notes for the HoD; exit 1 on errors). The earlier API generator, the bot-door SQL, the key and the sender were removed.
+- **`--force`** (`format.ts`, `dbRefuses`): a line `--force` inside a question's block makes the site send that question although the
+  checker called it an error: the errors on its own lines are set aside (kept on `Row.forced`, shown as a note in the list: "Sent with
+  --force. The checker said: ..."). What the database itself refuses (`dbRefuses`: the same checks as `games.submit_batch` and the table's
+  limits: more than 5 wrong options or Also answers, empty or over-100 options, an option equal to the answer, a bad Fill, no chapter
+  code, a question over 300 or answer over 100 characters) stays an error with "--force can't send this question". Errors on the Board,
+  Class, Subject, Chapter or Topic lines, and the list's own refusals (a chapter not on it), are not forced. The skill says to use it
+  only after a question is marked as an error and the AI is sure the checker is wrong, and to tell the owner.
 - **Question files** (`components/games/AttachFiles.tsx`, `lib/games/subject-files.ts`): dragging files over Write questions blurs the
   page and says "Drop files here" in a dashed border (`DropOverlay`; the browser shows only a file's type while dragging, so any file
   type shows it, with "Only .txt files can be dropped" when every file has another type). A drop is read on the device (no server):
@@ -230,9 +228,15 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   written (`joinFiles`, with Undo) and, while files are here, `FilesPanel` replaces the Write, Check, preview and Send sections with: counts
   of files, subjects, chapters and questions; each file's board, class, subject, chapters against the list and each chapter's own code
   (`CBSE10CAP01`; every chapter of the list has a unique one, tested); its errors and notes; and "Send all N questions", which sends every
-  question without an error through the usual `send`. Questions with an error stay as written and aren't sent; "Fix the errors in the box"
-  shows the text marked as usual. Warnings: a name that doesn't match the file's subject, a chapter of the list missing, two subjects in one
-  file, the same subject twice. Samples: `tools/games-generate/samples/CBSE10CAP.txt` (clean: Class 10 Computer Applications, 3 chapters) and
+  question without a problem through the usual `send`. Questions with a problem stay as written and aren't sent; "Copy prompt to fix the errors" copies a prompt that names each file, each
+  chapter by its exact code (`CBSE10MMD01`) and each question with a problem (its lines and what to change) and asks the AI to replace only
+  those in the file it saved in `questions/`, save it again under the same name and check; dropping that file again takes the place of the
+  old one (a file with the same name replaces it). Before a dropped file is added it is compared with the site
+  (`alreadyOnSite`): per chapter, the approved count first (instant; a different count or none means new), and only a chapter with the
+  same count is compared question by question; a file whose every chapter matches exactly is turned away ("already on the site"). Names
+  and files turned away show their reason, hold a few seconds, then fade while the rest slides up and they remove themselves (`Fading`).
+  Warnings: a name that doesn't match the file's subject, a chapter of the list missing, two subjects in one
+  file, the same subject twice. Samples: `tools/games-check/samples/CBSE10CAP.txt` (clean: Class 10 Computer Applications, 3 chapters) and
   `CBSE10MMD.txt` (Class 10 Multimedia, 4 mistakes on purpose). Tests: `subject-files.test.ts`, `e2e/games/attach.e2e.ts`.
 - **"Undo" messages** (`offerUndo`) are closed by the page after 7 seconds: the toast's own timer stops while the pointer is over its strip
   along the bottom, and a button just pressed often leaves it there.

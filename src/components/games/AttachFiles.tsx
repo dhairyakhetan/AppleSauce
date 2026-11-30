@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { FileText, Paperclip, X } from 'lucide-react';
+import { Copy, FileText, Paperclip, X } from 'lucide-react';
 import { FILES_MAX, type Attached } from '@/lib/games/subject-files';
 import { cn } from '@/lib/utils';
 import { btn, plural } from './helpers';
+import { ActionIcon } from './shared';
 
 /*
  * Question files. Dragging files anywhere over Write questions blurs the page and says "Drop files here"; dropping them
@@ -54,13 +55,41 @@ export function DropOverlay({ on, onFiles }: { on: boolean; onFiles: (files: Fil
   );
 }
 
+/**
+ * A message that stays a few seconds to be read, then its text fades away while everything below it slides up to fill the
+ * space, and it removes itself (`onGone`). With reduced motion it simply goes.
+ */
+function Fading({ onGone, children, after = 5000 }: { onGone: () => void; children: React.ReactNode; after?: number }) {
+  const [stage, setStage] = useState<'shown' | 'fading' | 'closing'>('shown');
+  const gone = useRef(onGone);
+  gone.current = onGone;
+  useEffect(() => {
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const t = [setTimeout(() => setStage('fading'), after), setTimeout(() => setStage('closing'), after + (calm ? 0 : 600)), setTimeout(() => gone.current(), after + (calm ? 0 : 1100))];
+    return () => t.forEach(clearTimeout);
+  }, [after]);
+  return (
+    <li className={cn('grid transition-[grid-template-rows] duration-500 ease-out motion-reduce:transition-none', stage === 'closing' ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]')}>
+      <div className="overflow-hidden">
+        <p className={cn('py-0.5 transition-opacity duration-500 ease-out motion-reduce:transition-none', stage === 'shown' ? 'opacity-100' : 'opacity-0')}>{children}</p>
+      </div>
+    </li>
+  );
+}
+
+/** Files turned away, with why. */
+export function Rejected({ items, onGone }: { items: { id: number; text: string }[]; onGone: (id: number) => void }) {
+  if (!items.length) return null;
+  return <ul className="flex flex-col text-[13px] text-destructive" role="alert">{items.map((r) => <Fading key={r.id} onGone={() => onGone(r.id)}>{r.text}</Fading>)}</ul>;
+}
+
 const shortIds = (ids: string[]) => (ids.length <= 4 ? ids.join(', ') : `${ids[0]} to ${ids[ids.length - 1]}`);
 
 /** The dropped files, with what is in them and the button that sends everything. */
-export function FilesPanel({ info, refused, className, sending, ready, withErrors, canSend, onAdd, onRemove, onClear, onFix, onSend, children }: {
-  info: Attached[]; refused: string[]; className: string;
+export function FilesPanel({ info, refused, onGone, className, sending, ready, withErrors, canSend, copied, onAdd, onRemove, onClear, onCopy, onSend, children }: {
+  info: Attached[]; refused: { id: number; text: string }[]; onGone: (id: number) => void; className: string; copied: boolean;
   sending: boolean; ready: number; withErrors: number; canSend: boolean;
-  onAdd: (files: File[]) => void; onRemove: (i: number) => void; onClear: () => void; onFix: () => void; onSend: () => void;
+  onAdd: (files: File[]) => void; onRemove: (i: number) => void; onClear: () => void; onCopy: () => void; onSend: () => void;
   /** What happened on the last send. */
   children?: React.ReactNode;
 }) {
@@ -109,11 +138,11 @@ export function FilesPanel({ info, refused, className, sending, ready, withError
         ))}
       </ul>
 
-      {refused.length > 0 && <ul className="flex flex-col gap-0.5 text-[13px] text-destructive" role="alert">{refused.map((r) => <li key={r}>{r}</li>)}</ul>}
+      <Rejected items={refused} onGone={onGone} />
 
       {withErrors > 0 && (
         <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground">
-          <b>{plural(withErrors, 'question has an error', 'questions have errors')}</b> and won't be sent. They stay exactly as written: open the files in the Questions box to see each one marked and fix it.
+          <b>{plural(withErrors, 'question has a problem', 'questions have problems')}</b> and won't be sent. Copy the prompt, give it to the AI that wrote the files, and it will fix only those questions in the files it saved. Then drop the files here again.
         </p>
       )}
 
@@ -124,7 +153,7 @@ export function FilesPanel({ info, refused, className, sending, ready, withError
         <input ref={input} type="file" accept=".txt,text/plain" multiple className="sr-only" aria-label="Add files" id="attach"
           onChange={(e) => { onAdd([...(e.target.files ?? [])]); e.target.value = ''; }} />
         <button type="button" className={btn('card')} onClick={() => input.current?.click()} disabled={info.length >= FILES_MAX}><Paperclip aria-hidden />Add files</button>
-        {withErrors > 0 && <button type="button" className={btn('card')} onClick={onFix}>Fix the errors in the box</button>}
+        {withErrors > 0 && <button type="button" className={btn('card')} onClick={onCopy}><ActionIcon done={copied}><Copy /></ActionIcon>Copy prompt to fix the errors</button>}
         <button type="button" className={btn('quiet')} onClick={onClear}>Remove all files</button>
       </div>
       {!canSend && <p className="text-[13px] text-warm-secondary">Loading the list of chapters. Nothing can be sent until it has loaded.</p>}

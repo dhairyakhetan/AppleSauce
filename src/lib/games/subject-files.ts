@@ -7,7 +7,8 @@
  */
 import { ALL_BOARDS, chapterId, checkBoard, checkClass, checkSubject, readMeta, SUBJECTS } from './details';
 import { checkList } from './catalog';
-import { format } from './format';
+import { loose } from './engine/shared';
+import { format, problemsByRow } from './format';
 import type { ListChapter } from './rows';
 
 /** Most files at once. */
@@ -34,6 +35,9 @@ export const namedId = (name: string): string | null => {
   return BOARD_CODES.has(board) && cls >= 1 && cls <= 12 && SUBJECT_CODES.has(subject) ? `${board}${m[2]}${subject}` : null;
 };
 
+/** A question the checker turned away: where it is, its lines as written, and what to change. */
+export interface Broken { code: string | null; chapterNo: number | null; chapter: string; line: number; block: string; fixes: string[] }
+
 export interface Attached {
   name: string;
   text: string;
@@ -49,6 +53,10 @@ export interface Attached {
   onList: number | null; lacks: number[];
   questions: number;
   errors: number; notes: number;
+  /** Each chapter's questions (by chapter code), lower-cased and stripped for comparing with the site's. */
+  byChapter: Record<string, string[]>;
+  /** The questions with an error, in file order, and the errors that are on no question (a stray line, a chapter line). */
+  broken: Broken[]; other: { text: string; fixes: string[] }[];
   /** Things to look at before sending, in plain words (also marked in the Questions box once the file is in it). */
   warnings: string[];
 }
@@ -106,7 +114,27 @@ export function describe(name: string, rawText: string, list: ListChapter[] | nu
   const named = namedId(name);
   if (id && id !== named) warnings.push(`The file is named ${name}, but its chapters are ${id}01 and so on: name it ${id}.txt.`);
 
+  // the questions with an error, and what is wrong outside any question
+  const lines = text.split('\n');
+  const { byRow, general } = problemsByRow(rows, all);
+  const own = (r: (typeof rows)[number], x: { line: number }) => x.line >= r.line && x.line <= (r.end ?? r.line);
+  const broken: Broken[] = [];
+  const outside = new Map<string, { text: string; fixes: Set<string> }>();
+  const note = (text: string, fix: string) => { const o = outside.get(text) ?? { text, fixes: new Set<string>() }; o.fixes.add(fix); outside.set(text, o); };
+  rows.forEach((r, i) => {
+    // red and amber alike: a question with either isn't sent
+    const xs = byRow.get(i) ?? [];
+    const mine = xs.filter((x) => own(r, x));
+    if (mine.length) broken.push({ code: r.chapter_id, chapterNo: r.chapter_no, chapter: r.chapter, line: r.line, block: lines.slice(r.line - 1, r.end ?? r.line).join('\n'), fixes: [...new Set(mine.map((x) => x.fix ?? x.text))] });
+    // a problem on a chapter or detail line above it (the list doesn't have the chapter, a topic that isn't there)
+    for (const x of xs.filter((y) => !own(r, y))) note(`${r.chapter_id ?? 'A chapter'}: ${x.text}`, x.fix ?? x.text);
+  });
+  for (const x of general.filter((y) => y.level === 'error')) note(`Line ${x.line}, "${(lines[x.line - 1] ?? '').trim().slice(0, 80)}": ${x.text}`, x.fix ?? x.text);
+  const byChapter: Record<string, string[]> = {};
+  for (const r of rows) if (r.chapter_id) (byChapter[r.chapter_id] ??= []).push(loose(r.question));
+
   return {
+    byChapter, broken, other: [...outside.values()].map((o) => ({ text: o.text, fixes: [...o.fixes] })),
     name, text, board: first.board, class: first.class, subject: first.subject, id, named, chapters,
     chapterIds: chapters.flatMap((n) => chapterId(boardCode, first.class, code, n) ?? []), key: `${first.board}|${first.class}|${first.subject}`,
     onList: onListChapters ? onListChapters.length : null, lacks, questions: rows.length,
@@ -131,7 +159,7 @@ export function describeAll(files: { name: string; text: string }[], list: ListC
 /** All the files as one text for the Questions box. Each file keeps its own Board, Class, Subject and Chapter lines. */
 export const joinFiles = (files: { text: string }[]) => files.map((f) => cleanText(f.text).trim()).filter(Boolean).join('\n\n') + '\n';
 
-/** What a drop adds: the files that may be read, added to those already there, and a reason for each that may not. */
+/** What a drop adds: the files that may be read, added to those already there (a file with a name already there replaces it), and a reason for each that may not. */
 export async function readDropped(
   picked: { name: string; type?: string; size: number; text: () => Promise<string> }[],
   current: { name: string; text: string }[],
@@ -141,11 +169,75 @@ export async function readDropped(
   for (const f of picked) {
     const why = whyNot(f);
     if (why) { refused.push(why); continue; }
-    if (next.length >= FILES_MAX) { refused.push(`${f.name}: at most ${FILES_MAX} files at once.`); continue; }
+    const at = next.findIndex((x) => x.name === f.name);
+    if (at < 0 && next.length >= FILES_MAX) { refused.push(`${f.name}: at most ${FILES_MAX} files at once.`); continue; }
     const text = await f.text();
     if (text.includes('\u0000')) refused.push(`${f.name}: this doesn't look like a text file.`);
-    else if (next.some((x) => x.name === f.name && x.text === text)) refused.push(`${f.name}: already attached.`);
+    else if (at >= 0 && next[at].text === text) refused.push(`${f.name}: already attached.`);
+    else if (at >= 0) next[at] = { name: f.name, text }; // the same file again, changed (fixed): it takes the old one's place
     else next.push({ name: f.name, text });
   }
-  return { next: next.length === current.length ? current : next, refused };
+  return { next: next.every((x, i) => x === current[i]) && next.length === current.length ? current : next, refused };
+}
+
+
+// ---------------------------------------------------------------- against what the site already has
+
+/** What the site holds: how many approved questions each chapter has, and (only when needed) their texts. */
+export interface Site { counts: Map<string, number>; texts: (chapterId: string) => Set<string> }
+export function siteOf(bank: { chapter_id: string | null; question: string }[]): Site {
+  const counts = new Map<string, number>();
+  for (const q of bank) if (q.chapter_id) counts.set(q.chapter_id, (counts.get(q.chapter_id) ?? 0) + 1);
+  let texts: Map<string, Set<string>> | null = null;
+  return {
+    counts,
+    texts: (id) => {
+      if (!texts) { texts = new Map(); for (const q of bank) if (q.chapter_id) (texts.get(q.chapter_id) ?? texts.set(q.chapter_id, new Set()).get(q.chapter_id)!).add(loose(q.question)); }
+      return texts.get(id) ?? new Set();
+    },
+  };
+}
+
+/**
+ * Whether everything in a file is already on the site. The quick check comes first: a chapter the site has a different
+ * number of questions for, or none, is new at once, and the file is kept. Only a chapter with the same number is read
+ * question by question, and the file is turned away only when every chapter in it matches exactly.
+ */
+export function alreadyOnSite(a: Pick<Attached, 'byChapter'>, site: Site): boolean {
+  const ids = Object.keys(a.byChapter);
+  if (!ids.length) return false;
+  return ids.every((id) => {
+    const mine = a.byChapter[id];
+    if (site.counts.get(id) !== mine.length) return false; // a different number (or none): not the same
+    const there = site.texts(id);
+    return mine.every((q) => there.has(q));
+  });
+}
+
+// ---------------------------------------------------------------- asking the AI to fix what was turned away
+
+/** The prompt that asks the AI to fix the questions the checker turned away, in the files it saved. */
+export function fixFilesPrompt(files: Pick<Attached, 'name' | 'broken' | 'other'>[]): string {
+  const out: string[] = [
+    "The Shikshaq games checker turned away some questions in the files you wrote. Fix only those questions, in the files you saved in the \"questions\" folder.",
+    '',
+    'For each chapter code below: open the file named, find that chapter and the question (by its Q: line), and replace only that question with a corrected one in the same format. Leave every other question exactly as it is. Save the same file again, under the same name, then check it again the way the Shikshaq question skill says and repeat until nothing is left to fix. Tell me what you changed.',
+    '',
+    'If, after fixing what you could, you are sure a question is right and the checker is wrong, add the line "--force" at the end of that question and tell me which ones. Never use it to get past a real mistake. If you are not sure, ask me.',
+  ];
+  for (const f of files) {
+    if (!f.broken.length && !f.other.length) continue;
+    out.push('', `File ${f.name}`);
+    const codes = [...new Set(f.broken.map((b) => b.code ?? 'no chapter code'))];
+    for (const code of codes) {
+      const qs = f.broken.filter((b) => (b.code ?? 'no chapter code') === code);
+      out.push('', `Chapter code ${code}${qs[0].chapterNo !== null ? ` (Chapter ${qs[0].chapterNo}: ${qs[0].chapter})` : ''}`);
+      for (const b of qs) out.push(`Question at line ${b.line}:`, '```', b.block, '```', ...b.fixes.map((x) => `- ${x}`));
+    }
+    if (f.other.length) {
+      out.push('', 'Also in this file, not on a question:');
+      for (const o of f.other) out.push(`- ${o.text}`);
+    }
+  }
+  return out.join('\n');
 }
