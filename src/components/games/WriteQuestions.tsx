@@ -327,10 +327,11 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
     addEventListener('beforeunload', ask);
     return () => removeEventListener('beforeunload', ask);
   }, [unsaved]);
-  const send = async (these: Row[], text = raw) => {
+  const send = async (these: Row[], text = raw): Promise<boolean> => {
     setSending(true);
     setSent(null);
     setSendError('');
+    setLeftOut(0);
     try {
       const result = await api.sendBatch(these);
       setSent(result);
@@ -338,8 +339,10 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
       if (result.sentBackIds.length) onDismiss(result.sentBackIds, false);
       setKept(text);
       if (result.sent) { flash('send'); onSent(); setBankTry((n) => n + 1); }
+      return true;
     } catch (e) {
       setSendError((e as Error).message);
+      return false;
     } finally {
       setSending(false);
     }
@@ -347,6 +350,8 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
   /** Question files dropped on the page: their text is the Questions box's text (as written), and while any are here the
    * page shows them instead of the writing and checking sections. */
   const [files, setFiles] = useState<{ name: string; text: string }[]>([]);
+  /** After dropped files were sent: how many questions with a problem were left out (they stay in the files on the person's computer). */
+  const [leftOut, setLeftOut] = useState(0);
   /** Files turned away, each with its reason; they fade out by themselves (`Rejected`). */
   const [refused, setRefused] = useState<{ id: number; text: string }[]>([]);
   const refusals = useRef(0);
@@ -374,7 +379,18 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
   };
   const fileInfo = useMemo(() => describeAll(files, catalog.list ?? null), [files, catalog.list]);
   /** Dropped files are sent whole: every question without an error goes, the rest stay as written for the box. */
-  const sendFiles = () => void send(sendable);
+  const sendFiles = async () => {
+    const skipped = broken.length;
+    if (!(await send(sendable))) return; // a failed send keeps the files here, to try again
+    // sent: the files are removed and the page goes back to Write questions, with the result under Send for approval
+    setFiles([]);
+    setRefused([]);
+    setRaw(remember(''));
+    setExample(false);
+    setBatch((b) => b + 1);
+    setLeftOut(skipped);
+    scrollTo({ top: 0, behavior: motion() });
+  };
   /** Send: straight away when nothing needs fixing; otherwise the questions that do are named first. */
   const trySend = () => {
     if (broken.length || stray.length) setStopped(true);
@@ -597,7 +613,7 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
       {files.length > 0 ? (
         <FilesPanel className={SECTION} info={fileInfo} refused={refused} onGone={(id) => setRefused((r) => r.filter((x) => x.id !== id))}
           sending={sending} ready={ready} withErrors={broken.length} canSend={!!listCheck} copied={done === 'files'}
-          onAdd={(f) => void takeFiles(f)} onRemove={dropFile} onSend={sendFiles}
+          onAdd={(f) => void takeFiles(f)} onRemove={dropFile} onSend={() => void sendFiles()}
           onClear={() => { setFiles([]); replaceAll('', 'Files removed'); setSent(null); }}
           onCopy={() => void copy('files', fixFilesPrompt(fileInfo))}>
           {sendError && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">Couldn't send: {sendError}</p>}
@@ -777,6 +793,7 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
           {catalog.list && !catalog.list.length && <p className="text-[13px] text-warm-secondary">The list of chapters is empty, so nothing can be sent yet. Ask an admin to add it.</p>}
           {listCheck && broken.length > 0 && <p className="text-[13px] text-warm-secondary">{plural(broken.length, 'question needs', 'questions need')} fixing first: Check says why.</p>}
           {sentNote}
+          {leftOut > 0 && <p className="rounded-2xl bg-brand-subtle px-4 py-3 text-[14px] text-foreground">{plural(leftOut, 'question with a problem was', 'questions with problems were')} left out of the files you sent. Fix {leftOut === 1 ? 'it' : 'them'} in the files and drop the files here again.</p>}
           {sent && raw.trim() && (
             <button type="button" className={btn('card', 'w-fit')} onClick={() => { clearAll(); setSent(null); box.current?.focus({ preventScroll: true }); }}>Start a new batch</button>
           )}

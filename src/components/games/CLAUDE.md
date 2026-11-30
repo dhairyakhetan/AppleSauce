@@ -230,7 +230,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   written (`joinFiles`, with Undo) and, while files are here, `FilesPanel` replaces the Write, Check, preview and Send sections with: counts
   of files, subjects, chapters and questions; each file's board, class, subject, chapters against the list and each chapter's own code
   (`CBSE10CAP01`; every chapter of the list has a unique one, tested); its errors and notes; and "Send all N questions", which sends every
-  question without a problem through the usual `send`. Questions with a problem stay as written and aren't sent; "Copy prompt to fix the errors" copies a prompt that names each file, each
+  question without a problem through the usual `send`. Questions with a problem stay as written and aren't sent. Once the send worked, the files are removed, the box is emptied and the page goes back to the top of Write questions with the result under Send for approval (and "N questions with problems were left out", which stay in the files on the person's computer); a failed send keeps the files here; "Copy prompt to fix the errors" copies a prompt that names each file, each
   chapter by its exact code (`CBSE10MMD01`) and each question with a problem (its lines and what to change) and asks the AI to replace only
   those in the file it saved in `questions/`, save it again under the same name and check; dropping that file again takes the place of the
   old one (a file with the same name replaces it). Before a dropped file is added it is compared with the site

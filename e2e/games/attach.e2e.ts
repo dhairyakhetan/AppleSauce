@@ -57,11 +57,23 @@ test('two dropped subject files replace the writing sections with their counts, 
   await expect(panel.getByRole('button', { name: 'Copy prompt to fix the errors' })).toBeVisible();
 });
 
-test('sends every question without an error, in one go', async ({ page }) => {
+test('sending removes the files and goes back to Write questions, with the result there', async ({ page }) => {
   await openPage(page);
   await drop(page, [sample('CBSE10CAP.txt')]);
   await page.getByRole('button', { name: 'Send all 15 questions' }).click();
-  await expect(page.locator('section[aria-labelledby="files-h"]')).toContainText('Sent 15 questions for approval');
+  await expect(page.getByRole('heading', { name: 'Your files' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '1. Write' })).toBeVisible();
+  await expect(page.locator('textarea#q')).toHaveValue('');
+  await expect(page.getByText('Sent 15 questions for approval')).toBeVisible();
+});
+
+test('questions with a problem are left out, and the page says how many', async ({ page }) => {
+  await openPage(page);
+  await drop(page, [sample('CBSE10MMD.txt')]);
+  await page.getByRole('button', { name: 'Send all 6 questions' }).click();
+  await expect(page.getByRole('heading', { name: 'Your files' })).toHaveCount(0);
+  await expect(page.getByText('Sent 6 questions for approval')).toBeVisible();
+  await expect(page.getByText('3 questions with problems were left out of the files you sent.')).toBeVisible();
 });
 
 test('refuses names that are not a subject number, and any file past the tenth', async ({ page }) => {
