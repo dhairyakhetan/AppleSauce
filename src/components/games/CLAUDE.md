@@ -199,6 +199,14 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   Step 3 has the same card colour as the others, with a Full screen button by its heading; the small preview's
   crossword uses at most 8 answers. Send for approval stays in view (sticky) beside the preview. The phone's "problems
   to fix" button shows only while the results are still below.
+- **Writing questions with the Claude API** (`tools/games-generate/`, run on your own computer, not part of the site):
+  `generate.ts` asks Claude for a chapter's questions with `public/games/instructions.md` as the rules (cached), checks
+  the reply with the site's own `format()` and `checkList()` (`loop.ts`), sends the problems back with `fixPrompt()` for up
+  to 3 rounds, drops what is still wrong (as "Remove those and send" does) and saves one `.txt` per chapter to paste into
+  Write questions; HoDs still approve. It has its own `package.json` (the Anthropic SDK is not a dependency of the site)
+  and needs `ANTHROPIC_API_KEY` in the environment only. `loop.test.ts` tests the loop with a fake model (no network).
+  Sending straight to the database needs a bot team member and a function in the `games` schema: not built, as it is
+  a database change.
 - **Browser tests:** `npm run e2e` (Playwright, `playwright.config.ts`, files in `e2e/games/*.e2e.ts`) starts the dev
   server with the preview tools on and a placeholder Supabase address, and drives Write questions and Chapters in dummy
   mode: the autocorrect and its Undo, the dropdowns (typed in, and asking before a change clears questions), the merged
