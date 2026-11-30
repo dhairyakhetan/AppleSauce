@@ -33,6 +33,16 @@ export default {
       },
     },
     extend: {
+      /* Dark mode (30 Nov 2026). `text-background` is how this codebase writes
+         "light ink on a dark surface" (about 140 places: the top bar, dark
+         pills, indigo panels, photo captions). In dark the page colour itself
+         turns dark, so as TEXT it is pinned to the cream it always was; light
+         renders exactly as before. A solid `bg-foreground` pill turns light in
+         dark, so its own `text-background` goes back to the page colour (see
+         `.dark .bg-foreground.text-background` in src/index.css). */
+      textColor: {
+        background: "hsl(var(--background-ink))",
+      },
       /* Height-based variants. Tailwind ships width breakpoints only, but the
          axis that actually runs out on a full-screen takeover (the onboarding
          tour, the filter sheet) is height: a landscape phone is 740x380, and

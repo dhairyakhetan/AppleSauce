@@ -3,6 +3,31 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-162",
+    pr: 162,
+    date: "2026-11-30",
+    title: "New: dark mode",
+    summary: "Shikshaq now has a dark look for reading at night. Pick Light, Dark, or Same as my phone, and the site remembers your choice on that device.",
+    area: "site",
+    audience: "everyone",
+    features: [
+      {
+        title: "Light, Dark or Same as my phone",
+        body: "A calm near-black look that is easy on the eyes in a dark room. Same as my phone is the starting choice, so the site follows your phone's own setting until you pick one.",
+        steps: [
+          "Open the menu on your phone, or look at the top bar on a computer.",
+          "Tap Light, Dark or Phone next to Theme.",
+          "The site changes straight away and keeps your choice next time.",
+        ],
+        where: "Mobile menu, the top bar on a computer, and the footer",
+        mockup: { kind: "phone", title: "Theme", lines: ["Light", "Dark", "Same as my phone"], action: "Dark" },
+      },
+    ],
+    fixes: [
+      "Opening the site at night with a phone set to dark still showed a bright cream page. It now follows the phone.",
+    ],
+  },
+  {
     id: "pr-161",
     pr: 161,
     date: "2026-11-30",

@@ -8,6 +8,7 @@ import { BrowserRouter, Routes, Route, Navigate, useParams, useLocation } from "
 import { installRoutePrefetch } from "@/lib/route-prefetch";
 import { lazy, Suspense, type ReactNode } from "react";
 import { AuthProvider } from "@/lib/auth-context";
+import { AppThemeProvider } from "@/components/theme/AppThemeProvider";
 import { AdminDebugProvider } from "@/lib/admin-debug";
 import { PreviewRoleToggle } from "@/components/PreviewRoleToggle";
 import { IntentProvider } from "@/lib/intent-context";
@@ -202,6 +203,8 @@ const App = () => (
               warnings fired on every page load; startTransition also stops
               route changes blocking paint on slow renders. */}
           <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+            {/* Dark mode (30 Nov 2026). Inside the Router: staff routes are forced light. */}
+            <AppThemeProvider>
             {/* The intent index. Inside the Router because it resolves once per
                 route entry and holds still for that view; below Auth and Likes
                 because it reads both. It renders nothing and changes nothing on
@@ -449,6 +452,7 @@ const App = () => (
             </RouteTransition>
             </AppShell>
             </IntentProvider>
+            </AppThemeProvider>
           </BrowserRouter>
             </StudiesWithProvider>
           </UpvotesProvider>

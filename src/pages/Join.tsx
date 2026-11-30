@@ -30,8 +30,8 @@ const BENEFITS: { title: string; body: string; icon: LucideIcon; cardTint: strin
     body: 'Enquiries reach you on WhatsApp. No lead credits, no bidding for students.',
     icon: MessageCircle,
     cardTint: 'bg-mint',
-    titleInk: 'text-[#24603D]',
-    bodyInk: 'text-[#3E6F53]',
+    titleInk: 'text-[#24603D] dark:text-[#9FD8B5]',
+    bodyInk: 'text-[#3E6F53] dark:text-[#B3CDBD]',
     iconTile: 'bg-[var(--join-role-mint-icon)]',
   },
   {
@@ -48,8 +48,8 @@ const BENEFITS: { title: string; body: string; icon: LucideIcon; cardTint: strin
     body: 'Real reviews from real students, and no paid placement in results. Ever.',
     icon: ShieldCheck,
     cardTint: 'bg-[var(--join-role-purple-tint)]',
-    titleInk: 'text-[#4C2460]',
-    bodyInk: 'text-[#5F3E6F]',
+    titleInk: 'text-[#4C2460] dark:text-[#DCC2EE]',
+    bodyInk: 'text-[#5F3E6F] dark:text-[#C9B5D6]',
     iconTile: 'bg-[var(--join-role-purple-icon)]',
   },
 ];

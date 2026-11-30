@@ -28,7 +28,7 @@ const chipVariants = cva(
         subject: "",
         "on-brand": "bg-card text-foreground",
         "on-papers": "bg-white/15 text-white",
-        "on-dark": "bg-white/10 text-warm-muted hover:bg-white/20",
+        "on-dark": "bg-white/10 text-warm-muted dark:text-[#F0EAE2] hover:bg-white/20",
       },
       size: {
         /* Handoff S-005: three legal sizes and nothing else. 34/40 removed —

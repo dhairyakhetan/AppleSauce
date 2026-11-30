@@ -24,7 +24,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { getSubjectPalette, paletteFromSeed, resolveSubjectFamily, SUBJECT_SEEDS } from '@/lib/subject-palette';
+import { getSubjectPalette, paletteForFamily, resolveSubjectFamily, SUBJECT_SEEDS, type SubjectFamily } from '@/lib/subject-palette';
 
 // Deterministic per-subject shape variant so the same subject always gets the
 // same mark across renders/reloads (matches the seeded-palette determinism
@@ -38,7 +38,7 @@ const SHAPE_VARIANTS = ['blob', 'star', 'squiggle'] as const;
 // existing seed families (same generator, same formula) by hashing its name —
 // so overflow subjects still look intentional and stay visually stable across
 // renders/reloads instead of looking grey-and-forgotten.
-const SEED_FAMILIES = Object.values(SUBJECT_SEEDS);
+const SEED_FAMILIES = Object.keys(SUBJECT_SEEDS) as SubjectFamily[];
 
 function hashString(input: string): number {
   let h = 0;
@@ -50,8 +50,7 @@ function hashString(input: string): number {
 
 function paletteForSubject(name: string) {
   if (resolveSubjectFamily(name)) return getSubjectPalette(name);
-  const seed = SEED_FAMILIES[hashString(name) % SEED_FAMILIES.length];
-  return paletteFromSeed(seed);
+  return paletteForFamily(SEED_FAMILIES[hashString(name) % SEED_FAMILIES.length]);
 }
 
 export type SubjectCardContext = 'teachers' | 'papers';

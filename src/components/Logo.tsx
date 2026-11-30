@@ -88,7 +88,7 @@ export function Logo({ className = '', showText = false, size = 'md', desktopSiz
         // `block` kills the inline-image baseline gap that was pushing the mark
         // a pixel low against adjacent text; `select-none` stops drag-ghosting.
         className={`${responsiveSizeClass} block flex-shrink-0 select-none object-contain ${
-          onDark ? 'brightness-0 invert' : ''
+          onDark ? 'brightness-0 invert' : 'dark:brightness-0 dark:invert'
         }`}
       />
       {showText && (

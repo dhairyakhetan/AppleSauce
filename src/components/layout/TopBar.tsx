@@ -1,4 +1,5 @@
 import * as React from "react";
+import { ThemeToggleCompact } from "@/components/theme/ThemeToggle";
 import { useState, useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
@@ -155,6 +156,7 @@ export function TopBar({ className }: { className?: string }) {
         </ul>
 
         <div className="ml-auto flex items-center gap-3">
+            <ThemeToggleCompact />
 
             {/* Handoff D-004: bg-muted, not the orange primary fill "List
                 yourself" used before — a neutral second action reads
