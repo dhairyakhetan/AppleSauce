@@ -1,9 +1,21 @@
 import { expect, type Page } from '@playwright/test';
 
+/** The site's one-time pop-ups (the introduction, "What's new") can open over a page a moment after it loads: close them. */
+export async function dismissPopups(page: Page) {
+  for (const name of ['How Shikshaq works', /What's new|New on Shikshaq/]) {
+    const dialog = page.getByRole('dialog', { name }).or(typeof name === 'string' ? page.locator('nothing') : page.getByRole('dialog').filter({ hasText: name }));
+    if (await dialog.first().waitFor({ timeout: 2_500 }).then(() => true, () => false)) {
+      await page.keyboard.press('Escape');
+      await expect(dialog.first()).toHaveCount(0, { timeout: 5_000 }).catch(() => undefined);
+    }
+  }
+}
+
 /** A /games page in dummy mode, with the test build's preview panel out of the way. */
 export async function open(page: Page, path = '/games/write') {
   await page.goto(`${path}?dummy=1`);
   await page.addStyleTag({ content: '[aria-label^="Preview role toggle"] { display: none !important }' });
+  await dismissPopups(page);
 }
 
 /** Write questions, ready to type in. */
