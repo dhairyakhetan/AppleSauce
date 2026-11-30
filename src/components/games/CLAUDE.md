@@ -206,8 +206,9 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   Write questions; HoDs still approve. It has its own `package.json` (the Anthropic SDK is not a dependency of the site)
   and needs `ANTHROPIC_API_KEY` in the environment only. `loop.test.ts` tests the loop with a fake model (no network).
   `check.ts` is the same checker as a command with no network (`npx tsx tools/games-generate/check.ts file.txt`: errors with
-  what to change, notes for the HoD, exit 1 on errors); `CLOUD_PROMPT.md` is a prompt for a cloud Claude Code session that
-  needs no API key: it reads the rules, writes `games-questions/<ChapterId>.txt` files and loops on `check.ts` until OK.
+  what to change, notes for the HoD, exit 1 on errors); `WRITER_PROMPT.md` is the prompt for the bot's persona, Sir Quiz-a-Lot, for any
+  Claude session (no API key): the chapters are attached after it, it asks if none is, reads the rules, writes
+  `games-questions/<ChapterId>.txt` files, loops on `check.ts` until OK, and sends only when told to.
   **The bot door** (`supabase/games/PASTE_IN_SUPABASE_SQL_EDITOR_bot_door.sql`, a paste file with a dry run, like
   install.sql; tested on PGlite in `lib/games/bot-door.test.ts`): `games.bots` (an id, the name HoDs see, the SHA-256 hash
   of a secret key, a daily limit, on or off) and `games.bot_submit_batch(key, questions)`, which a script with only the

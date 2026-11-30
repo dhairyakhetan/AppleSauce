@@ -10,7 +10,7 @@
 --   * A bot can only do one thing: send questions, through the same checks as a person (the list of chapters, topics,
 --     duplicates, options), into Waiting. It can't approve, read, or change anything.
 --   * A daily limit per bot (India time). Over it, the whole send is refused and nothing is kept.
---   * Turn a bot off at any time:  update games.bots set active = false where bot_id = 'ai-writer';
+--   * Turn a bot off at any time:  update games.bots set active = false where bot_id = 'sir-quiz-a-lot';
 --     New key: make one (tools/games-generate/make-bot-key.ts) and  update games.bots set key_hash = '<new hash>' where bot_id = ...;
 --     Remove all of it:  drop function games.bot_submit_batch(text, jsonb), games._submit_core(text, text, jsonb); drop table games.bots;
 --   * One transaction, and it ends with a check that nothing outside this change moved.
@@ -34,8 +34,8 @@ begin;
 select set_config('games_bot.dry_run', 'yes', true);
 -- 2. THE BOT: a short id (letters, digits, dashes), the name HoDs see as the author, the most questions it may send a day
 -- (India time), and the hash of its key (64 letters and digits from make-bot-key.ts).
-select set_config('games_bot.id', 'ai-writer', true);
-select set_config('games_bot.name', 'AI writer', true);
+select set_config('games_bot.id', 'sir-quiz-a-lot', true);
+select set_config('games_bot.name', 'Sir Quiz-a-Lot', true);
 select set_config('games_bot.daily_cap', '300', true);
 select set_config('games_bot.key_hash', 'PASTE_THE_64_LETTER_HASH_HERE', true);
 

@@ -92,8 +92,8 @@ describe('sending with the key', () => {
     expect(r.rows![0].r).toMatchObject({ sent: 2, already: 0, sent_back: 0 });
     const rows = await admin(`select q.status, b.teacher, b.teacher_email from games.questions q join games.batches b using (batch_id) order by q.question_id`);
     expect(rows).toEqual([
-      { status: 'pending', teacher: 'AI writer', teacher_email: 'bot:ai-writer' },
-      { status: 'pending', teacher: 'AI writer', teacher_email: 'bot:ai-writer' },
+      { status: 'pending', teacher: 'Sir Quiz-a-Lot', teacher_email: 'bot:sir-quiz-a-lot' },
+      { status: 'pending', teacher: 'Sir Quiz-a-Lot', teacher_email: 'bot:sir-quiz-a-lot' },
     ]);
   });
 
