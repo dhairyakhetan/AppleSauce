@@ -119,6 +119,7 @@ const STATIC_PAGES: Omit<SitemapURL, 'lastmod'>[] = [
   { loc: '/', changefreq: 'daily', priority: 1.0 },
   { loc: '/all-tuition-teachers-in-kolkata', changefreq: 'daily', priority: 0.9 },
   { loc: '/faq', changefreq: 'monthly', priority: 0.6 },
+  { loc: '/updates', changefreq: 'weekly', priority: 0.4 },
   { loc: '/join', changefreq: 'monthly', priority: 0.7 },
   /* '/join/apply' deliberately omitted: robots.txt disallows it, so listing it
      here produced a "Submitted URL blocked by robots.txt" warning in Search

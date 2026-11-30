@@ -52,6 +52,8 @@ import { LOCALITY_PAGES } from '../src/content/locality-pages.generated';
 import { ROUTE_META, blogDescription } from '../src/content/route-meta';
 import { BLOG_ARTICLES, BLOG_PATH, BLOG_SUBJECT_NAMES, BLOG_SUBJECTS } from '../src/content/blog';
 import { FAQ_ITEMS } from '../src/content/faq-items';
+import { SITE_UPDATES } from '../src/content/site-updates';
+import { PUBLIC_VIEWER, visibleUpdates } from '../src/lib/site-updates';
 import { DEFAULT_TITLE, DEFAULT_DESCRIPTION } from '../src/lib/seo-defaults';
 import {
   countSubjectTeachers,
@@ -949,6 +951,20 @@ function siteRoutes(
       `<h2>By subject</h2>${links(subjectLinks)}`,
       `<h2>By board</h2>${links(BOARD_LINKS)}`,
       `<h2>All teachers</h2>${links(teachers.map((t) => ({ href: `/tuition-teachers/${t.slug}`, label: t.name })))}`,
+    ].join(''),
+  });
+
+  /* /updates: only the entries every visitor may see. Staff entries are shown in the app to the team only. */
+  write('/updates', {
+    ...ROUTE_META.updates,
+    schemas: [],
+    body: [
+      "<h1>What's new on Shikshaq</h1>",
+      visibleUpdates(SITE_UPDATES, PUBLIC_VIEWER)
+        .map((u) => `<h2>${esc(u.title)}</h2><p>${esc(u.summary)}</p>`
+          + u.features.map((f) => `<h3>${esc(f.title)}</h3><p>${esc(f.body)}</p>`).join('')
+          + (u.fixes.length ? `<ul>${u.fixes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''))
+        .join(''),
     ].join(''),
   });
 

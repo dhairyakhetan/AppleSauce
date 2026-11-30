@@ -36,6 +36,11 @@ export const ROUTE_META = {
     description:
       'Common questions about finding a tuition teacher in Kolkata on Shikshaq: how matching works, fees, verification, and contacting teachers directly for free.',
   },
+  updates: {
+    title: "What's new on Shikshaq | Updates",
+    description:
+      'Every change to Shikshaq, newest first: new features, how to use them, and what we fixed.',
+  },
   blog: {
     title: 'The papers, counted | Shikshaq',
   },
