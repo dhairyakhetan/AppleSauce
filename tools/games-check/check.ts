@@ -5,6 +5,8 @@
  *
  *   npx tsx tools/games-check/check.ts questions            every .txt file in the folder "questions"
  *   npx tsx tools/games-check/check.ts questions/CBSE06ENG.txt
+ *   npx tsx tools/games-check/check.ts --subjects CBSE 6                what the list has for a board and class
+ *   npx tsx tools/games-check/check.ts --chapters CBSE 6 English        the chapters, their codes and the file name to save as
  *
  * It lists, per file: the chapters it found against the site's list, each question with an error and what to change,
  * and the notes an HoD would be shown. Exit code 0 when no file has an error, 1 otherwise. The list of chapters it
@@ -19,7 +21,25 @@ import { checkList } from '../../src/lib/games/catalog';
 import { format } from '../../src/lib/games/format';
 import { loadList } from './list';
 
-const target = process.argv[2];
+const [first, board, cls, ...subject] = process.argv.slice(2);
+if (first === '--subjects' || first === '--chapters') {
+  const list = loadList();
+  const inClass = list.filter((c) => c.board.toLowerCase() === (board ?? '').toLowerCase() && String(c.class) === cls);
+  const subjects = [...new Set(inClass.map((c) => c.subject))];
+  if (first === '--subjects' || !subject.length) {
+    console.log(inClass.length ? `${board} Class ${cls}: ${subjects.map((x) => `${x} (${inClass.filter((c) => c.subject === x).length} chapters)`).join('; ')}` : `The list has nothing for "${board}" Class "${cls}".`);
+    process.exit(inClass.length ? 0 : 1);
+  }
+  const want = subject.join(' ').toLowerCase();
+  const name = subjects.find((x) => x.toLowerCase() === want);
+  const chapters = inClass.filter((c) => c.subject === name).sort((a, b) => a.chapter_no - b.chapter_no);
+  if (!chapters.length) { console.log(`The list has no "${subject.join(' ')}" for ${board} Class ${cls}. It has: ${subjects.join('; ') || 'nothing'}.`); process.exit(1); }
+  const code = chapters[0].chapter_id.slice(0, -2);
+  console.log(`Save as questions/${code}.txt\nBoard: ${chapters[0].board}\nClass: ${cls}\nSubject: ${name}\n`);
+  for (const c of chapters) console.log(`Chapter ${c.chapter_no}: ${c.name}   (code ${c.chapter_id})`);
+  process.exit(0);
+}
+const target = first;
 if (!target) { console.error('Usage: npx tsx tools/games-check/check.ts <folder or .txt file>'); process.exit(2); }
 const files = statSync(target).isDirectory()
   ? readdirSync(target).filter((f) => /\.txt$/i.test(f)).sort().map((f) => join(target, f))
