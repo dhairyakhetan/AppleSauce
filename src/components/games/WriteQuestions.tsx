@@ -8,10 +8,11 @@ import { usableIn } from '@/lib/games/engine';
 import { asText, doubts, EXAMPLE, format, lineLevels, missing, problemsByRow, visibleIssues, type Issue } from '@/lib/games/format';
 import { chatbotPrompt, fixPrompt } from '@/lib/games/prompt';
 import { tidyText } from '@/lib/games/tidy';
+import { describeAll, joinFiles, readDropped } from '@/lib/games/subject-files';
 import { sentTogether, type ListChapter, type ListTopic, type Row, type SentBack } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { AttachFiles } from './AttachFiles';
+import { DropOverlay, FilesPanel } from './AttachFiles';
 import { GamePreview } from './GamePreview';
 import { Guide } from './Guide';
 import { btn, chip, copyText, day, FIELD, GAME_NAMES, lineKind, LINKISH, offerUndo, plural, useLatch } from './helpers';
@@ -346,6 +347,24 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
       setSending(false);
     }
   };
+  /** Question files dropped on the page: their text is the Questions box's text (as written), and while any are here the
+   * page shows them instead of the writing and checking sections. */
+  const [files, setFiles] = useState<{ name: string; text: string }[]>([]);
+  const [refused, setRefused] = useState<string[]>([]);
+  const takeFiles = async (picked: File[]) => {
+    const { next, refused: no } = await readDropped(picked, files);
+    setRefused(no);
+    if (next !== files) { setFiles(next); replaceAll(joinFiles(next), `${plural(next.length, 'file')} loaded`); }
+  };
+  const dropFile = (i: number) => {
+    const next = files.filter((_, k) => k !== i);
+    setFiles(next);
+    setRefused([]);
+    replaceAll(next.length ? joinFiles(next) : '', next.length ? 'File removed' : 'Files removed');
+  };
+  const fileInfo = useMemo(() => describeAll(files, catalog.list ?? null), [files, catalog.list]);
+  /** Dropped files are sent whole: every question without an error goes, the rest stay as written for the box. */
+  const sendFiles = () => void send(sendable);
   /** Send: straight away when nothing needs fixing; otherwise the questions that do are named first. */
   const trySend = () => {
     if (broken.length || stray.length) setStopped(true);
@@ -550,12 +569,32 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
     );
   };
 
+  const sentNote = sent && (
+            <p className={cn('animate-fade-slide-up rounded-2xl px-4 py-3 text-[14px] text-foreground', sent.sent ? 'bg-mint' : 'bg-brand-subtle')}>
+              {sent.sent ? <>Sent {plural(sent.sent, 'question')} for approval. </> : 'Nothing new to send. '}
+              {sent.already > 0 && <>{plural(sent.already, 'question was', 'questions were')} already sent, so {sent.already === 1 ? 'it was' : 'they were'} skipped. </>}
+              {sent.sentBack > 0 && <>{plural(sent.sentBack, 'question was', 'questions were')} sent back to you before and {sent.sentBack === 1 ? "hasn't" : "haven't"} changed, so {sent.sentBack === 1 ? "it wasn't" : "they weren't"} sent again. <button type="button" className={LINKISH} onClick={() => seeWhy(sent.sentBackIds)}>See why</button> </>}
+              {canApprove && sent.sent > 0 && <Link className={LINKISH} to="/games/approve">Open Approve questions</Link>}
+            </p>
+  );
+
   return (
     <div className="flex flex-col gap-4">
 
       <SentBackPanel panelRef={backPanel} alerts={alerts} open={backOpen} setOpen={setBackOpen} focus={backFocus} onSeen={onSeen} onDismiss={onDismiss} onRetry={onRetryAlerts} onFix={fix} />
 
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+      <DropOverlay on onFiles={(f) => void takeFiles(f)} />
+      {files.length > 0 && (
+        <FilesPanel className={SECTION} info={fileInfo} refused={refused} sending={sending} ready={ready} withErrors={broken.length} canSend={!!listCheck}
+          onAdd={(f) => void takeFiles(f)} onRemove={dropFile} onSend={sendFiles}
+          onClear={() => { setFiles([]); setRefused([]); replaceAll('', 'Files removed'); setSent(null); }}
+          onFix={() => { setFiles([]); setRefused([]); }}>
+          {sendError && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">Couldn't send: {sendError}</p>}
+          {sentNote}
+        </FilesPanel>
+      )}
+
+      <div className={cn('grid grid-cols-1 items-start gap-4 lg:grid-cols-2', files.length > 0 && 'hidden')}>
         <section className={SECTION} aria-labelledby="in-h">
           <h2 id="in-h" className="text-[15px] font-bold text-foreground">1. Write</h2>
           {/* Chapter gets a row of its own: its names are long. With the list of chapters loaded, the four are dropdowns of
@@ -645,8 +684,6 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
               title="Removes the questions. The chapter lines stay.">Clear</button>
           </div>
 
-          <AttachFiles list={catalog.list ?? null} onUse={(t, what) => replaceAll(t, what)} />
-
           <div className="flex flex-col gap-2 rounded-2xl bg-card p-4">
             <p className="text-[14px] text-warm-prose"><b className="text-foreground">Starting from notes?</b> Paste this prompt and your notes into ChatGPT, Gemini or Claude, then paste its reply into Questions.</p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -706,10 +743,10 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
       </div>
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <div className={SECTION}>
+        <div className={cn(SECTION, files.length > 0 && 'hidden')}>
           <GamePreview rows={playable} />
         </div>
-        <form className={cn(SECTION, 'lg:sticky lg:top-24')} onSubmit={(e) => { e.preventDefault(); trySend(); }}>
+        <form className={cn(SECTION, 'lg:sticky lg:top-24', files.length > 0 && 'hidden')} onSubmit={(e) => { e.preventDefault(); trySend(); }}>
           <h2 className="text-[15px] font-bold text-foreground">4. Send for approval</h2>
           {examples > 0 && (
             <p className="rounded-2xl bg-brand-subtle px-4 py-3 text-[14px] text-foreground" role="status">
@@ -728,14 +765,7 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
           {!catalog.list && !catalog.error && <p className="text-[13px] text-warm-secondary">Loading the list of chapters…</p>}
           {catalog.list && !catalog.list.length && <p className="text-[13px] text-warm-secondary">The list of chapters is empty, so nothing can be sent yet. Ask an admin to add it.</p>}
           {listCheck && broken.length > 0 && <p className="text-[13px] text-warm-secondary">{plural(broken.length, 'question needs', 'questions need')} fixing first: Check says why.</p>}
-          {sent && (
-            <p className={cn('animate-fade-slide-up rounded-2xl px-4 py-3 text-[14px] text-foreground', sent.sent ? 'bg-mint' : 'bg-brand-subtle')}>
-              {sent.sent ? <>Sent {plural(sent.sent, 'question')} for approval. </> : 'Nothing new to send. '}
-              {sent.already > 0 && <>{plural(sent.already, 'question was', 'questions were')} already sent, so {sent.already === 1 ? 'it was' : 'they were'} skipped. </>}
-              {sent.sentBack > 0 && <>{plural(sent.sentBack, 'question was', 'questions were')} sent back to you before and {sent.sentBack === 1 ? "hasn't" : "haven't"} changed, so {sent.sentBack === 1 ? "it wasn't" : "they weren't"} sent again. <button type="button" className={LINKISH} onClick={() => seeWhy(sent.sentBackIds)}>See why</button> </>}
-              {canApprove && sent.sent > 0 && <Link className={LINKISH} to="/games/approve">Open Approve questions</Link>}
-            </p>
-          )}
+          {sentNote}
           {sent && raw.trim() && (
             <button type="button" className={btn('card', 'w-fit')} onClick={() => { clearAll(); setSent(null); box.current?.focus({ preventScroll: true }); }}>Start a new batch</button>
           )}
@@ -791,7 +821,7 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
       <div className="mt-4"><Guide /></div>
 
       <div className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex justify-center lg:hidden" aria-live="polite">
-        {rows.length > 0 && !resultsInView ? (
+        {rows.length > 0 && !resultsInView && !files.length ? (
           <button type="button" onClick={() => scrollToEl(results.current)}
             className={cn('pointer-events-auto flex min-h-11 items-center gap-1.5 rounded-full px-4 text-[14px] font-semibold shadow-pill', toFix ? 'bg-destructive text-destructive-foreground' : 'bg-panel text-background')}>
             {toFix ? `${plural(toFix, 'problem')} to fix · ` : ''}{plural(rows.length, 'question')} <ArrowDown className="size-4" aria-hidden />

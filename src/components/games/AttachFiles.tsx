@@ -1,97 +1,134 @@
-import { useRef, useState } from 'react';
-import { Paperclip, X } from 'lucide-react';
-import { describeAll, FILES_MAX, joinFiles, whyNot, type Attached } from '@/lib/games/subject-files';
-import type { ListChapter } from '@/lib/games/rows';
+import { useEffect, useRef, useState } from 'react';
+import { FileText, Paperclip, X } from 'lucide-react';
+import { FILES_MAX, type Attached } from '@/lib/games/subject-files';
 import { cn } from '@/lib/utils';
-import { btn, LINKISH, plural } from './helpers';
+import { btn, plural } from './helpers';
 
 /*
- * Attach files: .txt files of questions, one subject each (named by its code), read on this device and put in the
- * Questions box as written. Nothing is sent to a server; a problem in a file is left as it is and marked in the box.
+ * Question files. Dragging files anywhere over Write questions blurs the page and says "Drop files here"; dropping them
+ * swaps the writing and checking sections for a plain list of the files with their counts and one button to send
+ * everything (see `lib/games/subject-files.ts`). Files are read on this device; nothing goes to a server but the
+ * questions you send.
  */
-export function AttachFiles({ list, onUse }: {
-  list: ListChapter[] | null;
-  /** Puts the files' text in the Questions box. */
-  onUse: (text: string, what: string) => void;
-}) {
-  const [files, setFiles] = useState<{ name: string; text: string }[]>([]);
-  const [refused, setRefused] = useState<string[]>([]);
-  const [over, setOver] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  const info: Attached[] = describeAll(files, list);
 
-  const take = async (picked: File[]) => {
-    const no: string[] = [];
-    const next = [...files];
-    for (const f of picked) {
-      const why = whyNot(f);
-      if (why) no.push(why);
-      else if (next.some((x) => x.name === f.name)) no.push(`${f.name}: already attached.`);
-      else if (next.length >= FILES_MAX) no.push(`${f.name}: at most ${FILES_MAX} files at once.`);
-      else {
-        const text = await f.text();
-        if (text.includes('\u0000')) no.push(`${f.name}: this doesn't look like a text file.`);
-        else next.push({ name: f.name, text });
-      }
-    }
-    setFiles(next);
-    setRefused(no);
-    if (input.current) input.current.value = '';
-  };
+/** Whether a drag carries files, and whether it can be .txt files (the browser only tells the type, never the name, until the drop). */
+function dragKind(e: DragEvent): 'ok' | 'no' | null {
+  const t = e.dataTransfer;
+  if (!t || ![...t.types].includes('Files')) return null;
+  const items = [...t.items].filter((i) => i.kind === 'file');
+  // some systems give no type for a .txt file: then every file is allowed in, and refused by name on the drop
+  return items.length && items.every((i) => i.type && i.type !== 'text/plain') ? 'no' : 'ok';
+}
 
-  const totals = info.reduce((t, a) => ({ chapters: t.chapters + a.chapters.length, questions: t.questions + a.questions, errors: t.errors + a.errors }), { chapters: 0, questions: 0, errors: 0 });
-
+/** The "Drop files here" cover. `on` is false when another part of the page is in front. */
+export function DropOverlay({ on, onFiles }: { on: boolean; onFiles: (files: File[]) => void }) {
+  const [kind, setKind] = useState<'ok' | 'no' | null>(null);
+  const depth = useRef(0);
+  const latest = useRef(onFiles);
+  latest.current = onFiles;
+  useEffect(() => {
+    if (!on) return;
+    const enter = (e: DragEvent) => { const k = dragKind(e); if (!k) return; e.preventDefault(); depth.current += 1; setKind(k); };
+    const over = (e: DragEvent) => { const k = dragKind(e); if (!k) return; e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = k === 'ok' ? 'copy' : 'none'; };
+    const leave = (e: DragEvent) => { if (!dragKind(e)) return; depth.current = Math.max(0, depth.current - 1); if (!depth.current) setKind(null); };
+    const drop = (e: DragEvent) => {
+      if (!dragKind(e)) return;
+      e.preventDefault();
+      depth.current = 0;
+      setKind(null);
+      latest.current([...(e.dataTransfer?.files ?? [])]);
+    };
+    addEventListener('dragenter', enter); addEventListener('dragover', over); addEventListener('dragleave', leave); addEventListener('drop', drop);
+    return () => { removeEventListener('dragenter', enter); removeEventListener('dragover', over); removeEventListener('dragleave', leave); removeEventListener('drop', drop); depth.current = 0; setKind(null); };
+  }, [on]);
+  if (!kind) return null;
   return (
-    <div className={cn('flex flex-col gap-3 rounded-2xl bg-card p-4', over && 'ring-2 ring-focus')}
-      onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-      onDrop={(e) => { e.preventDefault(); setOver(false); void take([...e.dataTransfer.files]); }}>
-      <p className="text-[14px] text-warm-prose">
-        <b className="text-foreground">Have question files?</b> Attach up to {FILES_MAX} .txt files, one subject each. They are read on this device and put in the Questions box as they are, and nothing is sent until you press Send for approval.
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <input ref={input} id="attach" type="file" accept=".txt,text/plain" multiple className="sr-only"
-          onChange={(e) => void take([...(e.target.files ?? [])])} />
-        <button type="button" className={btn('quiet', 'w-fit')} onClick={() => input.current?.click()} disabled={files.length >= FILES_MAX}>
-          <Paperclip aria-hidden />Attach files
-        </button>
-        <span className="text-[13px] text-warm-secondary">or drop them here{files.length ? ` (${files.length} of ${FILES_MAX})` : ''}</span>
+    <div className="pointer-events-none fixed inset-0 z-[60] grid place-items-center bg-foreground/20 p-4 backdrop-blur-md" role="presentation" aria-hidden>
+      <div className={cn('flex h-full max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100vw-2rem)] flex-col items-center justify-center gap-3 rounded-[32px] border-[3px] border-dashed bg-card/60 text-center',
+        kind === 'ok' ? 'border-brand-blue' : 'border-destructive')}>
+        <FileText className="size-12 text-foreground" aria-hidden />
+        <p className="text-2xl font-bold text-foreground">{kind === 'ok' ? 'Drop files here' : 'Only .txt files can be dropped'}</p>
+        <p className="max-w-sm px-4 text-[15px] text-warm-prose">Up to {FILES_MAX} files, one subject each, named by the subject's number, such as 9.txt.</p>
+      </div>
+    </div>
+  );
+}
+
+const shortIds = (ids: string[]) => (ids.length <= 4 ? ids.join(', ') : `${ids[0]} to ${ids[ids.length - 1]}`);
+
+/** The dropped files, with what is in them and the button that sends everything. */
+export function FilesPanel({ info, refused, className, sending, ready, withErrors, canSend, onAdd, onRemove, onClear, onFix, onSend, children }: {
+  info: Attached[]; refused: string[]; className: string;
+  sending: boolean; ready: number; withErrors: number; canSend: boolean;
+  onAdd: (files: File[]) => void; onRemove: (i: number) => void; onClear: () => void; onFix: () => void; onSend: () => void;
+  /** What happened on the last send. */
+  children?: React.ReactNode;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const subjects = new Set(info.map((a) => a.key)).size;
+  const chapters = new Set(info.flatMap((a) => a.chapterIds)).size;
+  const questions = info.reduce((n, a) => n + a.questions, 0);
+  const stat = (n: number, label: string, bad?: boolean) => (
+    <div className="rounded-2xl bg-card px-4 py-3">
+      <p className={cn('text-2xl font-bold tabular-nums', bad ? 'text-destructive' : 'text-foreground')}>{n}</p>
+      <p className="text-[13px] text-warm-secondary">{label}</p>
+    </div>
+  );
+  return (
+    <section className={className} aria-labelledby="files-h">
+      <h2 id="files-h" className="text-[15px] font-bold text-foreground">Your files</h2>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {stat(info.length, info.length === 1 ? 'file' : 'files')}
+        {stat(subjects, subjects === 1 ? 'subject' : 'subjects')}
+        {stat(chapters, chapters === 1 ? 'chapter' : 'chapters')}
+        {stat(questions, questions === 1 ? 'question' : 'questions')}
       </div>
 
-      {refused.length > 0 && (
-        <ul className="flex flex-col gap-0.5 text-[13px] text-destructive" role="alert">{refused.map((r) => <li key={r}>{r}</li>)}</ul>
+      <ul className="flex flex-col gap-2">
+        {info.map((a, i) => (
+          <li key={`${i}${a.name}`} className="flex items-start gap-3 rounded-2xl bg-card p-4">
+            <div className="min-w-0 flex-1 text-[14px]">
+              <p className="break-words font-semibold text-foreground">
+                {a.name} <span className="font-normal text-warm-secondary">{a.subject ? `${a.board} Class ${a.class} ${a.subject}` : 'No subject found'}</span>
+              </p>
+              <p className="text-warm-prose">
+                {plural(a.chapters.length, 'chapter')}{a.onList ? ` of ${a.onList} on the list` : ''}
+                {a.chapterIds.length > 0 && <>: <span className="tabular-nums">{shortIds(a.chapterIds)}</span></>}
+                {' · '}{plural(a.questions, 'question')}
+              </p>
+              <p className={cn('text-[13px]', a.errors ? 'text-destructive' : a.notes ? 'text-brand-deep' : 'text-success-subtle-text')}>
+                {a.errors || a.notes
+                  ? [a.errors && plural(a.errors, 'error'), a.notes && `${plural(a.notes, 'note')} to check`].filter(Boolean).join(', ')
+                  : 'No problems found'}
+              </p>
+              {a.warnings.map((w) => <p key={w} className="text-[13px] text-brand-deep">{w}</p>)}
+            </div>
+            <button type="button" aria-label={`Remove ${a.name}`} className="grid size-9 shrink-0 place-items-center rounded-full text-warm-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              onClick={() => onRemove(i)}><X className="size-4" aria-hidden /></button>
+          </li>
+        ))}
+      </ul>
+
+      {refused.length > 0 && <ul className="flex flex-col gap-0.5 text-[13px] text-destructive" role="alert">{refused.map((r) => <li key={r}>{r}</li>)}</ul>}
+
+      {withErrors > 0 && (
+        <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground">
+          <b>{plural(withErrors, 'question has an error', 'questions have errors')}</b> and won't be sent. They stay exactly as written: open the files in the Questions box to see each one marked and fix it.
+        </p>
       )}
 
-      {info.length > 0 && (
-        <>
-          <ul className="flex flex-col gap-2">
-            {info.map((a) => (
-              <li key={a.name} className="flex items-start gap-2 rounded-xl bg-muted p-3">
-                <div className="min-w-0 flex-1 text-[14px]">
-                  <p className="break-words font-semibold text-foreground">{a.name}</p>
-                  <p className="text-warm-prose">
-                    {a.subject ? `${a.board} Class ${a.class} ${a.subject}` : 'No subject found'}
-                    {' · '}{plural(a.chapters.length, 'chapter')}{a.onList ? ` (the list has ${a.onList})` : ''}
-                    {' · '}{plural(a.questions, 'question')}
-                  </p>
-                  <p className={cn('text-[13px]', a.errors ? 'text-destructive' : a.notes ? 'text-brand-deep' : 'text-success-subtle-text')}>
-                    {a.errors || a.notes ? [a.errors && plural(a.errors, 'error'), a.notes && plural(a.notes, 'thing', 'things') + ' to check'].filter(Boolean).join(', ') + ', marked in the box once loaded' : 'No problems found'}
-                  </p>
-                  {a.warnings.map((w) => <p key={w} className="text-[13px] text-brand-deep">{w}</p>)}
-                </div>
-                <button type="button" aria-label={`Remove ${a.name}`} className={cn(LINKISH, 'grid size-9 shrink-0 place-items-center text-warm-secondary')}
-                  onClick={() => setFiles(files.filter((f) => f.name !== a.name))}><X className="size-4" aria-hidden /></button>
-              </li>
-            ))}
-          </ul>
-          <div className="flex flex-wrap items-center gap-3">
-            <button type="button" className={btn('card', 'w-fit')}
-              onClick={() => { onUse(joinFiles(files), `${plural(files.length, 'file')} loaded`); setFiles([]); setRefused([]); }}>
-              Put {files.length === 1 ? 'it' : `all ${files.length}`} in the Questions box
-            </button>
-            <span className="text-[13px] text-warm-secondary">{plural(totals.chapters, 'chapter')}, {plural(totals.questions, 'question')}{totals.errors ? `, ${plural(totals.errors, 'error')} left as they are` : ''}</span>
-          </div>
-        </>
-      )}
-    </div>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={btn('brand')} disabled={!canSend || !ready || sending} onClick={onSend}>
+          {sending ? 'Sending…' : ready ? `Send all ${plural(ready, 'question')}` : 'Nothing to send'}
+        </button>
+        <input ref={input} type="file" accept=".txt,text/plain" multiple className="sr-only" aria-label="Add files" id="attach"
+          onChange={(e) => { onAdd([...(e.target.files ?? [])]); e.target.value = ''; }} />
+        <button type="button" className={btn('card')} onClick={() => input.current?.click()} disabled={info.length >= FILES_MAX}><Paperclip aria-hidden />Add files</button>
+        {withErrors > 0 && <button type="button" className={btn('card')} onClick={onFix}>Fix the errors in the box</button>}
+        <button type="button" className={btn('quiet')} onClick={onClear}>Remove all files</button>
+      </div>
+      {!canSend && <p className="text-[13px] text-warm-secondary">Loading the list of chapters. Nothing can be sent until it has loaded.</p>}
+      {children}
+    </section>
   );
 }

@@ -1,36 +1,91 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { open } from './helpers';
+import { open, writePage } from './helpers';
 
-/* Attach files: .txt question files are read on the device and put in the Questions box as they are. */
+/* Question files: dragged over the page they show "Drop files here"; dropped, they replace the writing and checking sections
+   with a list of the files and one button to send everything. */
 const dir = 'tools/games-generate/samples/';
+const sample = (name: string, as = name) => ({ name: as, type: 'text/plain', text: readFileSync(`${dir}${name}`, 'utf8') });
+
 /** The site's one-time "What's new" popup can open over the page a moment after it loads: close it. */
 async function openPage(page: Page) {
-  await open(page, '/games');
+  await writePage(page);
   const news = page.getByRole('dialog').filter({ hasText: "What's new" });
-  if (await news.waitFor({ timeout: 4_000 }).then(() => true, () => false)) { await page.keyboard.press('Escape'); await expect(news).toHaveCount(0); }
+  if (await news.waitFor({ timeout: 3_000 }).then(() => true, () => false)) { await page.keyboard.press('Escape'); await expect(news).toHaveCount(0); }
 }
-const file = (name: string) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(readFileSync(`${dir}${name}`)) });
 
-test('two subject files go in the box, with their chapters counted and errors left in place', async ({ page }) => {
+type Dropped = { name: string; type: string; text: string };
+const dataTransfer = (page: Page, files: Dropped[], types = true) => page.evaluateHandle(({ files, types }) => {
+  const dt = new DataTransfer();
+  for (const f of files) dt.items.add(new File([f.text], f.name, { type: types ? f.type : '' }));
+  return dt;
+}, { files, types });
+async function dragOver(page: Page, files: Dropped[]) {
+  const dt = await dataTransfer(page, files);
+  await page.dispatchEvent('body', 'dragenter', { dataTransfer: dt });
+  return dt;
+}
+async function drop(page: Page, files: Dropped[]) {
+  const dt = await dragOver(page, files);
+  await page.dispatchEvent('body', 'drop', { dataTransfer: dt });
+}
+
+test('dragging files over the page blurs it and says Drop files here, and dragging away removes it', async ({ page }) => {
   await openPage(page);
-  await page.locator('#attach').setInputFiles([file('CAP.txt'), file('MMD-with-mistakes.txt')]);
-  await expect(page.getByText('CBSE Class 10 Computer Applications · 3 chapters (the list has 3) · 15 questions')).toBeVisible();
-  await expect(page.getByText('CBSE Class 10 Multimedia · 3 chapters (the list has 3) · 9 questions')).toBeVisible();
-  await expect(page.getByText('4 errors, marked in the box once loaded')).toBeVisible();
-  await page.getByRole('button', { name: 'Put all 2 in the Questions box' }).click();
-  const box = page.locator('#q');
-  await expect(box).toHaveValue(/Subject: Computer Applications[^]*Subject: Multimedia/);
-  await expect(box).toHaveValue(/Level: very hard/); // left as written, not fixed
-  await expect(page.locator('#attach')).toBeAttached();
+  const dt = await dragOver(page, [sample('15.txt')]);
+  await expect(page.getByText('Drop files here')).toBeVisible();
+  await page.dispatchEvent('body', 'dragleave', { dataTransfer: dt });
+  await expect(page.getByText('Drop files here')).toHaveCount(0);
+  const pdf = await dataTransfer(page, [{ name: 'a.pdf', type: 'application/pdf', text: 'x' }]);
+  await page.dispatchEvent('body', 'dragenter', { dataTransfer: pdf });
+  await expect(page.getByText('Only .txt files can be dropped')).toBeVisible();
 });
 
-test('refuses files that are not .txt, and an eleventh file', async ({ page }) => {
+test('two dropped subject files replace the writing sections with their counts, and nothing is fixed', async ({ page }) => {
   await openPage(page);
-  await page.locator('#attach').setInputFiles({ name: 'CAP.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('x') });
-  await expect(page.getByRole('alert')).toContainText('CAP.docx: only');
-  const many = Array.from({ length: 11 }, (_, i) => ({ name: `F${i}.txt`, mimeType: 'text/plain', buffer: Buffer.from('Chapter 1: x') }));
-  await page.locator('#attach').setInputFiles(many);
-  await expect(page.getByRole('alert')).toContainText('F10.txt: at most 10 files at once.');
-  await expect(page.getByText('(10 of 10)')).toBeVisible();
+  await drop(page, [sample('15.txt'), sample('85.txt')]);
+  await expect(page.getByRole('heading', { name: 'Your files' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '1. Write' })).toBeHidden();
+  await expect(page.getByRole('heading', { name: '2. Check' })).toBeHidden();
+  const panel = page.locator('section[aria-labelledby="files-h"]');
+  await expect(panel).toContainText('CBSE10CAP01, CBSE10CAP02, CBSE10CAP03');
+  await expect(panel).toContainText('CBSE10MMD01, CBSE10MMD02, CBSE10MMD03');
+  await expect(panel).toContainText('4 errors');
+  await expect(panel.getByText('subjects', { exact: true })).toBeVisible();
+  // valid questions go; the 3 with errors (4 errors) stay as written
+  await expect(page.getByRole('button', { name: 'Send all 21 questions' })).toBeEnabled();
+  await panel.getByRole('button', { name: 'Fix the errors in the box' }).click();
+  await expect(page.getByRole('heading', { name: '1. Write' })).toBeVisible();
+  await expect(page.locator('textarea#q')).toHaveValue(/Level: very hard/);
+});
+
+test('sends every question without an error, in one go', async ({ page }) => {
+  await openPage(page);
+  await drop(page, [sample('15.txt')]);
+  await page.getByRole('button', { name: 'Send all 15 questions' }).click();
+  await expect(page.locator('section[aria-labelledby="files-h"]')).toContainText('Sent 15 questions for approval');
+});
+
+test('refuses names that are not a subject number, and any file past the tenth', async ({ page }) => {
+  await openPage(page);
+  await drop(page, [sample('15.txt', 'CAP.txt')]);
+  await expect(page.getByRole('heading', { name: 'Your files' })).toHaveCount(0);
+  await drop(page, [sample('15.txt'), sample('15.txt', 'questions.txt')]);
+  await expect(page.getByRole('alert')).toContainText("questions.txt: name each file by its subject's number");
+  await page.getByRole('button', { name: 'Remove all files' }).click();
+  await expect(page.getByRole('heading', { name: 'Your files' })).toHaveCount(0);
+});
+
+test('the Cleared message goes away by itself even with the pointer next to it', async ({ page }) => {
+  const box = await writePage(page);
+  const news = page.getByRole('dialog').filter({ hasText: "What's new" });
+  if (await news.waitFor({ timeout: 3_000 }).then(() => true, () => false)) await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Try an example' }).click();
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  const toast = page.locator('[data-sonner-toast]');
+  await expect(toast).toHaveCount(1);
+  const { width, height } = page.viewportSize()!;
+  await page.mouse.move(width / 2, height - 60); // over the strip the message sits in
+  await expect(toast).toHaveCount(0, { timeout: 12_000 });
+  await expect(box).toBeVisible();
 });

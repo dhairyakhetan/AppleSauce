@@ -221,16 +221,21 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   `--yes`, `--first 1` for a one-question test, files with errors are never sent, and unchanged files already sent are
   skipped (`out/ledger.json`). `tools/games-generate/README.md` lists every tool. Not yet installed on the live database.
 
-- **Attach files** (`components/games/AttachFiles.tsx`, `lib/games/subject-files.ts`, a small card on Write questions under the
-  Try an example row): up to 10 `.txt` files at once (picked or dropped; anything else, an empty or over 2 MB file, or an eleventh is
-  refused with a reason), one subject of one board and class each, named by the subject's code (`CAP.txt`, from `SUBJECTS`) and holding every
-  chapter in the Questions box's own format. Each is read on the device (`File.text()`, no server) and listed with its board, class, subject,
-  the chapters found (Chapter lines, by number) against the chapters the list has, its questions, and its errors and notes; warnings for a name
-  that isn't the code, a chapter of the list missing, two subjects in one file, or the same subject in two files. "Put all N in the Questions
-  box" joins the texts as written (`joinFiles`, only line ends and a byte-order mark tidied) and replaces the box with Undo; every problem
-  is left exactly as it is and marked in the box, and the usual Send rules apply (a question with a problem isn't sent). `format()` already
-  takes many chapters and subjects in one text. Samples: `tools/games-generate/samples/CAP.txt` (clean, Class 10 Computer Applications, 3
-  chapters) and `MMD-with-mistakes.txt` (Class 10 Multimedia, 4 mistakes on purpose). Tests: `subject-files.test.ts`, `e2e/games/attach.e2e.ts`.
+- **Question files** (`components/games/AttachFiles.tsx`, `lib/games/subject-files.ts`): dragging files over Write questions blurs the
+  page and says "Drop files here" in a dashed border (`DropOverlay`; the browser shows only a file's type while dragging, so any file
+  type shows it, with "Only .txt files can be dropped" when every file has another type). A drop is read on the device (no server):
+  only `.txt` files named by a subject's number are taken (`15.txt`; the number is the subject's place in `SUBJECTS`, so 9 is Science, and
+  new subjects only go at the end so a number never changes; `subject-files.test.ts` pins them), up to 10 (the same name is fine for
+  another class), each at most 2 MB; anything else is refused with a reason. The dropped text becomes the Questions box's text as
+  written (`joinFiles`, with Undo) and, while files are here, `FilesPanel` replaces the Write, Check, preview and Send sections with: counts
+  of files, subjects, chapters and questions; each file's board, class, subject, chapters against the list and each chapter's own code
+  (`CBSE10CAP01`; every chapter of the list has a unique one, tested); its errors and notes; and "Send all N questions", which sends every
+  question without an error through the usual `send`. Questions with an error stay as written and aren't sent; "Fix the errors in the box"
+  shows the text marked as usual. Warnings: a name that doesn't match the file's subject, a chapter of the list missing, two subjects in one
+  file, the same subject twice. Samples: `tools/games-generate/samples/15.txt` (clean: Class 10 Computer Applications, 3 chapters) and
+  `85.txt` (Class 10 Multimedia, 4 mistakes on purpose). Tests: `subject-files.test.ts`, `e2e/games/attach.e2e.ts`.
+- **"Undo" messages** (`offerUndo`) are closed by the page after 7 seconds: the toast's own timer stops while the pointer is over its strip
+  along the bottom, and a button just pressed often leaves it there.
 
 - **Browser tests:** `npm run e2e` (Playwright, `playwright.config.ts`, files in `e2e/games/*.e2e.ts`) starts the dev
   server with the preview tools on and a placeholder Supabase address, and drives Write questions and Chapters in dummy
