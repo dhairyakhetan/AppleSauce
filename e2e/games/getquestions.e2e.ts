@@ -50,6 +50,15 @@ test('the first time: the Details popup opens by itself, nothing shows until Get
   await tour.getByRole('button', { name: 'Skip the tour' }).click();
   await expect(tour).toHaveCount(0);
 
+  // Get questions is out of the way while a batch of theirs has a question waiting, and comes back when every one is decided
+  await expect(page.getByRole('button', { name: 'Get questions' })).toHaveCount(0);
+  await expect(page.getByText(/Get questions comes back when/)).toBeVisible();
+  await page.keyboard.press('Escape'); // the site's own "What's new" popup can open late over the page: close it if it did
+  await page.locator('section[aria-label^="Batch from"]').first().getByRole('button', { name: /^Approve all/ }).click();
+  const anyway = page.getByRole('button', { name: 'Approve all anyway' });
+  if (await anyway.waitFor({ timeout: 1500 }).then(() => true, () => false)) await anyway.click();
+  await expect(page.getByRole('button', { name: 'Get questions' })).toBeVisible();
+
   // next visit: no popup, no tour, and the details are still there
   await page.reload();
   await page.addStyleTag({ content: '[aria-label^="Preview role toggle"] { display: none !important }' });

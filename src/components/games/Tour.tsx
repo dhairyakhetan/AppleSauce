@@ -119,7 +119,7 @@ export function Tour({ steps: all, label, onClose }: { steps: TourStep[]; label:
 
 /** What each button on Approve questions does, in the order a reviewer meets them. */
 export const APPROVE_TOUR: TourStep[] = [
-  { target: 'get', title: 'Get questions', body: 'Press this to be given a few batches to check. They match your board and grade, and nobody else is given the same batch.' },
+  { target: 'get', title: 'Get questions', body: 'Press this to be given a few batches to check. They match your board and grade, and nobody else is given the same batch. It comes back when you have decided every question you were given.' },
   { target: 'details', title: 'Details', body: 'Your board, your grade and the subjects you like first. Change them here any time. They are kept on this device.' },
   { target: 'tabs', title: 'Waiting, Approved, Rejected', body: 'Waiting is what you still have to check. Approved and Rejected show what has been decided.' },
   { target: 'batch', title: 'A batch', body: 'Questions sent together by one teacher. Yours is marked so. Copy batch copies all its questions as text.' },

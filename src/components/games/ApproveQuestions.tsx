@@ -211,7 +211,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
       load();
       setGotNote(r.claimed.length
         ? `You got ${plural(r.claimed.length, 'batch', 'batches')}. ${r.claimed.length === 1 ? 'It is' : 'They are'} at the top of Waiting.`
-        : r.holding.length >= 3 ? `You already have ${r.holding.length} batches to check. Finish some first.` : 'No waiting batch fits your details right now. Try again later.');
+        : r.holding.length ? `You still have ${plural(r.holding.length, 'batch', 'batches')} to check. Get questions comes back when ${r.holding.length === 1 ? 'it is' : 'they are'} all decided.` : 'No waiting batch fits your details right now. Try again later.');
     }, (e: Error) => {
       setSaveError(/claim_batches|does not exist|schema cache/i.test(e.message) ? "Get questions isn't set up on the database yet. Ask the moderator to run its SQL file." : e.message);
     }).finally(() => setGetting(false));
@@ -240,6 +240,8 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
   }
 
   const mineIds = new Set(claims.filter((k) => k.mine).map((k) => k.batch));
+  /** How many of the person's batches still have a question waiting: Get questions is out of the way until it is none. */
+  const working = [...mineIds].filter((id) => bank.questions.some((q) => q.batch === id && q.status === 'pending')).length;
   /** What the page shows: in dummy mode, the made-up waiting questions only once Get questions has given them to the person (what they wrote and sent themselves always shows). */
   const ownBatch = (batch: string) => !!me.email && bank.batches.find((b) => b.id === batch)?.email.toLowerCase() === me.email.toLowerCase();
   const visible: Bank = holdBack ? { ...bank, questions: bank.questions.filter((q) => q.status !== 'pending' || mineIds.has(q.batch) || ownBatch(q.batch)) } : bank;
@@ -338,7 +340,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
           <Reveal open={!asking}>
             <div className="flex flex-wrap gap-2 pb-1" data-tour={q.id === firstRow ? 'row' : undefined}>
               <button type="button" className={chip('mint')} onClick={() => act([q.id], 'approved')}><Check aria-hidden /> Approve</button>
-              <button type="button" className={chip('quiet')} onClick={() => { setBack({ where: q.id, ids: [q.id] }); setReason(''); }}>Reject</button>
+              <button type="button" className={chip('danger')} onClick={() => { setBack({ where: q.id, ids: [q.id] }); setReason(''); }}>Reject</button>
             </div>
           </Reveal>
           {whyBox(q.id, [q.id])}
@@ -387,11 +389,16 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
 
       {/* the main event: Get questions, in the middle */}
       <div className="flex flex-col items-center gap-2 py-2 text-center">
-        <button type="button" data-tour="get" className={cn(btn('brand'), 'min-h-14 px-9 text-[17px] shadow-lg')} disabled={getting} onClick={getQuestions}>
-          <Inbox aria-hidden /> {getting ? 'Getting…' : 'Get questions'}
-        </button>
-        <p data-tour="time" className="max-w-sm text-[13px] text-warm-secondary">
-          {holding ? `You have ${plural(mineIds.size, 'batch', 'batches')} to check. They stay yours while this page is open and you are working.` : 'Be given a few batches to check. They stay yours while this page is open.'}
+        {/* Get questions comes back only when everything they were given is decided */}
+        {!working && (
+          <button type="button" data-tour="get" className={cn(btn('brand'), 'min-h-14 px-9 text-[17px] shadow-lg')} disabled={getting} onClick={getQuestions}>
+            <Inbox aria-hidden /> {getting ? 'Getting…' : 'Get questions'}
+          </button>
+        )}
+        <p data-tour={working ? 'get' : 'time'} className="max-w-sm text-[13px] text-warm-secondary">
+          {working
+            ? `You have ${plural(working, 'batch', 'batches')} to check. Get questions comes back when every question in ${working === 1 ? 'it is' : 'them are'} decided. They stay yours while this page is open and you are working.`
+            : 'Be given a few batches to check. They stay yours while this page is open.'}
         </p>
       </div>
       {gotNote && <p className="rounded-2xl bg-card px-4 py-3 text-center text-[14px] text-foreground" role="status" aria-live="polite">{gotNote}</p>}
@@ -435,7 +442,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
               {back?.where !== `batch:${b.id}` && !blocked(b.id) && (
                 <div className="flex flex-wrap gap-2" data-tour={bi === 0 ? 'all' : undefined}>
                   <button type="button" className={btn('mint')} onClick={() => approveAll(b.id)}><Check aria-hidden /> Approve all {qs.length}</button>
-                  <button type="button" className={btn('card')} onClick={() => { setBack({ where: `batch:${b.id}`, ids: qs.map((q) => q.id) }); setReason(''); }}>Reject all</button>
+                  <button type="button" className={btn('danger')} onClick={() => { setBack({ where: `batch:${b.id}`, ids: qs.map((q) => q.id) }); setReason(''); }}>Reject all</button>
                 </div>
               )}
             </div>

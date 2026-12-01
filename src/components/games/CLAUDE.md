@@ -144,14 +144,14 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   time someone arrives with no details saved (`games.detailsAsked`), and pressing Get questions with none asks for them and goes on; they are kept
   in this browser (`games.reviewerDetails`). The first time batches arrive, a **tour** points at each real button in turn like `/checker`'s
   walkthrough (`Tour.tsx`, `APPROVE_TOUR`, `data-tour` attributes; seen once, `games.approveTourSeen`). **Dummy mode** (`holdBack`) shows none
-  of the made-up waiting questions until Get questions has given some (what the person sent themselves still shows). `games.claim_batches(board, grade, subjects, want=3)` gives up to three batches (counting what the person still holds)
+  of the made-up waiting questions until Get questions has given some (what the person sent themselves still shows). `games.claim_batches(board, grade, subjects, want=3)` gives up to three batches, **and only when none of the batches the person holds has a question still waiting** (the page hides the Get questions button until every question they were given is decided, and says so)
   whose every waiting question is of that board and at or below that grade, never their own batch, subject match first, then the highest grade,
   then the oldest. It takes a lock first, so two people pressing together are served one after the other and **a batch never goes to two people**
   (`games.claims`, one row per batch, is the one place a hold lives). **A hold is a 15 minute lease** (`seen_at`): the page renews it every 2
   minutes (`games.claims_keepalive()`) only while the tab is visible and was touched in the last 10 minutes, and gives the holds back at once as
   the tab closes (`games.release_claims()`, best effort). Closed, hidden or left alone, it lapses, the batch goes back to the pool (its questions
   never left Supabase), and the page, noticing on its next renewal or when the tab is back, says "Press Get questions to fetch again".
-  `games.claims_now()` says who holds what (name only). Waiting shows the person's batches first marked "Yours", then unheld ones, then others'
+  `games.claims_now()` says who holds what (name only). Waiting shows the person's batches first marked "Yours" (the Reject buttons are red), then unheld ones, then others'
   ("With Meera"); the buttons of a batch held by someone else are hidden, and `hod_set_status` refuses it too unless the caller is an admin.
   Stats: every claim is also in `games.claim_log`; admins read `select jsonb_pretty(games.claim_stats());` (batches and questions given,
   approved and rejected, per reviewer). Until the SQL is run, Get questions says it isn't set up and nobody holds anything. Tests: the end of

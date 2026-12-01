@@ -41,6 +41,7 @@ export const SITE_UPDATES: SiteUpdate[] = [
       "A batch someone took and then walked away from used to stay theirs. Now it goes back when they close the page or leave it alone for a while, and they are told to press Get questions again.",
       "Rejecting a question used to send it back to the person who wrote it, with a list of sent-back questions on Write questions. That is gone. A rejected question now just stays in the Rejected tab, and the Sent back tab and the Send back buttons are now called Rejected and Reject.",
       "A file whose topics were different from the ones the list gave a chapter used to be turned away, even when none of those topics had a single question. Now the topics with no questions are quietly replaced by the ones in the file, with no message.",
+      "Get questions could be pressed again while you still had questions waiting in your batches. Now the button goes away and comes back only when every question you were given is decided.",
     ],
   },
   {

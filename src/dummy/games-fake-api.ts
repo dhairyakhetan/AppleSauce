@@ -1264,7 +1264,7 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
       const mine = () => [...claims.entries()].filter(([id, c]) => c.reviewer === me && fresh(id) && waitingIn(id).length).map(([id]) => id);
       const have = mine().length;
       const claimed: string[] = [];
-      if (have < n) {
+      if (have === 0) { // only when everything they were given is decided
         const subs = d.subjects;
         /** The share of a batch's waiting questions in one of the person's subjects (the database ranks the same way). */
         const liked = (qs: BankQuestion[]) => qs.filter((q) => subs.includes(q.subject)).length / qs.length;

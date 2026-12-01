@@ -333,7 +333,8 @@ create index if not exists claim_log_reviewer on games.claim_log (reviewer, clai
 -- a database that ran the first version of this file has the table without the lease column
 alter table games.claims add column if not exists seen_at timestamptz not null default now();
 
--- Gives the signed-in HoD or admin a few batches (up to p_want, 3 by default, counting any they still hold) whose every
+-- Gives the signed-in HoD or admin a few batches (up to p_want, 3 by default), and only when none of the batches they hold has a
+-- question still waiting (they get more when what they were given is all decided), whose every
 -- waiting question is of their board and at or below their grade, never their own batch. The more of a batch's waiting questions are in
 -- one of their subjects, the earlier it comes (all of a subject before a few), then the highest grade, then the oldest. Two people pressing the button together are served one
 -- after the other (the lock), so a batch can never go to both. Returns the batches just given and all they hold.
@@ -354,7 +355,8 @@ begin
   select count(*) into have from games.claims c
   where c.reviewer = me and c.seen_at > now() - interval '15 minutes'
     and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending');
-  if have < want then
+  -- only when everything they were given is decided: while a batch of theirs still has questions waiting, nothing more is given
+  if have = 0 then
     with free as (
       select b.batch_id, count(*)::int n
       from games.batches b

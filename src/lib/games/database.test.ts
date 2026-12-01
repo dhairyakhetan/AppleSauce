@@ -747,15 +747,17 @@ describe('Get questions: giving batches to reviewers', () => {
   });
 
   it('gives a reviewer batches of their board at or below their grade, the highest grade first, never a mixed or higher one', async () => {
-    expect((await claim('hod@x.in', 'CBSE', 10, ['English'], 1)).claimed).toEqual([batches.c10]); // grade 10 before grade 8; not the ICSE, higher-grade or mixed ones
     const got = await claim('hod@x.in', 'CBSE', 10, ['English']);
-    expect(got.claimed).toEqual([batches.c8]); // up to three counting what they hold: only one more fits
-    expect(got.holding).toEqual([batches.c10, batches.c8]);
+    expect([...got.claimed].sort()).toEqual([batches.c10, batches.c8].sort()); // not the ICSE, higher-grade or mixed ones
+    expect([...got.holding].sort()).toEqual([...got.claimed].sort());
+    // and nothing more while a batch of theirs still has a question waiting: Get questions comes back when all are decided
+    const more = await claim('hod@x.in', 'CBSE', 10, ['English']);
+    expect(more.claimed).toEqual([]);
+    expect([...more.holding].sort()).toEqual([...got.claimed].sort());
   });
 
-  it('never gives a batch somebody holds to anyone else, and what they hold counts toward their few', async () => {
+  it('never gives a batch somebody holds to anyone else; someone holding nothing waiting is given up to three', async () => {
     expect((await claim('hod2@x.in', 'CBSE', 10, ['English'])).claimed).toEqual([]);
-    expect((await claim('hod@x.in', 'CBSE', 10, ['English'])).claimed).toEqual([]); // nothing more that fits
     expect((await claim('hod2@x.in', 'CBSE', 12, ['English'])).claimed.sort()).toEqual([batches.c12, batches.mixed].sort()); // a higher grade takes the rest
     expect(await count('games.claims')).toBe(4);
     expect(await count('games.claim_log')).toBe(4); // one row per batch given
