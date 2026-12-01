@@ -164,7 +164,7 @@ describe('installing it', () => {
   }, 60_000);
 
   it('the paste file brings a database installed before Get questions up to date, says ok seven times, and can be run again', async () => {
-    const paste = readFileSync('supabase/games/PASTE_IN_SUPABASE_SQL_EDITOR_get_questions.sql', 'utf8');
+    const paste = readFileSync('supabase/games/PASTE_IN_SUPABASE_SQL_EDITOR_games_questions_claims_team_rejected.sql', 'utf8');
     const [script, check] = paste.split('-- The check:');
     const old = await supabaseLike();
     await old.exec(installable());
