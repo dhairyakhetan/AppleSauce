@@ -39,48 +39,46 @@ export function DetailsPanel({ initial, boards, grades, subjects, busy, saveLabe
         setProblem(p);
         if (!p && grade) onSave({ board, grade, subjects: picked.filter((s) => options.includes(s)) });
       }}>
-      {/* wide: board and grade on the left, subjects on the right, so a long list never pushes the form taller */}
-      <div className="grid gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-semibold text-foreground" id="det-board">Board</span>
-            <Picker id="details-board" label="Board" look="field" value={board} placeholder="Pick your board" invalid={!!problem && !board}
-              options={boards.map((b) => ({ value: b, label: b }))}
-              onPick={(b) => { setBoard(b); setProblem(null); if (grade && !grades(b).includes(grade)) setGrade(null); setPicked([]); }} />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-semibold text-foreground" id="det-grade">Grade</span>
-            <Picker id="details-grade" label="Grade" look="field" value={grade ? String(grade) : ''} placeholder={board ? 'Pick your grade' : 'Pick a board first'} disabled={!board}
-              invalid={!!problem && !!board && !grade}
-              options={(board ? grades(board) : []).map((g) => ({ value: String(g), label: `Class ${g}` }))}
-              onPick={(g) => { setGrade(Number(g)); setProblem(null); setPicked([]); }} />
-          </div>
+      {/* Board and Class side by side, then the subjects as pills across the whole width */}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[13px] font-semibold text-foreground" id="det-board">Board</span>
+          <Picker id="details-board" label="Board" look="field" value={board} placeholder="Pick your board" invalid={!!problem && !board}
+            options={boards.map((b) => ({ value: b, label: b }))}
+            onPick={(b) => { setBoard(b); setProblem(null); if (grade && !grades(b).includes(grade)) setGrade(null); setPicked([]); }} />
         </div>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[13px] font-semibold text-foreground" id="det-grade">Class</span>
+          <Picker id="details-grade" label="Class" look="field" value={grade ? String(grade) : ''} placeholder={board ? 'Pick your class' : 'Pick a board first'} disabled={!board}
+            invalid={!!problem && !!board && !grade}
+            options={(board ? grades(board) : []).map((g) => ({ value: String(g), label: `Class ${g}` }))}
+            onPick={(g) => { setGrade(Number(g)); setProblem(null); setPicked([]); }} />
+        </div>
+      </div>
 
-        <div className="flex min-w-0 flex-col gap-2">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[13px] font-semibold text-foreground" id="det-subjects">Subjects you would like first <span className="font-normal text-warm-secondary">(optional)</span></span>
-            {picked.length > 0 && <span className="text-[12px] font-semibold tabular-nums text-warm-secondary" aria-live="polite">{picked.length} picked</span>}
-          </div>
-          {options.length ? (
-            // a fixed grid: picking one never changes a chip's size or moves the others, however many are ticked
-            <div role="group" aria-labelledby="det-subjects" className="grid max-h-[320px] grid-cols-2 gap-2 overflow-y-auto pr-1">
-              {options.map((s) => {
-                const on = picked.includes(s);
-                return (
-                  <button key={s} type="button" aria-pressed={on} onClick={() => toggle(s)}
-                    className={cn('flex min-h-10 w-full items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-left text-[13px] font-semibold leading-tight transition-[background-color,color,transform] duration-150 active:scale-press-small focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
-                      on ? 'bg-panel text-background' : 'bg-card text-warm-prose hover:text-foreground')}>
-                    <span className="min-w-0">{s}</span>
-                    <Check className={cn('size-3.5 shrink-0 transition-opacity duration-150', on ? 'opacity-100' : 'opacity-0')} aria-hidden />
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="rounded-xl bg-card px-3 py-3 text-[13px] text-warm-secondary">{board ? 'Pick your grade to see the subjects.' : 'Pick your board and grade to see the subjects.'}</p>
-          )}
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-[13px] font-semibold text-foreground" id="det-subjects">Subjects you would like first <span className="font-normal text-warm-secondary">(optional)</span></span>
+          {picked.length > 0 && <span className="text-[12px] font-semibold tabular-nums text-warm-secondary" aria-live="polite">{picked.length} picked</span>}
         </div>
+        {options.length ? (
+          // Every pill keeps its size whether ticked or not (the tick's room is always there), so picking one, or all, never changes a row.
+          <div role="group" aria-labelledby="det-subjects" className="flex max-h-[300px] flex-wrap gap-2 overflow-y-auto pr-1">
+            {options.map((s) => {
+              const on = picked.includes(s);
+              return (
+                <button key={s} type="button" aria-pressed={on} onClick={() => toggle(s)}
+                  className={cn('inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold transition-[background-color,color,transform] duration-150 active:scale-press-small focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+                    on ? 'bg-panel text-background' : 'bg-card text-warm-prose hover:text-foreground')}>
+                  {s}
+                  <Check className={cn('size-3.5 shrink-0 transition-opacity duration-150', on ? 'opacity-100' : 'opacity-0')} aria-hidden />
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="rounded-xl bg-card px-3 py-3 text-[13px] text-warm-secondary">{board ? 'Pick your class to see the subjects.' : 'Pick your board and class to see the subjects.'}</p>
+        )}
       </div>
 
       {problem && <p className="text-[13px] font-semibold text-destructive" role="alert">{problem}</p>}

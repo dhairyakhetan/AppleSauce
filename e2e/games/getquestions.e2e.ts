@@ -21,7 +21,7 @@ test('the first time: the Details popup opens by itself, nothing shows until Get
   await expect(popup.getByRole('alert')).toHaveText('Pick your board.');
   await pick(page, '#details-board', 'ISC');
   await popup.getByRole('button', { name: 'Save details' }).click();
-  await expect(popup.getByRole('alert')).toHaveText('Pick your grade.');
+  await expect(popup.getByRole('alert')).toHaveText('Pick your class.');
   await pick(page, '#details-grade', 'Class 12');
   await popup.getByRole('button', { name: 'Physics', exact: true }).click();
   await expect(popup.getByRole('button', { name: 'Physics', exact: true })).toHaveAttribute('aria-pressed', 'true');

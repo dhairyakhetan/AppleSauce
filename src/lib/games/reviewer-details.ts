@@ -24,7 +24,7 @@ export function saveDetails(d: ReviewerDetails) {
 
 /** What is missing, in plain words, or null. */
 export const detailsProblem = (board: string, grade: number | null): string | null =>
-  !board.trim() ? 'Pick your board.' : grade === null || !(grade >= 1 && grade <= 12) ? 'Pick your grade.' : null;
+  !board.trim() ? 'Pick your board.' : grade === null || !(grade >= 1 && grade <= 12) ? 'Pick your class.' : null;
 
 /** The boards on the list, the grades a board has chapters for, and the subjects a board has at or below a grade. */
 export const boardsOf = (list: Place[]) => [...new Set(list.map((c) => c.board))].sort();

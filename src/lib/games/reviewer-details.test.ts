@@ -25,8 +25,8 @@ describe('the details Get questions works from', () => {
 
   it('asks for what is missing in plain words', () => {
     expect(detailsProblem('', 10)).toBe('Pick your board.');
-    expect(detailsProblem('CBSE', null)).toBe('Pick your grade.');
-    expect(detailsProblem('CBSE', 13)).toBe('Pick your grade.');
+    expect(detailsProblem('CBSE', null)).toBe('Pick your class.');
+    expect(detailsProblem('CBSE', 13)).toBe('Pick your class.');
     expect(detailsProblem('CBSE', 10)).toBeNull();
   });
 
