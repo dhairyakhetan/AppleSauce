@@ -152,7 +152,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   minutes (`games.claims_keepalive()`) only while the tab is visible and was touched in the last 10 minutes, and gives the holds back at once as
   the tab closes (`games.release_claims()`, best effort). Closed, hidden or left alone, it lapses, the batch goes back to the pool (its questions
   never left Supabase), and the page, noticing on its next renewal or when the tab is back, says "Press Get questions to fetch again".
-  `games.claims_now()` says who holds what (name only). Waiting shows the person's batches first marked "Yours" (the Reject buttons are red), then unheld ones, then others'
+  `games.claims_now()` says who holds what (name only). Waiting shows the person's batches first, with no tag (the Reject buttons are red), then unheld ones, then others'
   ("With Meera"); the buttons of a batch held by someone else are hidden, and `hod_set_status` refuses it too unless the caller is an admin.
   Stats: every claim is also in `games.claim_log`; admins read `select jsonb_pretty(games.claim_stats());` (batches and questions given,
   approved and rejected, per reviewer). Until the SQL is run, Get questions says it isn't set up and nobody holds anything. Tests: the end of

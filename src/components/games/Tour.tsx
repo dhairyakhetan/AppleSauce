@@ -122,7 +122,7 @@ export const APPROVE_TOUR: TourStep[] = [
   { target: 'get', title: 'Get questions', body: 'Press this to be given a few batches to check. They match your board and grade, and nobody else is given the same batch. It comes back when you have decided every question you were given.' },
   { target: 'details', title: 'Details', body: 'Your board, your grade and the subjects you like first. Change them here any time. They are kept on this device.' },
   { target: 'tabs', title: 'Waiting, Approved, Rejected', body: 'Waiting is what you still have to check. Approved and Rejected show what has been decided.' },
-  { target: 'batch', title: 'A batch', body: 'Questions sent together by one teacher. Yours is marked so. Copy batch copies all its questions as text.' },
+  { target: 'batch', title: 'A batch', body: 'Questions sent together by one teacher. Copy batch copies all its questions as text.' },
   { target: 'all', title: 'Approve all, Reject all', body: 'Decide the whole batch at once. If some questions have a note to check, it asks first. You can undo for a few seconds.' },
   { target: 'row', title: 'One question at a time', body: 'Approve puts this question in the games. Reject asks you why, and the reason stays with the question in the Rejected tab.' },
   { target: 'time', title: 'Keep it open', body: 'Your batches are yours while this page is open and you are working. Close it or leave for a while and they go back, and you press Get questions again.' },

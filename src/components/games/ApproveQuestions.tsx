@@ -437,10 +437,8 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-[15px] font-bold text-foreground">{t.title}</h2>
                   {isOwn(b.id) && <span className="rounded-full bg-card px-2.5 py-0.5 text-[12px] font-bold text-warm-secondary">Yours: someone else checks it</span>}
-                  {claimOf.get(b.id) && (
-                    <span className={cn('rounded-full px-2.5 py-0.5 text-[12px] font-bold', claimOf.get(b.id)!.mine ? 'bg-brand text-brand-foreground' : 'bg-card text-warm-secondary')}>
-                      {claimOf.get(b.id)!.mine ? 'Yours' : `With ${claimOf.get(b.id)!.reviewer}`}
-                    </span>
+                  {claimOf.get(b.id) && !claimOf.get(b.id)!.mine && (
+                    <span className="rounded-full bg-card px-2.5 py-0.5 text-[12px] font-bold text-warm-secondary">With {claimOf.get(b.id)!.reviewer}</span>
                   )}
                   <button type="button" className={chip('card')} onClick={() => void copyBatch(b.id, qs)} aria-live="polite">
                     {copied === b.id ? <><Check aria-hidden /> Copied</> : <><Copy aria-hidden /> Copy batch</>}

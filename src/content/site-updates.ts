@@ -16,7 +16,7 @@ export const SITE_UPDATES: SiteUpdate[] = [
         body: "A big button in the middle of Approve questions. The first time, a small Details popup asks for your board, your grade and the subjects you like best, and remembers them on this device. Each press gives you up to three batches at or below your grade, with your subjects first.",
         steps: [
           "Open Approve questions. The first time, fill in the Details popup and save.",
-          "Press Get questions. Your batches appear at the top of Waiting, marked Yours.",
+          "Press Get questions. Your batches appear at the top of Waiting.",
           "Approve or send back as usual. A short tour shows what each button does the first time.",
         ],
         where: "Games, Approve questions",
@@ -33,7 +33,7 @@ export const SITE_UPDATES: SiteUpdate[] = [
         ],
         where: "Games, Approve questions",
         cta: { label: "Open Approve questions", to: "/games" },
-        mockup: { kind: "list", title: "Waiting", lines: ["Chapter 3: Current Electricity  Yours", "Chapter 5: Changes Around Us: Physical and Chemical", "Chapter 2: Cell: The Building Block of Life"], action: "Approve all" },
+        mockup: { kind: "list", title: "Waiting", lines: ["Chapter 3: Current Electricity", "Chapter 5: Changes Around Us: Physical and Chemical", "Chapter 2: Cell: The Building Block of Life"], action: "Approve all" },
       },
       {
         title: "See what each person has decided",

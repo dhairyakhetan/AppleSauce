@@ -39,7 +39,7 @@ test('the first time: the Details popup opens by itself, nothing shows until Get
   expect(Math.abs(box.x + box.width / 2 - view.width / 2)).toBeLessThan(view.width * 0.12);
   await get.click();
   await expect(page.getByRole('status').filter({ hasText: /You got \d+ batch/ })).toBeVisible();
-  await expect(page.locator('section[aria-label^="Batch:"]').first().getByText('Yours', { exact: true })).toBeVisible();
+  await expect(page.locator('section[aria-label^="Batch:"]').first().getByRole('button', { name: /^Approve all/ })).toBeVisible();
 
   // the tour, once: each step points at a button; Skip or Got it closes it for good
   const tour = page.getByRole('dialog', { name: 'What each button does' });
