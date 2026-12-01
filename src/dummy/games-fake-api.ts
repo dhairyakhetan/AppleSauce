@@ -3,7 +3,7 @@ import { ALL_BOARDS, chapterId, checkBoard, checkSubject, pad2, SUBJECTS, topicI
 import { sameName } from '@/lib/games/catalog';
 import { format } from '@/lib/games/format';
 import SAMPLE_JSON from './games-sample-chapters.json?raw';
-import { TOPIC_QUESTIONS_MAX, type AdminList, type Bank, type BankQuestion, type Batch, type Claim, type ClaimResult, type ListChange, type ListChapter, type ListSave, type Person, type RoleCheck, type ReviewerDetails, type Row, type SavedChapter, type Status } from '@/lib/games/rows';
+import { TOPIC_QUESTIONS_MAX, type AdminList, type Bank, type BankQuestion, type Batch, type Claim, type ClaimResult, type ListChange, type ListChapter, type ListSave, type Person, type RoleCheck, type ReviewerDetails, type TeamActivity, type Row, type SavedChapter, type Status } from '@/lib/games/rows';
 
 /* The games pages in dummy mode (D75): an in-memory stand-in for the `games` schema, with no sign-in. It keeps the
    same rules as the database: who may do what, duplicates skipped, questions numbered within their topic and never
@@ -1312,6 +1312,22 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
       await wait(400);
       need('team');
       return approved().map(strip).sort(byChapterOrder);
+    },
+
+    async loadTeamActivity(): Promise<TeamActivity[]> {
+      await wait();
+      need('hod');
+      if (roleOf() === 'member') throw new Error('Only HoDs and admins can see this.');
+      const weekAgo = Date.now() - 7 * 86_400_000;
+      const rank = { admin: 0, hod: 1, member: 2 };
+      return [...s.team]
+        .sort((a, b) => Number(b.moderator) - Number(a.moderator) || rank[a.role] - rank[b.role] || (a.name ?? a.email).localeCompare(b.name ?? b.email))
+        .map((p): TeamActivity => {
+          const mine = s.questions.filter((q) => q.reviewedBy === p.email);
+          const count = (status: 'approved' | 'rejected', weekOnly: boolean) =>
+            mine.filter((q) => q.status === status && (!weekOnly || (q.reviewedAt && new Date(q.reviewedAt).getTime() > weekAgo))).length;
+          return { email: p.email, name: p.name, role: p.role, moderator: p.moderator, approvedWeek: count('approved', true), rejectedWeek: count('rejected', true), approvedAll: count('approved', false), rejectedAll: count('rejected', false) };
+        });
     },
 
     async loadPeople() {

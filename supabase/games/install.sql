@@ -1246,6 +1246,27 @@ begin
   return n;
 end $$;
 
+-- What each person on the team has decided: questions approved and rejected in the last 7 days and all time (what they hold now:
+-- a question moved back to waiting is no longer counted for anyone). HoDs and admins, for the Team page.
+create function games.team_activity() returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can see this.'; end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('email', t.email, 'name', t.name, 'role', t.role, 'moderator', t.moderator,
+             'approved_week', coalesce(s.aw, 0), 'rejected_week', coalesce(s.rw, 0), 'approved_all', coalesce(s.aa, 0), 'rejected_all', coalesce(s.ra, 0))
+           order by t.moderator desc, case t.role when 'admin' then 0 when 'hod' then 1 else 2 end, coalesce(t.name, t.email))
+    from games.team t
+    left join lateral (
+      select count(*) filter (where q.status = 'approved' and q.reviewed_at > now() - interval '7 days') aw,
+             count(*) filter (where q.status = 'rejected' and q.reviewed_at > now() - interval '7 days') rw,
+             count(*) filter (where q.status = 'approved') aa,
+             count(*) filter (where q.status = 'rejected') ra
+      from games.questions q where q.reviewed_by = t.email
+    ) s on true
+  ), '[]');
+end $$;
+
 -- The stats, per reviewer: batches and questions given, and what they did with questions since. Admins. Read with:
 --   select jsonb_pretty(games.claim_stats());
 create function games.claim_stats() returns jsonb language plpgsql stable security definer set search_path = ''
@@ -1279,7 +1300,7 @@ grant execute on function games.my_role(), games.catalog(), games.submit_batch(j
   games.bank(), games.bank_count(), games.waiting_count(), games.hod_questions(), games.hod_approved(timestamptz, text, int),
   games.hod_set_status(text[], text, text), games.admin_people(), games.admin_set_role(text, text), games.admin_remove(text),
   games.admin_list(), games.admin_save_chapters(jsonb), games.admin_topic_questions(text, int),
-  games.claim_batches(text, int, text[], int), games.claims_now(), games.claim_stats(), games.claims_keepalive(), games.release_claims() to authenticated;
+  games.claim_batches(text, int, text[], int), games.claims_now(), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity() to authenticated;
 
 -- ---------------------------------------------------------------- the moderator
 
@@ -1911,7 +1932,7 @@ begin
   where p.pronamespace = 'games'::regnamespace and has_function_privilege('authenticated', p.oid, 'EXECUTE')
     and p.proname not in ('my_role', 'catalog', 'submit_batch', 'bank', 'bank_count',
                           'waiting_count', 'hod_questions', 'hod_approved', 'hod_set_status', 'admin_people', 'admin_set_role', 'admin_remove',
-                          'admin_list', 'admin_save_chapters', 'admin_topic_questions', 'claim_batches', 'claims_now', 'claim_stats', 'claims_keepalive', 'release_claims');
+                          'admin_list', 'admin_save_chapters', 'admin_topic_questions', 'claim_batches', 'claims_now', 'claim_stats', 'claims_keepalive', 'release_claims', 'team_activity');
   if bad is not null then raise exception 'Stopped: signed-in people could call %. Nothing was kept.', bad; end if;
   select string_agg(c.oid::regclass::text, ', ') into bad from pg_class c
   where c.relnamespace = 'games'::regnamespace and c.relkind = 'r'

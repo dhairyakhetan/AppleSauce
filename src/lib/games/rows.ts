@@ -122,6 +122,8 @@ export const ROLE_NAMES: Record<GamesRole, string> = { admin: 'Admin', hod: 'HoD
 export type RoleCheck = GamesRole | 'reauth' | null;
 
 /** Someone on the games team. `moderator`: the admin who runs it, whom nobody can remove or demote. */
+/** What one person on the team has decided (what they hold now): questions approved and rejected in the last 7 days, and all time. */
+export interface TeamActivity { email: string; name: string | null; role: GamesRole; moderator: boolean; approvedWeek: number; rejectedWeek: number; approvedAll: number; rejectedAll: number }
 export interface Person { email: string; name: string | null; role: GamesRole; moderator: boolean; added_at: string; last_seen_at: string | null }
 
 // ---------------------------------------------------------------- the fixed list of chapters and topics

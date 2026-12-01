@@ -205,7 +205,7 @@ describe('installing it', () => {
     expect(await callable('anon')).toEqual([]);
     expect(await callable('authenticated')).toEqual(['admin_list', 'admin_people', 'admin_remove', 'admin_save_chapters', 'admin_set_role',
       'admin_topic_questions', 'bank', 'bank_count', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'claims_now', 'hod_approved', 'hod_questions', 'hod_set_status', 'my_role',
-      'release_claims', 'submit_batch', 'waiting_count']);
+      'release_claims', 'submit_batch', 'team_activity', 'waiting_count']);
   });
 });
 
@@ -824,6 +824,29 @@ describe('Get questions: giving batches to reviewers', () => {
     await admin(`delete from games.claims where batch_id = '${allEnglish}'`);
     // Mathematics first for someone who picks it: the mixed batch has more of it
     expect((await claim('dee@x.in', 'CBSE', 7, ['Mathematics'], 1)).claimed).toEqual([mixed]);
+  });
+
+  it('the team page: HoDs and admins see what each person approved and rejected, last 7 days and all time; members and strangers do not', async () => {
+    refused(await as('ann@x.in', 'select games.team_activity()'), /Only HoDs and admins/);
+    refused(await as('stranger@x.in', 'select games.team_activity()'), /Only HoDs and admins/);
+    const from = async (who: string) => await value(who, 'select games.team_activity()') as { email: string; role: string; approved_week: number; rejected_week: number; approved_all: number; rejected_all: number }[];
+    const base = (await from('hod@x.in')).find((p) => p.email === 'hod2@x.in')!;
+    // two approved and one rejected by hod2 now, plus one approved and one rejected long ago
+    const qs = await sent('ann@x.in', ['Activity one', 'Activity two', 'Activity three'].map((t) => Q(t, 'Fine')));
+    const ids = qs.question_ids as string[];
+    await decide('hod2@x.in', [ids[0], ids[1]], 'approved');
+    await decide('hod2@x.in', [ids[2]], 'rejected', 'Not needed.');
+    const old = await sent('ben@x.in', ['Activity four', 'Activity five'].map((t) => Q(t, 'Fine')));
+    await decide('hod2@x.in', [old.question_ids[0]], 'approved');
+    await decide('hod2@x.in', [old.question_ids[1]], 'rejected', 'Too old.');
+    await admin(`update games.questions set reviewed_at = now() - interval '10 days' where question_id = any($1::text[])`, [old.question_ids]);
+    const now = (await from('mod@x.in')).find((p) => p.email === 'hod2@x.in')!; // an admin sees it too
+    expect([now.approved_week - base.approved_week, now.rejected_week - base.rejected_week]).toEqual([2, 1]);
+    expect([now.approved_all - base.approved_all, now.rejected_all - base.rejected_all]).toEqual([3, 2]);
+    // everyone on the team is listed, the moderator first, with nothing decided shown as 0
+    const all = await from('hod@x.in');
+    expect(all[0]).toMatchObject({ email: 'mod@x.in', role: 'admin' });
+    expect(all.find((p) => p.email === 'zed@x.in')).toMatchObject({ approved_week: 0, rejected_all: 0 });
   });
 
   it('giving holds back at once frees them for others, and only the caller\'s own', async () => {

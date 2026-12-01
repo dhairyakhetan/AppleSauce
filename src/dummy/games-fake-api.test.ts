@@ -225,6 +225,24 @@ describe('the dummy games database', () => {
     expect(await api.keepClaims()).toEqual([]);
   });
 
+  it('the team page numbers: HoDs and admins see what each person approved and rejected, last 7 days and all time; members do not', async () => {
+    const api = createFakeGamesApi(false, true);
+    api.setRole('member');
+    await expect(api.loadTeamActivity()).rejects.toThrow(/Only HoDs and admins/);
+    api.setRole('hod');
+    const before = await api.loadTeamActivity();
+    expect(before[0]).toMatchObject({ moderator: true });
+    const hod = before.find((p) => p.email === 'vikram.singh@example.com')!;
+    expect(hod.approvedAll).toBeGreaterThan(0);
+    expect(hod.approvedWeek).toBeLessThanOrEqual(hod.approvedAll);
+    // deciding a question counts for the person deciding, in the week and in all time
+    const waiting = (await api.loadForHod()).questions.find((x) => x.status === 'pending')!;
+    api.setRole('admin');
+    await api.saveStatus([waiting.id], 'rejected', 'Not right.');
+    const me = (await api.loadTeamActivity()).find((p) => p.email === 'you@example.com')!;
+    expect([me.rejectedWeek, me.rejectedAll]).toEqual([1, 1]);
+  });
+
   it('lets everyone on the team approve, but a member never their own questions, and only admins manage the team', async () => {
     const api = createFakeGamesApi(false, false);
     api.setRole('member');

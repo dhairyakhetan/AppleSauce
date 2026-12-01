@@ -23,7 +23,7 @@ import { cn } from '@/lib/utils';
      /games/write     Write questions   everyone on the team
      /games/approve   Approve questions HoDs and admins
      /games/play      Try the games     everyone on the team
-     /games/team      Team              admins
+     /games/team      Team              admins manage it; HoDs see what each person has decided
      /games/chapters  Chapters          admins: the list of chapters and topics questions can be written for
 
    Only people on the team's list get in (the `games` schema decides, on every call). Everyone else gets a polite
@@ -54,7 +54,7 @@ const GAMES_PARTS: { key: Part; path: string; label: string; may: (r: GamesRole)
   { key: 'approve', path: '/games', label: 'Approve questions', may: () => true },
   { key: 'write', path: '/games/write', label: 'Write questions', may: () => true },
   { key: 'play', path: '/games/play', label: 'Try the games', may: () => true },
-  { key: 'team', path: '/games/team', label: 'Team', may: (r) => r === 'admin' },
+  { key: 'team', path: '/games/team', label: 'Team', may: (r) => r === 'admin' || r === 'hod' },
   { key: 'chapters', path: '/games/chapters', label: 'Chapters', may: (r) => r === 'admin' },
 ];
 
@@ -222,7 +222,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
     write: () => <WriteQuestions api={api} canAttach={moderator} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
     approve: () => <ApproveQuestions api={api} onWaiting={setWaiting} canDownload={r === 'admin'} catalog={catalog.list} me={{ email, member: r === 'member' }} holdBack={dummy} />,
     play: () => <TryGames api={api} />,
-    team: () => <Team api={api} me={email} />,
+    team: () => <Team api={api} me={email} canManage={r === 'admin'} />,
     chapters: () => <Chapters api={api} onChanged={() => setCatalogTry((n) => n + 1)} />,
   };
 

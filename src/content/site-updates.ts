@@ -35,6 +35,18 @@ export const SITE_UPDATES: SiteUpdate[] = [
         cta: { label: "Open Approve questions", to: "/games" },
         mockup: { kind: "list", title: "Waiting", lines: ["Batch from Meera  Yours", "Batch from Priya", "Batch from Rohan"], action: "Approve all" },
       },
+      {
+        title: "See what each person has decided",
+        body: "The Team page now shows, for every person, how many questions they have approved and rejected in the last 7 days and in all. HoDs can open it too, to see the numbers. Only admins can add, change or remove people.",
+        steps: [
+          "Open the Team tab in Games.",
+          "Find the person in the list.",
+          "Read their approved and rejected counts for the last 7 days and for all time.",
+        ],
+        where: "Games, Team",
+        cta: { label: "Open Team", to: "/games/team" },
+        mockup: { kind: "list", title: "What each person has decided", lines: ["Vikram Singh  49 approved, 5 rejected", "Meera Iyer  12 approved, 0 rejected", "Rohan Mehta  8 approved, 2 rejected"], action: "Open" },
+      },
     ],
     fixes: [
       "Two people could end up checking the same batch. Now a batch given to one person is theirs, and other people see it marked With their name.",

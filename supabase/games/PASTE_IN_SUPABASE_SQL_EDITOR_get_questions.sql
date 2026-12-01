@@ -1,6 +1,6 @@
 -- Get questions, and approving questions for every team member. Safe to run more than once.
 -- Paste this WHOLE file into the Supabase SQL editor of the project that has the games schema, and press Run.
--- It does six things:
+-- It does seven things:
 --   1. Get questions: two tables (claims, claim_log) and five functions (claim_batches, claims_now, claim_stats,
 --      claims_keepalive, release_claims), so each reviewer is given a few batches and no batch is ever given to two people.
 --   2. A batch is held on a 15 minute lease that the page renews while the person is there and working. Close the tab or walk
@@ -14,6 +14,7 @@
 --   6. Topics nobody has used are quietly replaced: when a question's topic is not one the chapter has, the chapter's topics that
 --      have no questions are deleted and the topics sent take their place (topics with questions stay). The list the pages read
 --      (catalog) now says how many questions each topic has.
+--   7. The Team page shows HoDs and admins what each person has approved and rejected, in the last 7 days and all time (team_activity).
 -- All or nothing: if anything fails, nothing is kept. Nothing outside the games schema is touched.
 -- Read the stats afterwards with:  select jsonb_pretty(games.claim_stats());
 -- To undo: drop table games.claim_log, games.claims; drop function games.claim_batches(text, int, text[], int),
@@ -427,6 +428,27 @@ begin
   return n;
 end $$;
 
+-- What each person on the team has decided: questions approved and rejected in the last 7 days and all time (what they hold now:
+-- a question moved back to waiting is no longer counted for anyone). HoDs and admins, for the Team page.
+create or replace function games.team_activity() returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can see this.'; end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('email', t.email, 'name', t.name, 'role', t.role, 'moderator', t.moderator,
+             'approved_week', coalesce(s.aw, 0), 'rejected_week', coalesce(s.rw, 0), 'approved_all', coalesce(s.aa, 0), 'rejected_all', coalesce(s.ra, 0))
+           order by t.moderator desc, case t.role when 'admin' then 0 when 'hod' then 1 else 2 end, coalesce(t.name, t.email))
+    from games.team t
+    left join lateral (
+      select count(*) filter (where q.status = 'approved' and q.reviewed_at > now() - interval '7 days') aw,
+             count(*) filter (where q.status = 'rejected' and q.reviewed_at > now() - interval '7 days') rw,
+             count(*) filter (where q.status = 'approved') aa,
+             count(*) filter (where q.status = 'rejected') ra
+      from games.questions q where q.reviewed_by = t.email
+    ) s on true
+  ), '[]');
+end $$;
+
 -- The stats, per reviewer: batches and questions given, and what they did with questions since. Admins. Read with:
 --   select jsonb_pretty(games.claim_stats());
 create or replace function games.claim_stats() returns jsonb language plpgsql stable security definer set search_path = ''
@@ -448,8 +470,8 @@ alter table games.claim_log enable row level security;
 revoke all on games.claims, games.claim_log from public, anon, authenticated;
 
 -- The new functions are for signed-in people only (each checks the team list itself); can_approve is only used inside.
-revoke execute on function games.claim_batches(text, int, text[], int), games.claims_now(), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.can_approve() from public, anon, authenticated;
-grant execute on function games.claim_batches(text, int, text[], int), games.claims_now(), games.claim_stats(), games.claims_keepalive(), games.release_claims() to authenticated;
+revoke execute on function games.claim_batches(text, int, text[], int), games.claims_now(), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity(), games.can_approve() from public, anon, authenticated;
+grant execute on function games.claim_batches(text, int, text[], int), games.claims_now(), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity() to authenticated;
 revoke execute on function games.waiting_count(), games.hod_questions(), games.hod_approved(timestamptz, text, int), games.hod_set_status(text[], text, text) from public, anon;
 grant execute on function games.waiting_count(), games.hod_questions(), games.hod_approved(timestamptz, text, int), games.hod_set_status(text[], text, text) to authenticated;
 
@@ -463,7 +485,7 @@ commit;
 -- The check: it should say ok in all seven rows.
 select 'tables' as what, case when to_regclass('games.claims') is not null and to_regclass('games.claim_log') is not null
     and exists (select 1 from information_schema.columns where table_schema = 'games' and table_name = 'claims' and column_name = 'seen_at') then 'ok' else 'MISSING' end as result
-union all select 'functions', case when (select count(*) from pg_proc where pronamespace = 'games'::regnamespace and proname in ('claim_batches', 'claims_now', 'claim_stats', 'claims_keepalive', 'release_claims', 'can_approve')) = 6 then 'ok' else 'MISSING' end
+union all select 'functions', case when (select count(*) from pg_proc where pronamespace = 'games'::regnamespace and proname in ('claim_batches', 'claims_now', 'claim_stats', 'claims_keepalive', 'release_claims', 'can_approve', 'team_activity')) = 7 then 'ok' else 'MISSING' end
 union all select 'closed to signed-out', case when not has_function_privilege('anon', 'games.claim_batches(text, int, text[], int)', 'execute') and not has_table_privilege('anon', 'games.claims', 'select') then 'ok' else 'OPEN' end
 union all select 'members can approve', case when pg_get_functiondef('games.hod_questions()'::regprocedure) like '%can_approve%' then 'ok' else 'MISSING' end
 union all select 'sent-back feature gone', case when not exists (select 1 from pg_proc where pronamespace = 'games'::regnamespace and proname in ('my_sent_back', 'mark_sent_back_seen')) and pg_get_functiondef('games.submit_batch(jsonb)'::regprocedure) not like '%sent_back%' then 'ok' else 'STILL THERE' end
