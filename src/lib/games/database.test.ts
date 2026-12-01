@@ -1,7 +1,7 @@
 /**
  * The games schema (supabase/games/install.sql), run on an empty in-memory Postgres (PGlite) with Supabase's sign-in
  * stubbed: installing it (the dry run, the moderator line, the check that nothing outside `games` changes), who can call
- * what, how the sign-in counts, the fixed list of chapters and topics, sending, numbering, duplicates, sending back,
+ * what, how the sign-in counts, the fixed list of chapters and topics, sending, numbering, duplicates, rejecting,
  * approving and the team. Nothing here touches a real database. The tests in a file run in order and build on each other.
  */
 import { PGlite } from '@electric-sql/pglite';
@@ -97,7 +97,6 @@ const Q = (question: string, answer: string, x: object = {}) => ({
 const send = (email: string, qs: unknown, opts?: Opts) => as(email, 'select games.submit_batch($1::jsonb) r', [JSON.stringify(qs)], opts);
 const sent = (email: string, qs: unknown, opts?: Opts) => value(email, 'select games.submit_batch($1::jsonb)', [JSON.stringify(qs)], opts);
 const decide = (email: string, list: string[], status: string, reason = '') => as(email, 'select games.hod_set_status($1::text[], $2, $3) r', [list, status, reason]);
-const notes = (email: string) => value(email, 'select games.my_sent_back()');
 
 beforeAll(async () => {
   await db.exec(installable());
@@ -164,7 +163,7 @@ describe('installing it', () => {
     }
   }, 60_000);
 
-  it('the paste file brings a database installed before Get questions up to date, says ok five times, and can be run again', async () => {
+  it('the paste file brings a database installed before Get questions up to date, says ok six times, and can be run again', async () => {
     const paste = readFileSync('supabase/games/PASTE_IN_SUPABASE_SQL_EDITOR_get_questions.sql', 'utf8');
     const [script, check] = paste.split('-- The check:');
     const old = await supabaseLike();
@@ -173,9 +172,12 @@ describe('installing it', () => {
     await old.exec(`drop table games.claim_log, games.claims; drop function games.claim_batches(text, int, text[], int), games.claims_now(), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.can_approve();`);
     await old.exec(`create function games.is_hod() returns boolean language sql stable security definer set search_path = '' as $$ select coalesce(games.team_role() in ('hod', 'admin'), false) $$;
       create or replace function games.hod_questions() returns jsonb language plpgsql stable security definer set search_path = '' as $$ begin if not games.is_hod() then raise exception 'Only HoDs and admins can approve questions.'; end if; return '[]'; end $$;
-      create or replace function games.hod_set_status(ids text[], new_status text, reason text default '') returns jsonb language plpgsql security definer set search_path = '' as $$ begin return '{}'::jsonb; end $$;`);
+      create or replace function games.hod_set_status(ids text[], new_status text, reason text default '') returns jsonb language plpgsql security definer set search_path = '' as $$ begin return '{}'::jsonb; end $$;
+      create function games.my_sent_back() returns jsonb language sql as $$ select '[]'::jsonb $$;
+      create function games.mark_sent_back_seen(ids text[] default null) returns void language sql as $$ select $$;
+      create or replace function games.submit_batch(questions jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$ begin return jsonb_build_object('sent_back', 0); end $$;`);
     const rows = async () => (await old.query<Json>(check.slice(check.indexOf('select')))).rows.map((r) => `${r.what}: ${r.result}`);
-    const ok = ['tables: ok', 'functions: ok', 'closed to signed-out: ok', 'members can approve: ok', 'guards on approving: ok'];
+    const ok = ['tables: ok', 'functions: ok', 'closed to signed-out: ok', 'members can approve: ok', 'sent-back feature gone: ok', 'guards on approving: ok'];
     await expect(rows()).rejects.toThrow(/does not exist/); // the check itself can't pass yet
     // and a database that ran the first version has the table, without the lease column
     await old.exec(`create table games.claims (batch_id text primary key references games.batches on delete cascade, reviewer text not null, claimed_at timestamptz not null default now())`);
@@ -202,8 +204,8 @@ describe('installing it', () => {
     const callable = async (role: string) => (await admin(`select p.proname from pg_proc p where p.pronamespace = 'games'::regnamespace and has_function_privilege('${role}', p.oid, 'EXECUTE') order by 1`)).map((r) => r.proname);
     expect(await callable('anon')).toEqual([]);
     expect(await callable('authenticated')).toEqual(['admin_list', 'admin_people', 'admin_remove', 'admin_save_chapters', 'admin_set_role',
-      'admin_topic_questions', 'bank', 'bank_count', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'claims_now', 'hod_approved', 'hod_questions', 'hod_set_status', 'mark_sent_back_seen', 'my_role',
-      'my_sent_back', 'release_claims', 'submit_batch', 'waiting_count']);
+      'admin_topic_questions', 'bank', 'bank_count', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'claims_now', 'hod_approved', 'hod_questions', 'hod_set_status', 'my_role',
+      'release_claims', 'submit_batch', 'waiting_count']);
   });
 });
 
@@ -402,7 +404,7 @@ describe('the fixed list and sending', () => {
   });
 });
 
-describe('approving, sending back, and the bank', () => {
+describe('approving, rejecting, and the bank', () => {
   let rust = '';
   let copy = '';
 
@@ -414,34 +416,26 @@ describe('approving, sending back, and the bank', () => {
     rust = desk.find((x: Json) => x.question === 'What is rust?' && x.chapter_id === 'CBSE10SCI01').question_id;
   });
 
-  it('sending back needs a reason, and saves who and when', async () => {
-    refused(await decide('hod@x.in', [rust], 'rejected', '   '), /Say why/);
+  it('rejecting needs a reason, and saves who and when', async () => {
+    refused(await decide('hod@x.in', [rust], 'rejected', '   '), /Say why the question is being rejected/);
     refused(await decide('hod@x.in', [rust], 'done'), /Unknown status/);
     await decide('hod@x.in', [rust], 'rejected', '  Write the formula too.  ');
-    expect((await admin('select * from games.questions where question_id = $1', [rust]))[0]).toMatchObject({ status: 'rejected', note: 'Write the formula too.', reviewed_by: 'hod@x.in', seen_at: null });
+    expect((await admin('select * from games.questions where question_id = $1', [rust]))[0]).toMatchObject({ status: 'rejected', note: 'Write the formula too.', reviewed_by: 'hod@x.in' });
   });
 
-  it('the teacher, and only the teacher, sees it, with the reason', async () => {
-    const [n] = await notes('ann@x.in');
-    expect(n).toMatchObject({ note: 'Write the formula too.', reviewer: 'Mrs Hod', seen: false, now: null });
-    expect(n).not.toHaveProperty('reviewed_by');
-    expect(await notes('ben@x.in')).toEqual([]);
-    await value('ann@x.in', 'select games.mark_sent_back_seen($1::text[])', [[rust]]);
-    expect((await notes('ann@x.in'))[0].seen).toBe(true);
+  it('a rejected question just stays rejected, and the same question can be sent again as new (numbers are never reused)', async () => {
+    expect(await admin('select proname from pg_proc where pronamespace = \'games\'::regnamespace and proname in (\'my_sent_back\', \'mark_sent_back_seen\')')).toEqual([]);
+    const again = await sent('ann@x.in', [Q('what is rust', 'Iron Oxide.')]);
+    expect(again).toMatchObject({ sent: 1, already: 0 });
+    copy = again.question_ids[0];
+    expect(Number(copy.slice(-3))).toBeGreaterThan(Number(rust.slice(-3)));
+    expect((await admin('select status from games.questions where question_id = $1', [rust]))[0].status).toBe('rejected');
+    expect(await sent('ben@x.in', [Q('What is rust?', 'Iron oxide')])).toMatchObject({ sent: 0, already: 1 }); // the copy is waiting
   });
 
-  it('sent back to you, unchanged: not taken again; sent back to someone else: taken as new', async () => {
-    expect(await sent('ann@x.in', [Q('what is rust', 'Iron Oxide.')])).toMatchObject({ sent: 0, sent_back: 1, sent_back_ids: [rust] });
-    const theirs = await sent('ben@x.in', [Q('What is rust?', 'Iron oxide')]);
-    copy = theirs.question_ids[0];
-    expect(Number(copy.slice(-3))).toBeGreaterThan(Number(rust.slice(-3))); // numbers are never reused
-    expect((await notes('ann@x.in'))[0].now).toBe('pending');
-  });
-
-  it('a sent-back question stays sent back while its copy waits or is approved', async () => {
+  it('a rejected question stays rejected while its copy waits or is approved', async () => {
     for (const status of ['pending', 'approved']) expect((await decide('hod@x.in', [rust], status)).rows![0].r).toMatchObject({ changed: [], skipped: [rust] });
     await decide('hod@x.in', [copy], 'approved');
-    expect((await notes('ann@x.in'))[0].now).toBe('approved');
   });
 
   it('approving fills the bank with every column, and the team can read it', async () => {
@@ -458,24 +452,22 @@ describe('approving, sending back, and the bank', () => {
     refused(await as('stranger@x.in', 'select games.bank()'), /Only people on the games team/);
   });
 
-  it('the bank keeps the other answers and the fill-in sentence; changing only the sentence counts as a change', async () => {
+  it('the bank keeps the other answers and the fill-in sentence', async () => {
     const [one] = (await sent('fay@x.in', [Q('Powerhouse of the cell?', 'Mitochondria', { also: ['Mitochondrion'], fill: 'The ___ release energy in a cell.' })])).question_ids;
     await decide('hod@x.in', [one], 'approved');
     expect((await value('fay@x.in', 'select games.bank()')).find((b: Json) => b.question_id === one)).toMatchObject({ also: ['Mitochondrion'], fill: 'The ___ release energy in a cell.' });
     const [bad] = (await sent('fay@x.in', [Q('Green pigment in leaves?', 'Chlorophyll', { fill: 'Leaves are green because of ___ in their cells.' })])).question_ids;
     await decide('hod@x.in', [bad], 'rejected', 'Say where in the cell.');
-    expect(await sent('fay@x.in', [Q('Green pigment in leaves?', 'Chlorophyll', { fill: 'Leaves are green because of ___ in their cells.' })])).toMatchObject({ sent: 0, sent_back: 1 });
-    expect(await sent('fay@x.in', [Q('Green pigment in leaves?', 'Chlorophyll', { fill: 'Leaves are green because of ___ in their chloroplasts.' })])).toMatchObject({ sent: 1, sent_back: 0 });
+    expect(await sent('fay@x.in', [Q('Green pigment in leaves?', 'Chlorophyll', { fill: 'Leaves are green because of ___ in their chloroplasts.' })])).toMatchObject({ sent: 1 }); // a rejected one can be sent again
   });
 
-  it('a multiple-choice question goes into the bank with its wrong options; changing only them counts as a change', async () => {
+  it('a multiple-choice question goes into the bank with its wrong options', async () => {
     const [mcq] = (await sent('fay@x.in', [Q('Largest planet?', 'Jupiter', { wrong_options: ['Saturn', 'Mars'] })])).question_ids;
     await decide('hod@x.in', [mcq], 'approved');
     expect((await value('fay@x.in', 'select games.bank()')).find((b: Json) => b.question_id === mcq).wrong_options).toEqual(['Saturn', 'Mars']);
     const [bad] = (await sent('fay@x.in', [Q('Smallest planet?', 'Mercury', { wrong_options: ['Pluto'] })])).question_ids;
     await decide('hod@x.in', [bad], 'rejected', 'Pluto is not a planet any more.');
-    expect(await sent('fay@x.in', [Q('Smallest planet?', 'Mercury', { wrong_options: ['Pluto'] })])).toMatchObject({ sent: 0, sent_back: 1 });
-    expect(await sent('fay@x.in', [Q('Smallest planet?', 'Mercury', { wrong_options: ['Mars', 'Venus'] })])).toMatchObject({ sent: 1, sent_back: 0 });
+    expect(await sent('fay@x.in', [Q('Smallest planet?', 'Mercury', { wrong_options: ['Mars', 'Venus'] })])).toMatchObject({ sent: 1 });
   });
 
   it('pages through approved questions, newest first, with no repeats', async () => {
@@ -745,7 +737,7 @@ describe('Get questions: giving batches to reviewers', () => {
     expect(await count('games.claim_log')).toBe(4); // one row per batch given
   });
 
-  it('a held batch can only be approved or sent back by its holder or an admin', async () => {
+  it('a held batch can only be approved or rejected by its holder or an admin', async () => {
     refused(await decide('hod2@x.in', ['CBSE10ENG01T00Q001'], 'approved'), /^Some of these questions are in a batch that was given to .+ to check\.$/);
     expect((await decide('hod@x.in', ['CBSE10ENG01T00Q001'], 'approved')).error).toBeUndefined();
     expect((await decide('mod@x.in', ['CBSE08ENG01T00Q001'], 'approved')).error).toBeUndefined();
@@ -769,13 +761,13 @@ describe('Get questions: giving batches to reviewers', () => {
     expect(hod.approved).toBeGreaterThan(0); // everything they have approved, ever
   });
 
-  it('a member can approve and be given what others wrote, but never approves or sends back their own questions', async () => {
+  it('a member can approve and be given what others wrote, but never approves or rejects their own questions', async () => {
     await admin(`insert into games.team (email, role) values ('gus@x.in', 'member') on conflict (email) do update set role = 'member'`);
     const own = await sent('gus@x.in', [E(10, 'CBSE', 'Claim test from a member')]) as { batch_id: string; question_ids: string[] };
     // a member is given batches too, but never their own
     const got = await claim('gus@x.in', 'CBSE', 12, ['English'], 10);
     expect(got.claimed).not.toContain(own.batch_id);
-    refused(await decide('gus@x.in', own.question_ids, 'approved'), /You can't approve or send back your own questions/);
+    refused(await decide('gus@x.in', own.question_ids, 'approved'), /You can't approve or reject your own questions/);
     refused(await decide('gus@x.in', own.question_ids, 'rejected', 'no'), /your own questions/);
     // another member approves it
     expect((await decide('ann@x.in', own.question_ids, 'approved')).error).toBeUndefined();

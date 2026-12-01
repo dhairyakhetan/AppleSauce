@@ -3,11 +3,11 @@ import { ALL_BOARDS, chapterId, checkBoard, checkSubject, pad2, SUBJECTS, topicI
 import { sameName } from '@/lib/games/catalog';
 import { format } from '@/lib/games/format';
 import SAMPLE_JSON from './games-sample-chapters.json?raw';
-import { TOPIC_QUESTIONS_MAX, type AdminList, type Bank, type BankQuestion, type Batch, type Claim, type ClaimResult, type ListChange, type ListChapter, type ListSave, type Person, type RoleCheck, type ReviewerDetails, type Row, type SavedChapter, type SentBack, type Status } from '@/lib/games/rows';
+import { TOPIC_QUESTIONS_MAX, type AdminList, type Bank, type BankQuestion, type Batch, type Claim, type ClaimResult, type ListChange, type ListChapter, type ListSave, type Person, type RoleCheck, type ReviewerDetails, type Row, type SavedChapter, type Status } from '@/lib/games/rows';
 
 /* The games pages in dummy mode (D75): an in-memory stand-in for the `games` schema, with no sign-in. It keeps the
    same rules as the database: who may do what, duplicates skipped, questions numbered within their topic and never
-   renumbered, a sent-back question not sent again unchanged, batch IDs by the day. Test builds only, reached solely
+   renumbered, a rejected question just staying rejected (it can be sent again as new), batch IDs by the day. Test builds only, reached solely
    through the PREVIEW_TOOLS-gated lazy import in pages/Games.tsx.
 
    Every question and name below is made up for the preview; none is copied from a real paper. */
@@ -15,7 +15,7 @@ import { TOPIC_QUESTIONS_MAX, type AdminList, type Bank, type BankQuestion, type
 /** The dummy "you". Which role you have is switched from the dummy banner. */
 export const DUMMY_ME = { email: 'you@example.com', name: 'You (dummy)' };
 
-interface FakeQuestion extends BankQuestion { teacherEmail: string; reviewedBy: string | null; seenAt: string | null }
+interface FakeQuestion extends BankQuestion { teacherEmail: string; reviewedBy: string | null }
 interface State { team: Person[]; batches: Batch[]; questions: FakeQuestion[]; catalog: ListChapter[]; log: ListChange[] }
 
 const MODERATOR = { email: 'asha.rao@example.com', name: 'Asha Rao' };
@@ -612,8 +612,8 @@ Fill: The heat given when 1 kg of a fuel burns completely is called its ___.
 Wrong: Ignition temperature; Boiling point; Density
 Level: hard`;
 
-/** Sent back to you: what the notifications show. Both read well; what is wrong is the science, which only an HoD sees. */
-const SENT_BACK_HEAT = `Board: CBSE
+/** Rejected: two questions in the Rejected tab. Both read well; what is wrong is the science, which only a reviewer sees. */
+const REJECTED_HEAT = `Board: CBSE
 Class: 7
 Subject: Science
 Chapter 4: Heat
@@ -725,9 +725,9 @@ Fill: When the same current flows through every resistor, they are joined in ___
 Wrong: Parallel; Mixed; Star
 Level: easy`;
 
-/** Sent back to you together, with one reason: Write questions shows them as one batch. Their answers don't fit the
+/** Rejected together, with one reason. Their answers don't fit the
  * gaps, which is the reason given. */
-const SENT_BACK_REACTIONS = `Board: CBSE
+const REJECTED_REACTIONS = `Board: CBSE
 Class: 10
 Subject: Science
 Chapter 1: Chemical Reactions and Equations
@@ -755,7 +755,7 @@ Wrong: Melting; Burning; Plating
 Level: easy`;
 const NOTE_GAPS = "The answers don't fit the gaps in the Fill sentences. Read each one with the answer in the gap, and write only the missing words.";
 
-export const DUMMY_TEXTS = { APPROVED_HEAT, APPROVED_LANDFORMS, APPROVED_TRADE, APPROVED_GEOMETRY, WAITING_CELL, WAITING_FLAME, WAITING_PHYSICS, SENT_BACK_HEAT, SENT_BACK_REACTIONS };
+export const DUMMY_TEXTS = { APPROVED_HEAT, APPROVED_LANDFORMS, APPROVED_TRADE, APPROVED_GEOMETRY, WAITING_CELL, WAITING_FLAME, WAITING_PHYSICS, REJECTED_HEAT, REJECTED_REACTIONS };
 
 const NOTE_WRONG_WAY = 'Heat flows from a hotter object to a colder one, never the other way. Please rewrite the question.';
 const NOTE_LAND_BREEZE = 'A land breeze blows at night. During the day the breeze comes from the sea.';
@@ -873,14 +873,14 @@ function seed(sample: boolean): State {
   put(APPROVED_LANDFORMS, PRIYA, hoursAgo(24 * 7), 'approved', hoursAgo(24 * 6));
   put(APPROVED_TRADE, ROHAN, hoursAgo(24 * 5), 'approved', hoursAgo(24 * 4));
   put(APPROVED_GEOMETRY, PRIYA, hoursAgo(24 * 4), 'approved', hoursAgo(24 * 3));
-  put(SENT_BACK_HEAT, DUMMY_ME, hoursAgo(30), 'rejected', hoursAgo(20));
+  put(REJECTED_HEAT, DUMMY_ME, hoursAgo(30), 'rejected', hoursAgo(20));
   const [wrongWay, landBreeze] = s.questions.filter((q) => q.status === 'rejected');
   wrongWay.note = NOTE_WRONG_WAY;
   landBreeze.note = NOTE_LAND_BREEZE;
   put(WAITING_CELL, ROHAN, hoursAgo(3), 'pending', null);
   put(WAITING_FLAME, PRIYA, hoursAgo(1), 'pending', null);
   put(WAITING_PHYSICS, MEERA, hoursAgo(0.5), 'pending', null);
-  put(SENT_BACK_REACTIONS, DUMMY_ME, hoursAgo(8), 'rejected', hoursAgo(6), NOTE_GAPS);
+  put(REJECTED_REACTIONS, DUMMY_ME, hoursAgo(8), 'rejected', hoursAgo(6), NOTE_GAPS);
   return s;
 }
 
@@ -889,7 +889,7 @@ function add(s: State, rows: Row[], who: { email: string; name: string }, at = n
   const day = indiaDay(at);
   const seq = s.batches.filter((b) => b.id.startsWith(`B${day}-`)).length + 1;
   const batch: Batch = { id: `B${day}-${pad2(seq)}`, by: who.name, email: who.email, at };
-  const out = { ids: [] as string[], already: 0, sentBack: 0, sentBackIds: [] as string[] };
+  const out = { ids: [] as string[], already: 0 };
   const seen = new Set<string>();
   for (const r0 of rows) {
     const { problem, row: r } = onTheList(s.catalog, r0);
@@ -901,15 +901,6 @@ function add(s: State, rows: Row[], who: { email: string; name: string }, at = n
       continue;
     }
     seen.add(key);
-    const back = s.questions.filter((x) => x.chapter_id === cid && x.status === 'rejected' && x.teacherEmail === who.email
-      && norm(x.question) === norm(r.question) && norm(x.answer) === norm(r.answer)
-      && JSON.stringify(x.also) === JSON.stringify(r.also.map((o) => o.trim())) && (x.fill ?? '') === (r.fill ?? '').trim()
-      && JSON.stringify(x.wrong_options ?? []) === JSON.stringify((r.wrong_options ?? []).map((o) => o.trim())));
-    if (back.length) {
-      out.sentBack++;
-      out.sentBackIds.push(...back.map((x) => x.id));
-      continue;
-    }
     const tno = r.topic_no ?? 0;
     const n = Math.max(0, ...s.questions.filter((x) => x.chapter_id === cid && (x.topic_no ?? 0) === tno).map((x) => x.question_no)) + 1;
     if (n > 999) {
@@ -919,7 +910,7 @@ function add(s: State, rows: Row[], who: { email: string; name: string }, at = n
     s.questions.push({
       ...r, line: 0, end: undefined, under: undefined, question: r.question.trim(), answer: r.answer.trim(), also: r.also.map((o) => o.trim()), fill: r.fill?.trim() || null,
       wrong_options: (r.wrong_options ?? []).map((o) => o.trim()), topic_id: r.topic_no === null ? null : `${cid}T${pad2(tno)}`, question_no: n,
-      id, batch: batch.id, status: 'pending', note: '', reviewedAt: null, teacherEmail: who.email, reviewedBy: null, seenAt: null,
+      id, batch: batch.id, status: 'pending', note: '', reviewedAt: null, teacherEmail: who.email, reviewedBy: null,
     });
     out.ids.push(id);
   }
@@ -978,7 +969,7 @@ function codesProblem(r: Row): string | null {
   return null;
 }
 
-const strip = ({ teacherEmail: _t, reviewedBy: _r, seenAt: _s, ...q }: FakeQuestion): BankQuestion => q;
+const strip = ({ teacherEmail: _t, reviewedBy: _r, ...q }: FakeQuestion): BankQuestion => q;
 const byChapterOrder = (a: BankQuestion, b: BankQuestion) =>
   (a.class ?? 0) - (b.class ?? 0) || a.subject.localeCompare(b.subject) || (a.chapter_no ?? 0) - (b.chapter_no ?? 0)
   || (a.topic_no ?? 0) - (b.topic_no ?? 0) || a.question_no - b.question_no || a.id.localeCompare(b.id);
@@ -1166,7 +1157,7 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
       await wait(500);
       need('team');
       const ready = rows.filter((r) => r.chapter_id && r.chapter);
-      const out: SendResult = { batchIds: [], sent: 0, already: 0, sentBack: 0, sentBackIds: [] };
+      const out: SendResult = { batchIds: [], sent: 0, already: 0 };
       for (let i = 0; i < ready.length; i += BATCH_MAX) {
         const part = ready.slice(i, i + BATCH_MAX);
         // like the database, a batch with one bad question is refused whole, before anything is kept (new topics
@@ -1190,8 +1181,6 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
         if (r.batchId) out.batchIds.push(r.batchId);
         out.sent += r.ids.length;
         out.already += r.already;
-        out.sentBack += r.sentBack;
-        out.sentBackIds.push(...r.sentBackIds);
       }
       return out;
     },
@@ -1220,11 +1209,11 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
       await wait(300);
       need('hod');
       const why = reason.trim();
-      if (status === 'rejected' && !why) throw new Error('Say why the question is going back.');
+      if (status === 'rejected' && !why) throw new Error('Say why the question is being rejected.');
       const pick = s.questions.filter((q) => ids.includes(q.id));
       // a member never approves or sends back their own questions
-      if (roleOf() === 'member' && pick.some((q) => q.teacherEmail === DUMMY_ME.email)) throw new Error("You can't approve or send back your own questions. Someone else checks them.");
-      // a sent-back question stays sent back while the same question (sent again) is waiting or approved
+      if (roleOf() === 'member' && pick.some((q) => q.teacherEmail === DUMMY_ME.email)) throw new Error("You can't approve or reject your own questions. Someone else checks them.");
+      // a rejected question stays rejected while the same question (sent again) is waiting or approved
       const skipped = status === 'rejected' ? [] : pick.filter((t) => t.status === 'rejected' && (
         s.questions.some((x) => x.chapter_id === t.chapter_id && norm(x.question) === norm(t.question) && x.status !== 'rejected')
         || pick.some((u) => u.status === 'rejected' && u.id < t.id && u.chapter_id === t.chapter_id && norm(u.question) === norm(t.question))
@@ -1239,7 +1228,6 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
         q.note = status === 'rejected' ? why : '';
         q.reviewedAt = status === 'pending' ? null : now;
         q.reviewedBy = status === 'pending' ? null : DUMMY_ME.email;
-        q.seenAt = null;
         changed.push(q.id);
       }
       const out: SaveResult = { changed, skipped, waiting: waiting(), approved: approved().length };
@@ -1310,28 +1298,6 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
       await wait(400);
       need('team');
       return approved().map(strip).sort(byChapterOrder);
-    },
-
-    async mySentBack() {
-      await wait();
-      need('team');
-      return s.questions
-        .filter((q) => q.status === 'rejected' && q.teacherEmail === DUMMY_ME.email)
-        .sort((a, b) => (b.reviewedAt ?? '').localeCompare(a.reviewedAt ?? '') || a.id.localeCompare(b.id))
-        .map((q): SentBack => {
-          const later = s.questions.filter((x) => x.chapter_id === q.chapter_id && norm(x.question) === norm(q.question) && x.status !== 'rejected');
-          const now = later.some((x) => x.status === 'approved') ? 'approved' : later.length ? 'pending' : null;
-          return { ...strip(q), reviewer: nameOf(q.reviewedBy), seen: q.seenAt !== null, now };
-        });
-    },
-
-    async markSentBackSeen(ids) {
-      await wait(100);
-      need('team');
-      const at = new Date().toISOString();
-      for (const q of s.questions) {
-        if (q.status === 'rejected' && q.teacherEmail === DUMMY_ME.email && !q.seenAt && ids.includes(q.id)) q.seenAt = at;
-      }
     },
 
     async loadPeople() {

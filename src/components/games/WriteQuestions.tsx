@@ -10,7 +10,7 @@ import { chatbotPrompt, fixPrompt } from '@/lib/games/prompt';
 import { tidyText } from '@/lib/games/tidy';
 import { alreadyOnSite, chapterClash, contentProblem, describe as describeFile, describeAll, fingerprint, fixFilesPrompt, joinFiles, readDropped, siteOf } from '@/lib/games/subject-files';
 import { readSentFiles, rememberSentFiles } from '@/lib/games/sent-files';
-import { sentTogether, type BankQuestion, type ListChapter, type ListTopic, type Row, type SentBack } from '@/lib/games/rows';
+import { type BankQuestion, type ListChapter, type ListTopic, type Row } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DropOverlay, FilesPanel, Rejected } from './AttachFiles';
@@ -25,8 +25,7 @@ import './games.css';
    Wrong:, Level:, under detail and Topic lines), check them strictly, see a game made from them, and send them for
    approval. A question with any problem isn't sent: Send then offers to leave those out, or to copy a prompt that asks
    the chatbot to fix them. Only what writing and sending needs is on the page: no IDs, no exports. The example's
-   questions can't be sent while the example is loaded. Questions sent back by an HoD show at the top, with the reason,
-   and can be put back in the box to fix. */
+   questions can't be sent while the example is loaded. */
 
 const HINT: Record<DetailKey, string> = { board: 'CBSE', class: '10', subject: 'Science', chapter: '1: Chemical Reactions' };
 /** The example's questions: they are only for trying the page, so they are never sent while the example is loaded. */
@@ -65,21 +64,13 @@ function scrollToEl(el: HTMLElement | null) {
   el.focus({ preventScroll: true });
 }
 
-export interface Alerts { list?: SentBack[]; error?: string }
 /** The fixed list of chapters, with their topics (no list while loading). */
 export interface Catalog { list?: ListChapter[]; error?: string }
 
-export function WriteQuestions({ api, canAttach, alerts, onSeen, onDismiss, onRetryAlerts, onSent, catalog, onRetryCatalog }: {
+export function WriteQuestions({ api, canAttach, onSent, catalog, onRetryCatalog }: {
   api: GamesApi;
   /** The moderator: the only person who can drop question files on the page. For anyone else a drop does nothing. */
   canAttach: boolean;
-  /** Questions sent back to this person (no list while loading). */
-  alerts: Alerts;
-  /** The sent-back list was opened: these are now seen. */
-  onSeen: (ids: string[]) => void;
-  /** Removes sent-back questions from the list for good (`gone` false puts them back: Undo). */
-  onDismiss: (ids: string[], gone?: boolean) => void;
-  onRetryAlerts: () => void;
   /** Questions were sent: the counts elsewhere on the page go up. */
   onSent: () => void;
   /** Questions can only be sent for a chapter and topic on this list, under its names. */
@@ -145,9 +136,6 @@ export function WriteQuestions({ api, canAttach, alerts, onSeen, onDismiss, onRe
   /** The line being typed on in the Questions box, and the detail box being typed in: problems there wait until they move on. */
   const [typingLine, setTypingLine] = useState<number | null>(null);
   const [typingBox, setTypingBox] = useState<DetailKey | null>(null);
-  /** The sent-back list: open or not, and the questions to point at ("See why"). */
-  const [backOpen, setBackOpen] = useState(false);
-  const [backFocus, setBackFocus] = useState<string[]>([]);
   /** "Copy chatbot prompt" is asking which chapter the prompt is for. */
   const [picking, setPicking] = useState(false);
   /** Send was pressed with questions that need fixing. */
@@ -166,7 +154,6 @@ export function WriteQuestions({ api, canAttach, alerts, onSeen, onDismiss, onRe
   /** The list of questions on the right, which scrolls by itself (side by side only). */
   const tableBox = useRef<HTMLDivElement>(null);
   const followTimer = useRef(0);
-  const backPanel = useRef<HTMLElement>(null);
 
   // on a phone the results are below the box: a small pill points to them while they are out of sight
   useEffect(() => {
@@ -303,14 +290,6 @@ export function WriteQuestions({ api, canAttach, alerts, onSeen, onDismiss, onRe
   const exampleBtn = useRef<HTMLButtonElement>(null);
   const loadExample = () => { setAskExample(false); steady(exampleBtn.current, () => replaceAll(EXAMPLE, 'Example loaded', true)); };
 
-  /** "Fix it" on a sent-back question: it goes in the Questions box with its details (the text before it can be had back with Undo). */
-  const fix = (as: SentBack[]) => {
-    replaceAll(asText(as), as.length === 1 ? 'Question loaded' : `${as.length} questions loaded`);
-    setSent(null);
-    box.current?.scrollIntoView({ behavior: motion(), block: 'center' });
-    box.current?.focus({ preventScroll: true });
-  };
-
   /** The questions that can be sent as they are (not the example's), and those that need fixing first. Nothing can be
    * sent until the list has loaded. */
   const examples = rows.filter(fromExample).length;
@@ -336,8 +315,6 @@ export function WriteQuestions({ api, canAttach, alerts, onSeen, onDismiss, onRe
     try {
       const result = await api.sendBatch(these);
       setSent(result);
-      // a sent-back question removed with the cross comes back only when it is sent again unchanged
-      if (result.sentBackIds.length) onDismiss(result.sentBackIds, false);
       setKept(text);
       if (result.sent) { flash('send'); onSent(); setBankTry((n) => n + 1); }
       return true;
@@ -420,13 +397,6 @@ export function WriteQuestions({ api, canAttach, alerts, onSeen, onDismiss, onRe
     setStopped(false);
     void send(sendable, next);
   };
-  /** "See why": opens the sent-back list at these questions. */
-  const seeWhy = (ids: string[]) => {
-    setBackOpen(true);
-    setBackFocus(ids);
-    requestAnimationFrame(() => scrollToEl(backPanel.current));
-  };
-
   // the chapter chosen in the boxes, when it is on the list as written there
   const listed = catalog.list ? chaptersFor(catalog.list, details.board, details.class, details.subject) : [];
   const typed = parseNumbered(details.chapter, 'chapter');
@@ -613,15 +583,12 @@ export function WriteQuestions({ api, canAttach, alerts, onSeen, onDismiss, onRe
             <p className={cn('animate-fade-slide-up rounded-2xl px-4 py-3 text-[14px] text-foreground', sent.sent ? 'bg-mint' : 'bg-brand-subtle')}>
               {sent.sent ? <>Sent {plural(sent.sent, 'question')} for approval. </> : 'Nothing new to send. '}
               {sent.already > 0 && <>{plural(sent.already, 'question was', 'questions were')} already sent, so {sent.already === 1 ? 'it was' : 'they were'} skipped. </>}
-              {sent.sentBack > 0 && <>{plural(sent.sentBack, 'question was', 'questions were')} sent back to you before and {sent.sentBack === 1 ? "hasn't" : "haven't"} changed, so {sent.sentBack === 1 ? "it wasn't" : "they weren't"} sent again. <button type="button" className={LINKISH} onClick={() => seeWhy(sent.sentBackIds)}>See why</button> </>}
               {sent.sent > 0 && <Link className={LINKISH} to="/games/approve">Open Approve questions</Link>}
             </p>
   );
 
   return (
     <div className="flex flex-col gap-4">
-
-      <SentBackPanel panelRef={backPanel} alerts={alerts} open={backOpen} setOpen={setBackOpen} focus={backFocus} onSeen={onSeen} onDismiss={onDismiss} onRetry={onRetryAlerts} onFix={fix} />
 
       <DropOverlay on allowed={canAttach} onFiles={(f) => void takeFiles(f)} />
       {files.length > 0 ? (
@@ -871,117 +838,6 @@ export function WriteQuestions({ api, canAttach, alerts, onSeen, onDismiss, onRe
         ) : null}
       </div>
     </div>
-  );
-}
-
-/** Questions an HoD sent back to this person, with why. Opening the list marks them seen. */
-function SentBackPanel({ panelRef, alerts, open, setOpen, focus, onSeen, onDismiss, onRetry, onFix }: {
-  panelRef: RefObject<HTMLElement>;
-  alerts: Alerts; open: boolean; setOpen: (o: boolean) => void; focus: string[];
-  onSeen: (ids: string[]) => void; onDismiss: (ids: string[], gone?: boolean) => void; onRetry: () => void; onFix: (as: SentBack[]) => void;
-}) {
-  const list = alerts.list ?? [];
-  const unseen = list.filter((a) => !a.seen);
-  const unseenIds = unseen.map((a) => a.id).join(',');
-  // the ones that were new when the list was opened keep their "New" label while it stays open
-  const [fresh, setFresh] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    if (!open || !unseenIds) return;
-    const ids = unseenIds.split(',');
-    setFresh((f) => new Set([...f, ...ids]));
-    onSeen(ids);
-  }, [open, unseenIds, onSeen]);
-  useEffect(() => { if (!open) setFresh(new Set()); }, [open]);
-  const pointAt = new Set(focus);
-  /** The batches whose questions are shown ("Show the N questions"). */
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-
-  if (alerts.error && !alerts.list) {
-    return (
-      <section ref={panelRef} tabIndex={-1} className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground outline-none" role="alert">
-        <b>Couldn't check for questions sent back to you.</b> {alerts.error}{' '}
-        <button type="button" className={LINKISH} onClick={onRetry}>Try again</button>
-      </section>
-    );
-  }
-  if (!list.length) return null;
-  const waitingFix = list.filter((a) => !a.now).length;
-
-  return (
-    <section ref={panelRef} tabIndex={-1} aria-labelledby="back-h" className="rounded-[24px] bg-brand-subtle p-4 outline-none sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="back-h" className="flex flex-wrap items-center gap-2 text-[15px] font-bold text-foreground">
-          {plural(list.length, 'question was', 'questions were')} sent back to you
-          {unseen.length > 0 && <span className="rounded-full bg-brand px-2 py-0.5 text-[12px] font-bold text-brand-foreground">{unseen.length === list.length ? 'New' : `${unseen.length} new`}</span>}
-        </h2>
-        <button type="button" className={btn('card')} aria-expanded={open} aria-controls="back-list" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'See why'}</button>
-      </div>
-      {/* the summary shrinks away as the list grows, so nothing below jumps */}
-      <Reveal open={!open}>
-        <p className="mt-1 text-[14px] text-warm-prose">
-          {!waitingFix ? (list.length === 1 ? 'It has been sent again.' : 'All of them have been sent again.')
-            : waitingFix === list.length ? (list.length === 1 ? 'It needs fixing.' : list.length === 2 ? 'Both need fixing.' : `All ${list.length} need fixing.`)
-            : `${waitingFix} of ${list.length} ${waitingFix === 1 ? 'needs' : 'need'} fixing.`}
-        </p>
-      </Reveal>
-      <Reveal open={open}>
-        <ul id="back-list" className="mt-3 flex flex-col gap-2">
-          {sentTogether(list).map((g) => {
-            const a = g[0];
-            const ids = g.map((x) => x.id);
-            const toFix = g.filter((x) => !x.now);
-            const remove = () => { onSeen(ids); onDismiss(ids); offerUndo(g.length === 1 ? 'Removed from the list' : `${g.length} questions removed from the list`, () => onDismiss(ids, false)); };
-            const chapters = uniq(g.map((x) => [x.chapter_no !== null && `Chapter ${x.chapter_no}`, x.chapter].filter(Boolean).join(': ')));
-            return (
-              <li key={ids.join(',')} className={cn('relative flex flex-col gap-1 rounded-2xl bg-card p-4 pr-12 text-[14px]', g.some((x) => pointAt.has(x.id)) && 'ring-2 ring-brand')}>
-                <button type="button" aria-label="Remove from this list" title="Remove from this list"
-                  className="absolute right-2 top-2 flex size-9 items-center justify-center rounded-full text-warm-secondary transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                  onClick={remove}>
-                  <X className="size-4" aria-hidden />
-                </button>
-                <p className="text-[12px] text-warm-meta">
-                  {chapters.join(' · ')}{g.length === 1 && a.topic && ` · ${a.topic}`}
-                  {g.some((x) => fresh.has(x.id)) && <span className="ml-2 rounded-full bg-brand px-1.5 py-0.5 text-[11px] font-bold text-brand-foreground">New</span>}
-                </p>
-                {g.length === 1 ? (
-                  <>
-                    <p className="text-foreground">{a.question}</p>
-                    <p className="font-semibold text-foreground">{a.answer}</p>
-                  </>
-                ) : (
-                  <p className="font-semibold text-foreground">{g.length} questions from one batch, sent back together</p>
-                )}
-                <p className="rounded-xl bg-brand-subtle px-3 py-2 text-foreground"><b>Why:</b> {a.note}</p>
-                {g.length > 1 && (
-                  <div className="text-[13px]">
-                    <button type="button" className={cn(LINKISH, 'flex items-center gap-1')} aria-expanded={expanded.has(ids[0])}
-                      onClick={() => setExpanded((e) => { const n = new Set(e); if (n.has(ids[0])) n.delete(ids[0]); else n.add(ids[0]); return n; })}>
-                      <ChevronDown aria-hidden className={cn('size-3.5 transition-transform duration-200', expanded.has(ids[0]) && 'rotate-180')} />
-                      {expanded.has(ids[0]) ? 'Hide' : 'Show'} the {g.length} questions
-                    </button>
-                    <Reveal open={expanded.has(ids[0])}>
-                      <ol className="mt-1 flex list-decimal flex-col gap-0.5 pl-5 text-warm-prose">
-                        {g.map((x) => <li key={x.id}>{x.question} <b className="text-foreground">{x.answer}</b>{x.now && <span className="text-warm-meta"> (sent again)</span>}</li>)}
-                      </ol>
-                    </Reveal>
-                  </div>
-                )}
-                <p className="text-[12px] text-warm-meta">
-                  Sent back by {a.reviewer}{a.reviewedAt && `, ${day(a.reviewedAt)}`}.
-                  {g.length === 1 ? (a.now && (a.now === 'approved' ? ' Since sent again, and approved.' : ' Since sent again, and waiting for an HoD.'))
-                    : toFix.length < g.length && ` ${g.length - toFix.length} of them since sent again.`}
-                </p>
-                {toFix.length > 0 && (
-                  <button type="button" className={chip('dark', 'mt-1 w-fit')} onClick={() => onFix(toFix)}>
-                    {toFix.length === 1 ? 'Fix it in the Questions box' : `Fix ${toFix.length === g.length ? 'them' : `the ${toFix.length} still to fix`} in the Questions box`}
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </Reveal>
-    </section>
   );
 }
 

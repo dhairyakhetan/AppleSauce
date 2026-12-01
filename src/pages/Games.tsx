@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { BentoPanel, BentoStack } from '@/components/layout/PageContainer';
 import { ApproveQuestions } from '@/components/games/ApproveQuestions';
@@ -7,7 +7,7 @@ import { btn, useEnter, useSmoothLayout } from '@/components/games/helpers';
 import { LoadFailed, SlidingPill } from '@/components/games/shared';
 import { Team } from '@/components/games/Team';
 import { TryGames } from '@/components/games/TryGames';
-import { WriteQuestions, type Alerts } from '@/components/games/WriteQuestions';
+import { WriteQuestions } from '@/components/games/WriteQuestions';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { useAuth } from '@/lib/auth-context';
 import { isDummyMode } from '@/lib/dummy-mode';
@@ -15,15 +15,6 @@ import { realGamesApi, type GamesApi } from '@/lib/games/api';
 import type { GamesRole, ListChapter, RoleCheck } from '@/lib/games/rows';
 import { PREVIEW_TOOLS } from '@/lib/preview-tools';
 import { cn } from '@/lib/utils';
-
-/** Where the sent-back questions the person removed from their list are kept (this browser only). */
-const DISMISSED = 'games.sentBack.dismissed';
-function readDismissed(): Set<string> {
-  try {
-    const v: unknown = JSON.parse(localStorage.getItem(DISMISSED) ?? '[]');
-    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-  } catch { return new Set(); }
-}
 
 /* /games: the games team's pages. People on the team write questions for the revision games, HoDs approve them, and
    everyone on the team can try the games made from the approved ones. Admins manage who is on the team.
@@ -161,45 +152,8 @@ export function GamesPage({ api, dummy = false, banner, me }: {
   const recount = useCallback(() => { if (r) api.waitingCount().then(setWaiting, () => {}); }, [api, r]);
   useEffect(recount, [recount]);
 
-  // questions sent back to this person: loaded with the role, again after each send, and each time Write questions is
-  // opened (an HoD who writes too may have just sent some of their own back on Approve questions)
-  const [alerts, setAlerts] = useState<Alerts>({});
-  const [alertsTry, setAlertsTry] = useState(0);
-  const onWrite = part === 'write';
-  const firstWrite = useRef(true);
-  useEffect(() => {
-    if (!onWrite) return;
-    if (firstWrite.current) { firstWrite.current = false; return; } // the first load is the one with the role
-    setAlertsTry((n) => n + 1);
-  }, [onWrite]);
-  useEffect(() => {
-    if (!r) { setAlerts({}); return; }
-    let current = true;
-    setAlerts((a) => ({ list: a.list }));
-    api.mySentBack().then((list) => { if (current) setAlerts({ list }); }, (e: Error) => { if (current) setAlerts((a) => ({ list: a.list, error: e.message })); });
-    return () => { current = false; };
-  }, [api, r, alertsTry]);
-  const seen = useCallback((ids: string[]) => {
-    setAlerts((a) => ({ ...a, list: a.list?.map((x) => (ids.includes(x.id) ? { ...x, seen: true } : x)) }));
-    api.markSentBackSeen(ids).catch(() => {});
-  }, [api]);
-  // and the list again: a send can add topics to a chapter whose topics are open
-  const sent = useCallback(() => { recount(); setAlertsTry((n) => n + 1); setCatalogTry((n) => n + 1); }, [recount]);
-  /*
-   * Sent-back questions the person removed from their list (the cross on each one). Kept in this browser, as the
-   * database has no place for it: they stay gone on this device.
-   */
-  const [dismissed, setDismissed] = useState(readDismissed);
-  const dismiss = useCallback((ids: string[], gone = true) => {
-    setDismissed((d) => {
-      const next = new Set(d);
-      for (const id of ids) { if (gone) next.add(id); else next.delete(id); }
-      try { localStorage.setItem(DISMISSED, JSON.stringify([...next])); } catch { /* private window: kept until the page closes */ }
-      return next;
-    });
-  }, []);
-  const shown = useMemo<Alerts>(() => (alerts.list ? { ...alerts, list: alerts.list.filter((a) => !dismissed.has(a.id)) } : alerts), [alerts, dismissed]);
-  const unseen = shown.list?.filter((a) => !a.seen).length ?? 0;
+  // a send can add topics to a chapter whose topics are open, and changes the count waiting
+  const sent = useCallback(() => { recount(); setCatalogTry((n) => n + 1); }, [recount]);
 
   // a part stays mounted once opened
   const [opened, setOpened] = useState<Set<Part>>(new Set());
@@ -265,7 +219,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
   }
 
   const parts: Record<Part, () => ReactNode> = {
-    write: () => <WriteQuestions api={api} canAttach={moderator} alerts={shown} onSeen={seen} onDismiss={dismiss} onRetryAlerts={() => setAlertsTry((n) => n + 1)} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
+    write: () => <WriteQuestions api={api} canAttach={moderator} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
     approve: () => <ApproveQuestions api={api} onWaiting={setWaiting} canDownload={r === 'admin'} catalog={catalog.list} me={{ email, member: r === 'member' }} holdBack={dummy} />,
     play: () => <TryGames api={api} />,
     team: () => <Team api={api} me={email} />,
@@ -279,7 +233,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
         <nav aria-label="Games team" className="relative flex max-w-full flex-wrap items-center gap-1 rounded-[20px] bg-muted p-1 sm:rounded-full">
           {here && <SlidingPill active={here} className="bg-card shadow-sm" />}
           {GAMES_PARTS.filter((x) => x.may(r)).map((x) => {
-            const count = x.key === 'approve' ? waiting : x.key === 'write' ? unseen : 0;
+            const count = x.key === 'approve' ? waiting : 0;
             return (
               <Link key={x.key} to={x.path} aria-current={x.key === here ? 'page' : undefined} data-pill={x.key}
                 className={cn('relative z-[1] flex h-10 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
@@ -288,7 +242,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
                 {count > 0 && (
                   <>
                     <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-[11px] font-bold tabular-nums text-brand-foreground" aria-hidden="true">{count}</span>
-                    <span className="sr-only">{x.key === 'approve' ? `${count} waiting` : `${count} sent back to you`}</span>
+                    <span className="sr-only">{`${count} waiting`}</span>
                   </>
                 )}
               </Link>

@@ -14,12 +14,12 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 
 /* Approve questions: batches sent from Write questions wait here until an HoD approves each question or sends it back
    with a reason the teacher sees. Approved questions go into the question bank the games use. Waiting questions show
-   by batch. Approved and sent-back ones show one row per chapter, the most recently changed first, 10 at a time; a row
-   opens to its questions, and (admins, approved) to a download of that chapter. Waiting and sent-back questions load at
+   by batch. Approved and rejected ones show one row per chapter, the most recently changed first, 10 at a time; a row
+   opens to its questions, and (admins, approved) to a download of that chapter. Waiting and rejected questions load at
    once; approved ones a page at a time, newest first, as they're needed. Every change is saved at
    once and can be undone for a few seconds. The database checks that the person is an HoD or admin on every call. */
 
-const TABS: { key: Status; label: string }[] = [{ key: 'pending', label: 'Waiting' }, { key: 'approved', label: 'Approved' }, { key: 'rejected', label: 'Sent back' }];
+const TABS: { key: Status; label: string }[] = [{ key: 'pending', label: 'Waiting' }, { key: 'approved', label: 'Approved' }, { key: 'rejected', label: 'Rejected' }];
 
 /**
  * Questions whose "Please check" notes the HoD cleared (the cross): hidden until the page is opened again. Kept in this
@@ -62,7 +62,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
   me: { email: string; member: boolean };
   /** The fixed list of chapters, for the boards, grades and subjects in "Your details" (without it, what the questions here have). */
   catalog?: ListChapter[] }) {
-  const [bank, setBank] = useState<Bank | null>(null); // the page's copy: waiting, sent back, and the approved pages loaded
+  const [bank, setBank] = useState<Bank | null>(null); // the page's copy: waiting, rejected, and the approved pages loaded
   const [error, setError] = useState('');
   const [approvedTotal, setApprovedTotal] = useState<number | null>(null);
   // approved questions, a page at a time: `last` is the oldest one loaded, `done` when there are no older ones
@@ -106,7 +106,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
   latest.current = { mine: claims.filter((k) => k.mine).map((k) => k.batch), waiting: new Set((bank?.questions ?? []).filter((q) => q.status === 'pending').map((q) => q.batch)) };
 
   const recountApproved = useCallback(() => { api.approvedCount().then(setApprovedTotal, () => {}); }, [api]);
-  /** Loads the waiting and sent-back questions afresh (keeping the old ones on screen until they arrive). */
+  /** Loads the waiting and rejected questions afresh (keeping the old ones on screen until they arrive). */
   const load = useCallback(() => {
     setError('');
     // the approved pages start again once the new list is in
@@ -259,7 +259,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
   /** `toast`: offer Undo in a toast (not when the flagged box offers its own). */
   const act = (ids: string[], status: Status, note = '', toast = true) => {
     // a batch Get questions gave to someone else is theirs to check (an admin can still step in; the database says the same)
-    if (ids.some((id) => isOwn(bank.questions.find((q) => q.id === id)?.batch ?? ''))) { setSaveError("You can't approve or send back your own questions. Someone else checks them."); return () => {}; }
+    if (ids.some((id) => isOwn(bank.questions.find((q) => q.id === id)?.batch ?? ''))) { setSaveError("You can't approve or reject your own questions. Someone else checks them."); return () => {}; }
     const withOther = ids.map((id) => lockedBy(bank.questions.find((q) => q.id === id)?.batch ?? '')).find(Boolean);
     if (withOther) { setSaveError(`These questions are with ${withOther} to check.`); return () => {}; }
     const before = bank;
@@ -272,19 +272,19 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
       setBank((b) => setStatus(b ?? before, ids, status, note, new Date().toISOString()));
       setLeaving(new Set());
     }, 220);
-    // after the row has left: questions that stayed sent back (the same question was sent again) come back
+    // after the row has left: questions that stayed rejected (the same question was sent again) come back
     const left = new Promise((done) => setTimeout(done, 240));
     Promise.all([api.saveStatus(ids, status, note), left]).then(([r]) => {
       recounted(r);
       const kept = old.filter((q) => r.skipped.includes(q.id));
       if (!kept.length) return;
       setBank((b) => b && restore(b, kept));
-      setSaveError(`${plural(kept.length, 'question')} stayed sent back: the same question was sent again and is already waiting or approved.`);
+      setSaveError(`${plural(kept.length, 'question')} stayed rejected: the same question was sent again and is already waiting or approved.`);
     }, failed);
-    const did = status === 'approved' ? 'approved' : status === 'rejected' ? 'sent back' : 'moved to waiting';
+    const did = status === 'approved' ? 'approved' : status === 'rejected' ? 'rejected' : 'moved to waiting';
     const undo = () => {
       setBank(before);
-      // put each question back as it was (questions sent back keep their own reason), one group after another, so
+      // put each question back as it was (rejected questions keep their own reason), one group after another, so
       // the counts from the last one are the final counts
       const groups = new Map<string, BankQuestion[]>();
       for (const q of old) groups.set(`${q.status}\u0000${q.note}`, [...(groups.get(`${q.status}\u0000${q.note}`) ?? []), q]);
@@ -315,15 +315,15 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
   const shown = visible.questions.filter((q) => q.status === tab);
   const rowClass = (q: BankQuestion) => (leaving.has(q.id) ? 'opacity-0' : '');
 
-  /** The "why are these going back?" box, under a row or a batch. */
+  /** The "why are these being rejected?" box, under a row or a batch. */
   const whyBox = (where: string, ids: string[]) => (
     <Reveal open={back?.where === where}>
     <form className="mt-2 flex flex-col gap-2 rounded-2xl bg-muted p-3" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) act(ids, 'rejected', reason); }}>
-      <label htmlFor={`why-${where}`} className="text-[13px] font-semibold text-foreground">Why {ids.length > 1 ? 'are these' : 'is this'} going back? The teacher will see this.</label>
+      <label htmlFor={`why-${where}`} className="text-[13px] font-semibold text-foreground">Why {ids.length > 1 ? 'are these' : 'is this'} being rejected? Reviewers see this in the Rejected tab.</label>
       <textarea id={`why-${where}`} rows={2} maxLength={500} value={reason} autoFocus onChange={(e) => setReason(e.target.value)}
         className={cn(FIELD, 'resize-y py-2')} placeholder="e.g. The answer should be Rusting, not Rust." />
       <div className="flex flex-wrap gap-2">
-        <button type="submit" className={chip('danger')} disabled={!reason.trim()}>Send back</button>
+        <button type="submit" className={chip('danger')} disabled={!reason.trim()}>Reject</button>
         <button type="button" className={chip('card')} onClick={() => setBack(null)}>Cancel</button>
       </div>
     </form>
@@ -338,7 +338,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
           <Reveal open={!asking}>
             <div className="flex flex-wrap gap-2 pb-1" data-tour={q.id === firstRow ? 'row' : undefined}>
               <button type="button" className={chip('mint')} onClick={() => act([q.id], 'approved')}><Check aria-hidden /> Approve</button>
-              <button type="button" className={chip('quiet')} onClick={() => { setBack({ where: q.id, ids: [q.id] }); setReason(''); }}>Send back</button>
+              <button type="button" className={chip('quiet')} onClick={() => { setBack({ where: q.id, ids: [q.id] }); setReason(''); }}>Reject</button>
             </div>
           </Reveal>
           {whyBox(q.id, [q.id])}
@@ -347,7 +347,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
     }
     return (
       <div className="flex flex-col gap-2 pb-1">
-        {q.status === 'rejected' && <p className="rounded-xl bg-brand-subtle px-3 py-2 text-[13px] text-foreground"><b>Sent back:</b> {q.note}</p>}
+        {q.status === 'rejected' && <p className="rounded-xl bg-brand-subtle px-3 py-2 text-[13px] text-foreground"><b>Rejected:</b> {q.note}</p>}
         <button type="button" className={chip('quiet', 'w-fit')} onClick={() => act([q.id], 'pending')}>Move to waiting</button>
       </div>
     );
@@ -435,7 +435,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
               {back?.where !== `batch:${b.id}` && !blocked(b.id) && (
                 <div className="flex flex-wrap gap-2" data-tour={bi === 0 ? 'all' : undefined}>
                   <button type="button" className={btn('mint')} onClick={() => approveAll(b.id)}><Check aria-hidden /> Approve all {qs.length}</button>
-                  <button type="button" className={btn('card')} onClick={() => { setBack({ where: `batch:${b.id}`, ids: qs.map((q) => q.id) }); setReason(''); }}>Send all back</button>
+                  <button type="button" className={btn('card')} onClick={() => { setBack({ where: `batch:${b.id}`, ids: qs.map((q) => q.id) }); setReason(''); }}>Reject all</button>
                 </div>
               )}
             </div>
@@ -459,15 +459,15 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
             )}
           </section>
         ) : (
-          tab === 'rejected' || older.done ? <Empty>{tab === 'approved' ? 'No approved questions yet.' : 'Nothing has been sent back.'}</Empty>
+          tab === 'rejected' || older.done ? <Empty>{tab === 'approved' ? 'No approved questions yet.' : 'Nothing has been rejected.'}</Empty>
             : older.loading || !older.started ? <Loading label="Loading the approved questions" />
             : <Empty><button type="button" className={btn('dark')} onClick={loadOlder}>Try again</button></Empty>
         ))}
       </div>
-      {/* closed with questions just sent back: the box's own Undo goes with it, so the usual toast offers it instead */}
+      {/* closed with questions just rejected: the box's own Undo goes with it, so the usual toast offers it instead */}
       <Dialog open={!!review} onOpenChange={(o) => {
         if (o) return;
-        if (review?.undoSend && review.sent.length) offerUndo(`${plural(review.sent.length, 'question')} sent back`, review.undoSend);
+        if (review?.undoSend && review.sent.length) offerUndo(`${plural(review.sent.length, 'question')} rejected`, review.undoSend);
         setReview(null);
       }}>
         {shownReview && (() => {
@@ -478,7 +478,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
           const phase = rv.phase === 'list' && !flagged.length && (rv.sent.length || rv.cleared.length) ? 'done' : rv.phase;
           const rest = all.filter((q) => !rv.sent.includes(q.id));
           const close = () => {
-            if (rv.undoSend && rv.sent.length) offerUndo(`${plural(rv.sent.length, 'question')} sent back`, rv.undoSend);
+            if (rv.undoSend && rv.sent.length) offerUndo(`${plural(rv.sent.length, 'question')} rejected`, rv.undoSend);
             setReview(null);
           };
           const go = (more: Partial<Review>) => setReview((r) => r && { ...r, ...more });
@@ -509,7 +509,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
                     <DialogTitle className="pr-8">Flagged questions done</DialogTitle>
                     <DialogDescription asChild>
                       <div className="flex flex-col gap-1 text-[15px] text-foreground">
-                        {rv.sent.length > 0 && <p><b>{plural(rv.sent.length, 'question')}</b> sent back</p>}
+                        {rv.sent.length > 0 && <p><b>{plural(rv.sent.length, 'question')}</b> rejected</p>}
                         {rv.cleared.length > 0 && <p><b>{plural(rv.cleared.length, 'question')}</b> cleared</p>}
                       </div>
                     </DialogDescription>
@@ -529,13 +529,13 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
                     go({ phase: 'done', sent: ids, undoSend });
                     setReviewWhy('');
                   }}>
-                    <DialogTitle className="pr-8">Send {plural(flagged.length, 'question')} back</DialogTitle>
+                    <DialogTitle className="pr-8">Reject {plural(flagged.length, 'question')}</DialogTitle>
                     <DialogDescription>They go back to {batch?.by ?? 'the teacher'} together, with one reason.</DialogDescription>
-                    <label htmlFor="review-why" className="text-[13px] font-semibold text-foreground">Why are {flagged.length === 1 ? 'it' : 'they'} going back? The teacher will see this.</label>
+                    <label htmlFor="review-why" className="text-[13px] font-semibold text-foreground">Why are {flagged.length === 1 ? 'it' : 'they'} being rejected? Reviewers see this in the Rejected tab.</label>
                     <textarea id="review-why" rows={3} maxLength={500} value={reviewWhy} autoFocus onChange={(e) => setReviewWhy(e.target.value)}
                       className={cn(FIELD, 'resize-y py-2')} placeholder="e.g. The answers don't fit the gap in the Fill sentences." />
                     <div className="flex flex-wrap gap-2">
-                      <button type="submit" className={btn('danger')} disabled={!reviewWhy.trim()}>Send {flagged.length} back</button>
+                      <button type="submit" className={btn('danger')} disabled={!reviewWhy.trim()}>Reject {flagged.length}</button>
                       <button type="button" className={btn('card')} onClick={() => go({ phase: 'list' })}>Back</button>
                     </div>
                   </form>
@@ -551,7 +551,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <button type="button" className={btn('card')} onClick={() => { const ids = flagged.map((q) => q.id); clearNotes(ids); go({ phase: 'done', cleared: [...rv.cleared, ...ids] }); }}>Clear all</button>
-                      <button type="button" className={btn('danger')} onClick={() => { setReviewWhy(''); go({ phase: 'why' }); }}>Send all back</button>
+                      <button type="button" className={btn('danger')} onClick={() => { setReviewWhy(''); go({ phase: 'why' }); }}>Reject all</button>
                     </div>
                   </div>
                 )}
@@ -564,11 +564,11 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
   );
 }
 
-/** How many chapters the Approved and Sent back tabs show before "Show more chapters". */
+/** How many chapters the Approved and Rejected tabs show before "Show more chapters". */
 const CHAPTERS_SHOWN = 10;
 
 /**
- * Approved or sent-back questions, one row per chapter (board, class, subject and chapter), the chapter changed most
+ * Approved or rejected questions, one row per chapter (board, class, subject and chapter), the chapter changed most
  * recently first. A row opens to its questions, and, for approved questions, to a download of that chapter.
  */
 function ChapterList({ questions, batches, rowActions, rowClass, download: dl }: {
@@ -586,7 +586,7 @@ function ChapterList({ questions, batches, rowActions, rowClass, download: dl }:
     const k = q.chapter_id ?? [q.board, q.class, q.subject, q.chapter_no, q.chapter].join('|');
     groups.set(k, [...(groups.get(k) ?? []), q]);
   }
-  // most recent first: when a question in it was last approved or sent back (or else sent)
+  // most recent first: when a question in it was last approved or rejected (or else sent)
   const latest = (qs: BankQuestion[]) => qs.reduce((m, q) => { const t = q.reviewedAt ?? sentAt.get(q.batch) ?? ''; return t > m ? t : m; }, '');
   const list = [...groups].map(([k, qs]) => ({ k, qs, at: latest(qs) })).sort((x, y) => y.at.localeCompare(x.at));
   const toggle = (k: string) => setOpen((o) => (o === k ? null : k));

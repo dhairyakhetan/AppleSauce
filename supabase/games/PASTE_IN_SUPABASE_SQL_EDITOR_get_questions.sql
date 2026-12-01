@@ -1,18 +1,21 @@
 -- Get questions, and approving questions for every team member. Safe to run more than once.
 -- Paste this WHOLE file into the Supabase SQL editor of the project that has the games schema, and press Run.
--- It does four things:
+-- It does five things:
 --   1. Get questions: two tables (claims, claim_log) and five functions (claim_batches, claims_now, claim_stats,
 --      claims_keepalive, release_claims), so each reviewer is given a few batches and no batch is ever given to two people.
 --   2. A batch is held on a 15 minute lease that the page renews while the person is there and working. Close the tab or walk
 --      away and it lapses: the batch goes back to the pool (its questions never left) and the person is told to fetch again.
---   3. Members can approve and send back questions (before: only HoDs and admins): a new rule, can_approve, used by the
---      approving functions. A member can never approve or send back their own questions.
---   4. A batch given to someone else can't be approved or sent back by anyone but them, or an admin.
+--   3. Members can approve and reject questions (before: only HoDs and admins): a new rule, can_approve, used by the
+--      approving functions. A member can never approve or reject their own questions.
+--   4. A batch given to someone else can't be approved or rejected by anyone but them, or an admin.
+--   5. Rejected questions just stay rejected: the "questions sent back to the writer" feature is gone (its two functions, my_sent_back
+--      and mark_sent_back_seen, are dropped), and a rejected question that is sent again goes in as new. Existing rejected
+--      questions and their reasons are kept as they are. (The old, now unused `seen_at` column of games.questions is left in place.)
 -- All or nothing: if anything fails, nothing is kept. Nothing outside the games schema is touched.
 -- Read the stats afterwards with:  select jsonb_pretty(games.claim_stats());
 -- To undo: drop table games.claim_log, games.claims; drop function games.claim_batches(text, int, text[], int),
 --   games.claims_now(), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.can_approve();
---   and run the approving functions of an older install.sql.
+--   and run the approving functions, submit_batch, my_sent_back and mark_sent_back_seen of an older install.sql.
 
 begin;
 
@@ -20,6 +23,162 @@ begin;
 -- before that only HoDs and admins).
 create or replace function games.can_approve() returns boolean language sql stable security definer set search_path = ''
 as $$ select coalesce(games.team_role() in ('member', 'hod', 'admin'), false) $$;
+
+-- Send: the signed-in person's questions, as one batch (the site sends 500 at a time). Each must be for a chapter and
+-- topic on the list (their names are taken from the list). A question may have up to 5 other answers and up to 5
+-- wrong options, none the same as the answer or each other, and a fill-in sentence with exactly one ___ (the site
+-- checks much more before sending; these are what the bank can't do without). Questions already waiting or approved
+-- in the same chapter are skipped. A rejected question is just a rejected row: sending it again sends it as new. Returns
+-- the batch ID, how many were sent and skipped, and the new question IDs.
+create or replace function games.submit_batch(questions jsonb) returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare
+  mail text := games.proven_email();
+  who text;
+  day text := to_char(now() at time zone 'Asia/Kolkata', 'YYYYMMDD');
+  seq int;
+  bid text;
+  q jsonb;
+  qid text;
+  cid text;
+  tno int;
+  qtext text;
+  nq text;
+  wrong text[];
+  others text[];
+  sentence text;
+  why text;
+  n int;
+  ch games.chapters%rowtype;
+  tp games.topics%rowtype;
+  tname text;
+  fixed boolean;
+  seen text[] := '{}';
+  sent int := 0;
+  already int := 0;
+  added text[] := '{}';
+begin
+  if games.team_role() is null then
+    raise exception 'Only people on the games team can send questions. Sign in with Google, using the email on the team''s list.';
+  end if;
+  -- the name the team knows them by (else their Google name); never their email
+  select coalesce(nullif(btrim(t.name), ''), nullif(btrim(auth.jwt() -> 'user_metadata' ->> 'full_name'), ''), nullif(btrim(auth.jwt() -> 'user_metadata' ->> 'name'), ''), 'A teacher')
+  into who from games.team t where t.email = mail;
+  who := left(who, 80);
+  if jsonb_typeof(questions) is distinct from 'array' or jsonb_array_length(questions) not between 1 and 500 then
+    raise exception 'Send between 1 and 500 questions at a time.';
+  end if;
+  perform pg_advisory_xact_lock(hashtext('games.submit_batch'));
+
+  select coalesce(max(substring(b.batch_id from 11)::int), 0) + 1 into seq from games.batches b where b.batch_id like 'B' || day || '-%';
+  bid := 'B' || day || '-' || lpad(seq::text, greatest(2, char_length(seq::text)), '0');
+  insert into games.batches (batch_id, teacher, teacher_email) values (bid, who, mail);
+
+  for q in select * from jsonb_array_elements(questions) loop
+    cid := q ->> 'chapter_id';
+    qtext := btrim(q ->> 'question');
+    tno := (q ->> 'topic_no')::int;
+    nq := games.norm(qtext);
+    if cid is null then raise exception 'A question has no chapter ID.'; end if;
+    why := games.codes_problem(q ->> 'board', q ->> 'subject', cid);
+    if why is not null then raise exception '%', why; end if;
+    -- the fixed list
+    select * into ch from games.chapters c where c.chapter_id = cid;
+    if not found then
+      raise exception 'Chapter % (%, class %, %) isn''t on the list of chapters.', q ->> 'chapter_no', q ->> 'board', q ->> 'class', q ->> 'subject';
+    end if;
+    if games.norm(ch.name) is distinct from games.norm(q ->> 'chapter') then
+      raise exception 'Chapter % is called "%" on the list, not "%".', ch.chapter_no, ch.name, q ->> 'chapter';
+    end if;
+    -- the list fixes a chapter's topics when it gives it any; otherwise its questions may go under topics of their own
+    fixed := exists (select 1 from games.topics t where t.chapter_id = cid and t.from_list);
+    tp := null;
+    tname := btrim(coalesce(q ->> 'topic', ''));
+    if tno is not null then
+      select * into tp from games.topics t where t.chapter_id = cid and t.topic_no = tno;
+      if found then
+        if games.norm(tp.name) is distinct from games.norm(tname) then
+          raise exception 'Topic % of chapter % is called "%"%, not "%".', tno, ch.chapter_no, tp.name, case when tp.from_list then ' on the list' else '' end, tname;
+        end if;
+      elsif fixed then
+        raise exception 'Chapter % ("%") has no topic % on the list.', ch.chapter_no, ch.name, tno;
+      else
+        -- a new topic: added to the chapter under the number and name it was sent with
+        if tno not between 1 and 99 or char_length(tname) not between 1 and 120 then
+          raise exception 'A topic needs a number from 1 to 99 and a name of at most 120 characters: "%".', qtext;
+        end if;
+        select * into tp from games.topics t where t.chapter_id = cid and games.norm(t.name) = games.norm(tname);
+        if found then
+          raise exception 'Chapter % ("%") already has "%" as topic %.', ch.chapter_no, ch.name, tp.name, tp.topic_no;
+        end if;
+        insert into games.topics (topic_id, chapter_id, topic_no, name, from_list)
+        values (cid || 'T' || lpad(tno::text, 2, '0'), cid, tno, tname, false)
+        returning * into tp;
+      end if;
+    elsif fixed then
+      raise exception 'A question in chapter % ("%") has no topic. Put it under one of the chapter''s topics.', ch.chapter_no, ch.name;
+    end if;
+    -- multiple choice: up to 5 wrong options, each different from the answer and from each other
+    wrong := coalesce((select array_agg(btrim(w.x) order by w.i)
+                       from jsonb_array_elements_text(case when jsonb_typeof(q -> 'wrong_options') = 'array' then q -> 'wrong_options' else '[]' end)
+                            with ordinality as w(x, i)), '{}');
+    if cardinality(wrong) > 5 then raise exception 'A question has more than 5 wrong options: "%".', qtext; end if;
+    if exists (select 1 from unnest(wrong) x where char_length(x) not between 1 and 100) then
+      raise exception 'A wrong option is empty or longer than 100 characters: "%".', qtext;
+    end if;
+    if exists (select 1 from unnest(wrong) x where games.norm(x) = games.norm(q ->> 'answer')) then
+      raise exception 'A wrong option is the same as the answer: "%".', qtext;
+    end if;
+    if (select count(distinct games.norm(x)) from unnest(wrong) x) <> cardinality(wrong) then
+      raise exception 'A question has the same wrong option twice: "%".', qtext;
+    end if;
+    -- other answers that count: up to 5, each different from the answer and from each other
+    others := coalesce((select array_agg(btrim(w.x) order by w.i)
+                        from jsonb_array_elements_text(case when jsonb_typeof(q -> 'also') = 'array' then q -> 'also' else '[]' end)
+                             with ordinality as w(x, i)), '{}');
+    if cardinality(others) > 5 then raise exception 'A question has more than 5 other answers: "%".', qtext; end if;
+    if exists (select 1 from unnest(others) x where char_length(x) not between 1 and 100) then
+      raise exception 'Another answer is empty or longer than 100 characters: "%".', qtext;
+    end if;
+    if exists (select 1 from unnest(others) x where games.norm(x) = games.norm(q ->> 'answer'))
+       or (select count(distinct games.norm(x)) from unnest(others) x) <> cardinality(others) then
+      raise exception 'Another answer repeats the answer or another one: "%".', qtext;
+    end if;
+    -- the fill-in sentence: exactly one ___
+    sentence := nullif(btrim(coalesce(q ->> 'fill', '')), '');
+    if sentence is not null and (char_length(sentence) > 300 or sentence !~ '_{3,}' or sentence ~ '_{3,}[^_].*_{3,}') then
+      raise exception 'The fill-in sentence needs exactly one ___ and at most 300 characters: "%".', qtext;
+    end if;
+
+    if cid || '|' || nq = any(seen)
+       or exists (select 1 from games.questions x where x.chapter_id = cid and games.norm(x.question) = nq and x.status <> 'rejected') then
+      already := already + 1;
+      continue;
+    end if;
+    seen := seen || (cid || '|' || nq);
+    select coalesce(max(x.question_no), 0) + 1 into n from games.questions x where x.chapter_id = cid and coalesce(x.topic_no, 0) = coalesce(tno, 0);
+    -- a question ID has three digits for its number (Q001 to Q999)
+    if n > 999 then
+      raise exception '% already has 999 questions, the most it can hold. Nothing was sent.',
+        case when tno is null then format('Chapter %s ("%s")', ch.chapter_no, ch.name) else format('Topic %s ("%s") of chapter %s', tno, tp.name, ch.chapter_no) end;
+    end if;
+    insert into games.questions (question_id, batch_id, chapter_id, topic_id, board, class, subject, chapter_no, chapter,
+                                 topic_no, topic, question_no, question, answer, also, fill, wrong_options, difficulty)
+    values (cid || 'T' || lpad(coalesce(tno, 0)::text, 2, '0') || 'Q' || lpad(n::text, 3, '0'), bid, cid,
+            case when tno is null then null else cid || 'T' || lpad(tno::text, 2, '0') end,
+            ch.board, ch.class, ch.subject, ch.chapter_no, ch.name, tno, coalesce(tp.name, ''),
+            n, qtext, btrim(q ->> 'answer'), others, sentence, wrong, q ->> 'difficulty')
+    returning question_id into qid;
+    added := added || qid;
+    sent := sent + 1;
+  end loop;
+
+  if sent = 0 then
+    delete from games.batches b where b.batch_id = bid;
+    bid := null;
+  end if;
+  return jsonb_build_object('batch_id', bid, 'sent', sent, 'already', already, 'question_ids', to_jsonb(added));
+end $$;
 
 -- The number waiting, on the Approve questions link. Everyone on the team.
 create or replace function games.waiting_count() returns int language plpgsql stable security definer set search_path = ''
@@ -29,7 +188,7 @@ begin
   return (select count(*)::int from games.questions where status = 'pending');
 end $$;
 
--- Every question waiting or sent back, with who sent it and when, oldest first. Everyone on the team.
+-- Every question waiting or rejected, with who sent it and when, oldest first. Everyone on the team.
 create or replace function games.hod_questions() returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
 begin
@@ -60,7 +219,7 @@ begin
   );
 end $$;
 
--- Approve (approved), send back with a reason (rejected) or move back to waiting (pending). Returns what changed, what
+-- Approve (approved), reject with a reason (rejected) or move back to waiting (pending). Returns what changed, what
 -- was skipped, and how many are now waiting and approved. Everyone on the team (a member not for their own questions).
 create or replace function games.hod_set_status(ids text[], new_status text, reason text default '') returns jsonb
 language plpgsql security definer set search_path = ''
@@ -72,10 +231,10 @@ declare
   holder text;
 begin
   if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
-  -- a member never approves or sends back their own questions: someone else checks them
+  -- a member never approves or rejects their own questions: someone else checks them
   if games.team_role() = 'member' and exists (select 1 from games.questions q join games.batches b on b.batch_id = q.batch_id
                                               where q.question_id = any(ids) and b.teacher_email = games.proven_email()) then
-    raise exception 'You can''t approve or send back your own questions. Someone else checks them.';
+    raise exception 'You can''t approve or reject your own questions. Someone else checks them.';
   end if;
   -- a batch that Get questions gave to someone else is theirs to check (an admin can still step in)
   if games.team_role() <> 'admin' then
@@ -85,8 +244,8 @@ begin
     if holder is not null then raise exception 'Some of these questions are in a batch that was given to % to check.', holder; end if;
   end if;
   if new_status is null or new_status not in ('pending', 'approved', 'rejected') then raise exception 'Unknown status.'; end if;
-  if new_status = 'rejected' and why = '' then raise exception 'Say why the question is going back.'; end if;
-  -- a sent-back question stays sent back while the same question (sent again) is waiting or approved
+  if new_status = 'rejected' and why = '' then raise exception 'Say why the question is being rejected.'; end if;
+  -- a rejected question stays rejected while the same question (sent again) is waiting or approved
   if new_status <> 'rejected' then
     select coalesce(array_agg(t.question_id), '{}') into skipped
     from games.questions t
@@ -102,8 +261,7 @@ begin
     set status = new_status,
         note = case when new_status = 'rejected' then why else '' end,
         reviewed_at = case when new_status = 'pending' then null else now() end,
-        reviewed_by = case when new_status = 'pending' then null else games.proven_email() end,
-        seen_at = null
+        reviewed_by = case when new_status = 'pending' then null else games.proven_email() end
     where q.question_id = any(ids) and q.question_id <> all(skipped)
       -- nothing to do when it already has this status (and this reason): its time and "seen" stay as they are
       and (q.status is distinct from new_status or (new_status = 'rejected' and q.note is distinct from why))
@@ -244,7 +402,7 @@ begin
   return coalesce((
     select jsonb_agg(jsonb_build_object('reviewer', s.reviewer, 'name', t.name, 'batches', s.batches, 'questions', s.questions, 'last_claim', s.last_claim,
              'approved', (select count(*) from games.questions q where q.reviewed_by = s.reviewer and q.status = 'approved'),
-             'sent_back', (select count(*) from games.questions q where q.reviewed_by = s.reviewer and q.status = 'rejected')) order by s.last_claim desc)
+             'rejected', (select count(*) from games.questions q where q.reviewed_by = s.reviewer and q.status = 'rejected')) order by s.last_claim desc)
     from (select l.reviewer, count(*) batches, sum(l.questions) questions, max(l.claimed_at) last_claim from games.claim_log l group by l.reviewer) s
     left join games.team t on t.email = s.reviewer), '[]');
 end $$;
@@ -261,12 +419,18 @@ grant execute on function games.claim_batches(text, int, text[], int), games.cla
 revoke execute on function games.waiting_count(), games.hod_questions(), games.hod_approved(timestamptz, text, int), games.hod_set_status(text[], text, text) from public, anon;
 grant execute on function games.waiting_count(), games.hod_questions(), games.hod_approved(timestamptz, text, int), games.hod_set_status(text[], text, text) to authenticated;
 
+-- The sent-back feature is gone: its functions and its index.
+drop function if exists games.my_sent_back();
+drop function if exists games.mark_sent_back_seen(text[]);
+drop index if exists games.questions_sent_back;
+
 commit;
 
--- The check: it should say ok in all five rows.
+-- The check: it should say ok in all six rows.
 select 'tables' as what, case when to_regclass('games.claims') is not null and to_regclass('games.claim_log') is not null
     and exists (select 1 from information_schema.columns where table_schema = 'games' and table_name = 'claims' and column_name = 'seen_at') then 'ok' else 'MISSING' end as result
 union all select 'functions', case when (select count(*) from pg_proc where pronamespace = 'games'::regnamespace and proname in ('claim_batches', 'claims_now', 'claim_stats', 'claims_keepalive', 'release_claims', 'can_approve')) = 6 then 'ok' else 'MISSING' end
 union all select 'closed to signed-out', case when not has_function_privilege('anon', 'games.claim_batches(text, int, text[], int)', 'execute') and not has_table_privilege('anon', 'games.claims', 'select') then 'ok' else 'OPEN' end
 union all select 'members can approve', case when pg_get_functiondef('games.hod_questions()'::regprocedure) like '%can_approve%' then 'ok' else 'MISSING' end
+union all select 'sent-back feature gone', case when not exists (select 1 from pg_proc where pronamespace = 'games'::regnamespace and proname in ('my_sent_back', 'mark_sent_back_seen')) and pg_get_functiondef('games.submit_batch(jsonb)'::regprocedure) not like '%sent_back%' then 'ok' else 'STILL THERE' end
 union all select 'guards on approving', case when pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) like '%your own questions%' and pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) like '%given to%' then 'ok' else 'MISSING' end;

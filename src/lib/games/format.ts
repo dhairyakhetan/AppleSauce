@@ -521,7 +521,7 @@ export function blockOf(r: Written): string {
 /**
  * Rows written back in the one format: a detail line whenever a detail changes, a Topic line for each topic, then each
  * question's block, with a blank line between. Reading the text again gives the same rows. "Fix it" uses it to put a
- * question that was sent back into the Questions box.
+ * question into the Questions box.
  */
 export function asText(rows: Written[]): string {
   const out: string[] = [];

@@ -43,20 +43,20 @@ describe('the dummy games database', () => {
       ...rows(`${HEAT}${q('Material that lets heat pass through it easily.', 'Conductor')}${q('Liquid that rises in a thermometer', 'Mercury')}`),
       ...rows(`${HEAT}${q('liquid that rises in a  thermometer', 'Mercury')}`),
     ]);
-    expect(r).toMatchObject({ sent: 1, already: 2, sentBack: 0 });
+    expect(r).toMatchObject({ sent: 1, already: 2 });
     expect(r.batchIds).toHaveLength(1);
     const waiting = (await api.loadForHod()).questions.filter((x) => x.status === 'pending' && x.chapter_id === 'CBSE07SCI04');
     expect(waiting.map((x) => x.id)).toEqual(['CBSE07SCI04T02Q010']); // 8 approved and 1 sent back before it
   });
 
-  it("doesn't take back a sent-back question unchanged (other answers, fill-in and options included), and points to why", async () => {
+  it('a rejected question just stays rejected, and the same question sent again goes in as new', async () => {
     const api = createFakeGamesApi(false, false);
-    const back = (await api.mySentBack()).find((x) => x.chapter_id === 'CBSE07SCI04' && x.topic_no === 2)!;
-    const again = `${HEAT}${q(back.question, back.answer, `Fill: ${back.fill}\nWrong: ${back.wrong_options.join('; ')}`)}`;
-    expect(await api.sendBatch(rows(again))).toMatchObject({ sent: 0, sentBack: 1, sentBackIds: [back.id], batchIds: [] });
-    // a changed fill-in sentence is a changed question
-    const changed = again.replace(back.fill!, 'Heat moves from hot to cold by ___.');
-    expect((await api.sendBatch(rows(changed))).sent).toBe(1);
+    const rejected = (await api.loadForHod()).questions.find((x) => x.status === 'rejected' && x.chapter_id === 'CBSE07SCI04' && x.topic_no === 2)!;
+    const again = `${HEAT}${q(rejected.question, rejected.answer, `Fill: ${rejected.fill}\nWrong: ${rejected.wrong_options.join('; ')}`)}`;
+    const r = await api.sendBatch(rows(again));
+    expect(r).toMatchObject({ sent: 1, already: 0 });
+    expect(Object.keys(r).sort()).toEqual(['already', 'batchIds', 'sent']); // no sent-back reporting
+    expect((await api.loadForHod()).questions.find((x) => x.id === rejected.id)?.status).toBe('rejected');
   });
 
   it('keeps the other answers and the fill-in sentence', async () => {
@@ -237,10 +237,10 @@ describe('the dummy games database', () => {
     // the same thing twice changes nothing
     expect((await api.saveStatus([pending[0].id], 'approved')).changed).toEqual([]);
 
-    const back = (await api.mySentBack()).find((x) => x.chapter_id === 'CBSE07SCI04' && x.topic_no === 2)!;
+    const back = (await api.loadForHod()).questions.find((x) => x.status === 'rejected' && x.chapter_id === 'CBSE07SCI04' && x.topic_no === 2)!;
     await api.sendBatch(rows(`${HEAT}${q(back.question, 'A different answer')}`));
     const kept = await api.saveStatus([back.id], 'pending');
-    expect(kept).toMatchObject({ changed: [], skipped: [back.id] });
+    expect(kept).toMatchObject({ changed: [], skipped: [back.id] }); // it stays rejected while its copy waits
   });
 
   it('keeps the moderator an admin and stops admins removing themselves', async () => {

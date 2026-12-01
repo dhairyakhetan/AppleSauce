@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { writePage } from './helpers';
 
 /* A batch with flagged questions ("Please check") from Write questions to Approve questions and back: Copy batch, the
-   cross on a note, "Approve all" asking first, the flagged box (clear, send back, the summary with Approve all and
-   Undo), and the sent-back questions on Write questions shown as the batch they went back in. */
+   cross on a note, "Approve all" asking first, the flagged box (clear, reject, the summary with Approve all and
+   Undo). */
 
 const HEAD = 'Board: CBSE\nClass: 7\nSubject: Science\nChapter 7: Heat Transfer in Nature\nTopic 1: Hot and Cold\n\n';
 // two flagged (the answer repeats the word before the gap; "always" in a True/False) and one that is fine
@@ -39,34 +39,34 @@ test('Approve all on a batch with flagged questions asks first, and View them sh
   await expect(box).not.toContainText('Fahrenheit');
 });
 
-test('clearing one and sending the other back, then Approve all the rest', async ({ page }) => {
+test('clearing one and rejecting the other, then Approve all the rest', async ({ page }) => {
   const batch = await sendAndApprove(page);
   await batch.getByRole('button', { name: /^Approve all 3/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'View them' }).click();
   const box = page.getByRole('dialog');
   await box.getByRole('button', { name: /^Clear: please check/ }).first().click();
   await expect(box).toContainText('1 flagged question');
-  await box.getByRole('button', { name: 'Send all back' }).click();
-  await box.getByLabel(/going back/).fill('The answer repeats a word of the sentence.');
-  await box.getByRole('button', { name: 'Send 1 back' }).click();
-  await expect(box).toContainText('1 question sent back');
+  await box.getByRole('button', { name: 'Reject all' }).click();
+  await box.getByLabel(/being rejected/).fill('The answer repeats a word of the sentence.');
+  await box.getByRole('button', { name: 'Reject 1' }).click();
+  await expect(box).toContainText('1 question rejected');
   await expect(box).toContainText('1 question cleared');
   await box.getByRole('button', { name: 'Approve all 2' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(batch).toHaveCount(0); // nothing of it is waiting any more
 });
 
-test('closing the box after sending back still offers Undo', async ({ page }) => {
+test('closing the box after rejecting still offers Undo', async ({ page }) => {
   const batch = await sendAndApprove(page);
   await batch.getByRole('button', { name: /^Approve all 3/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'View them' }).click();
   const box = page.getByRole('dialog');
-  await box.getByRole('button', { name: 'Send all back' }).click();
-  await box.getByLabel(/going back/).fill('Both need another look.');
-  await box.getByRole('button', { name: 'Send 2 back' }).click();
-  await expect(box).toContainText('2 questions sent back');
+  await box.getByRole('button', { name: 'Reject all' }).click();
+  await box.getByLabel(/being rejected/).fill('Both need another look.');
+  await box.getByRole('button', { name: 'Reject 2' }).click();
+  await expect(box).toContainText('2 questions rejected');
   await page.keyboard.press('Escape');
-  await expect(page.getByText('2 questions sent back').last()).toBeVisible();
+  await expect(page.getByText('2 questions rejected').last()).toBeVisible();
   await page.getByRole('button', { name: 'Undo' }).last().click();
   await expect(batch.getByText('Please check:')).toHaveCount(2); // back, with their notes
 });
@@ -109,27 +109,6 @@ test('Copy batch copies its questions as text', async ({ page, context }) => {
   expect(text).toContain('Chapter 7: Heat Transfer in Nature');
   expect(text).toContain('A: Becomes hotter');
   expect(text).toContain('A: Fahrenheit');
-});
-
-test('questions sent back together show on Write questions as one batch, with its reason', async ({ page }) => {
-  const batch = await sendAndApprove(page);
-  await batch.getByRole('button', { name: /^Approve all 3/ }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'View them' }).click();
-  const box = page.getByRole('dialog');
-  await box.getByRole('button', { name: 'Send all back' }).click();
-  await box.getByLabel(/going back/).fill('Both need another look.');
-  await box.getByRole('button', { name: 'Send 2 back' }).click();
-  await box.getByRole('button', { name: 'Approve all 1' }).click();
-  await page.getByRole('link', { name: 'Write questions' }).first().click();
-  const panel = page.locator('section[aria-labelledby="back-h"]');
-  await panel.getByRole('button', { name: 'See why' }).click();
-  const group = panel.getByRole('listitem').filter({ hasText: 'Both need another look.' });
-  await expect(group).toHaveCount(1);
-  await expect(group).toContainText('2 questions from one batch, sent back together');
-  await group.getByText('Show the 2 questions').click();
-  await expect(group).toContainText('Becomes hotter');
-  await group.getByRole('button', { name: 'Fix them in the Questions box' }).click();
-  await expect(page.locator('textarea#q')).toHaveValue(/A: Becomes hotter[\s\S]*A: True/);
 });
 
 test('the box changes shape smoothly between its steps, and fades out when it closes', async ({ page }) => {

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
-import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type Claim, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type RoleCheck, type ReviewerDetails, type Row, type SentBack, type Status, type TopicQuestions } from './rows';
+import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type Claim, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type RoleCheck, type ReviewerDetails, type Row, type Status, type TopicQuestions } from './rows';
 
 /*
  * Everything the games pages ask the database, as one object, so the same pages run against the real database or,
@@ -11,10 +11,9 @@ import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, typ
  * every call fails, so nobody is shown the games team: the account menu's check reads a failure as "not on the team".
  */
 
-/** What "Send" gives back: the new batch IDs, and how many were sent, skipped as already sent, or skipped because
- * they were sent back to this person before and haven't changed (`sentBackIds`: the notifications to show). */
-export interface SendResult { batchIds: string[]; sent: number; already: number; sentBack: number; sentBackIds: string[] }
-/** What a saved decision gives back: what changed, what stayed sent back (the same question is already waiting or
+/** What "Send" gives back: the new batch IDs, and how many were sent or skipped as already sent. */
+export interface SendResult { batchIds: string[]; sent: number; already: number }
+/** What a saved decision gives back: what changed, what stayed rejected (the same question is already waiting or
  * approved), and how many are waiting and approved now. */
 export interface SaveResult { changed: string[]; skipped: string[]; waiting: number; approved: number }
 
@@ -26,13 +25,13 @@ export interface GamesApi {
   loadCatalog(): Promise<ListChapter[]>;
   /** Sends questions to wait for an HoD: one batch per `BATCH_MAX`. */
   sendBatch(rows: Row[]): Promise<SendResult>;
-  /** HoDs and admins: every question waiting or sent back, with its batch. */
+  /** HoDs and admins: every question waiting or rejected, with its batch. */
   loadForHod(): Promise<Bank>;
   /** HoDs and admins: approved questions, newest first, `APPROVED_PAGE` at a time: those approved before `after`. */
   loadApproved(after?: BankQuestion): Promise<Bank>;
   /** How many questions the bank holds. */
   approvedCount(): Promise<number>;
-  /** HoDs and admins: approve, send back (with a reason) or move back to waiting. */
+  /** HoDs and admins: approve, reject (with a reason) or move back to waiting. */
   saveStatus(ids: string[], status: Status, reason?: string): Promise<SaveResult>;
   /** HoDs and admins: Get questions. Gives the person a few batches (up to `want`, counting any they still hold) that fit their
    * details; no batch ever goes to two people. */
@@ -48,10 +47,6 @@ export interface GamesApi {
   waitingCount(): Promise<number>;
   /** Every approved question, in order: the games and the download. */
   loadQuestionBank(): Promise<BankQuestion[]>;
-  /** The signed-in person's questions that were sent back, newest first. */
-  mySentBack(): Promise<SentBack[]>;
-  /** The person has seen these notifications. */
-  markSentBackSeen(ids: string[]): Promise<void>;
   /** Admins: the team. */
   loadPeople(): Promise<Person[]>;
   /** Admins: add someone, or change their role. */
@@ -119,9 +114,9 @@ export const realGamesApi: GamesApi = {
 
   async sendBatch(rows) {
     const ready = rows.filter((r) => r.chapter_id && r.chapter).map(toRecord);
-    const out: SendResult = { batchIds: [], sent: 0, already: 0, sentBack: 0, sentBackIds: [] };
+    const out: SendResult = { batchIds: [], sent: 0, already: 0 };
     for (let i = 0; i < ready.length; i += BATCH_MAX) {
-      let r: { batch_id: string | null; sent: number; already: number; sent_back: number; sent_back_ids: string[] };
+      let r: { batch_id: string | null; sent: number; already: number };
       try {
         r = await ask(db().rpc('submit_batch', { questions: ready.slice(i, i + BATCH_MAX) }));
       } catch (e) {
@@ -132,8 +127,6 @@ export const realGamesApi: GamesApi = {
       if (r.batch_id) out.batchIds.push(r.batch_id);
       out.sent += r.sent;
       out.already += r.already;
-      out.sentBack += r.sent_back;
-      out.sentBackIds.push(...r.sent_back_ids);
     }
     return out;
   },
@@ -151,11 +144,6 @@ export const realGamesApi: GamesApi = {
 
   /* The whole bank in one answer (a function, not a table read, so there is no 1,000-row page limit), in order. */
   loadQuestionBank: async () => (await ask<DbQuestion[]>(db().rpc('bank'))).map(fromDb),
-
-  mySentBack: async () =>
-    (await ask<(DbQuestion & { reviewer: string; seen: boolean; now: SentBack['now'] })[]>(db().rpc('my_sent_back')))
-      .map((r): SentBack => ({ ...fromDb(r), reviewer: r.reviewer, seen: r.seen, now: r.now })),
-  markSentBackSeen: async (ids) => { await ask<null>(db().rpc('mark_sent_back_seen', { ids })); },
 
   loadPeople: () => ask<Person[]>(db().rpc('admin_people')),
   setPersonRole: async (email, role) => { await ask<null>(db().rpc('admin_set_role', { person: email, new_role: role })); },

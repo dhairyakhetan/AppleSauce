@@ -94,8 +94,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   the made-up Heat is the list's Heat Transfer in Nature), and their header lines are rewritten to match (`MOVED`).
   It starts with something for every part: approved questions the games play with; waiting batches, one of them
   (Meera Iyer's ISC Class 12 Physics, `WAITING_PHYSICS`) mostly fine but with one of each "Please check" note, so
-  Approve all asks first and the flagged box has work; and questions sent back to you, two on their own and three sent
-  back together with one reason (`SENT_BACK_REACTIONS`), which Write questions shows as one batch.
+  Approve all asks first and the flagged box has work; and a few rejected questions with their reasons (`REJECTED_HEAT`, `REJECTED_REACTIONS`) for the Rejected tab.
   The tests start with the made-up chapters only (`createFakeGamesApi(false, false)`).
   Dummy mode is in its own chunk loaded only in the test build, so none of this reaches the live site.
   Its banner switches between admin, HoD, member, not on the team, and signed
@@ -136,6 +135,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   one popup whose steps change in place (`Morph` in `shared.tsx`: the box eases to its new size and the new step rises
   in), so nothing closes and opens again in between. Each batch has Copy batch (its
   questions as text, any size: a browser can't put a file on the clipboard).
+- **Rejected (2 December 2026):** the tab and every button that said "Sent back" / "Send back" now say **Rejected** / **Reject** (Reject all, Reject N). There is NO "questions sent back to you" for the writer: no panel, no notification, no "See why", no `my_sent_back` / `mark_sent_back_seen`, no unseen count on Write questions. A rejected question just sits in the Rejected tab with its reason (the reason is still required); sending the same question again sends it as new; `hod_set_status` still keeps a rejected question rejected while an identical one waits or is approved (the unique index would otherwise refuse it).
 - **Get questions** (Approve questions, 1 December 2026; `GetQuestions.tsx`, `lib/games/reviewer-details.ts`, `supabase/games/claims` in `install.sql`;
   already-installed databases need `supabase/games/PASTE_IN_SUPABASE_SQL_EDITOR_get_questions.sql`, run once): copies the checker's "My details"
   and hand-out without the school and without an HoD handing out. **Get questions is the main event**: a big button in the middle of Approve questions. **Details** (a small button on the right of the
@@ -153,7 +153,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   `games.claims_now()` says who holds what (name only). Waiting shows the person's batches first marked "Yours", then unheld ones, then others'
   ("With Meera"); the buttons of a batch held by someone else are hidden, and `hod_set_status` refuses it too unless the caller is an admin.
   Stats: every claim is also in `games.claim_log`; admins read `select jsonb_pretty(games.claim_stats());` (batches and questions given,
-  approved and sent back, per reviewer). Until the SQL is run, Get questions says it isn't set up and nobody holds anything. Tests: the end of
+  approved and rejected, per reviewer). Until the SQL is run, Get questions says it isn't set up and nobody holds anything. Tests: the end of
   `database.test.ts` (including the paste file on an older install), `games-fake-api.test.ts`, `reviewer-details.test.ts`, `e2e/games/getquestions.e2e.ts`.
 - **Try the games** (`TryGames.tsx`, `Revise.tsx` full size): the same Board, Class, Subject and Chapter dropdowns as Write
   questions (`Picker`), listing only chapters with enough approved questions for at least one game (`playable`), highest
@@ -213,11 +213,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   lines; Try an example asks first when the box has questions of your own (Undo works either way); both keep the
   pressed button where it was on screen (`steady`), so the page never jumps. Topic buttons show a tick and how many
   questions are under each topic. In the preview, a greyed-out game's tab says on hover what it needs, and tapping it says so under the tabs (for phones).
-- **Write questions, the layout pass (unslop):** a cross on each sent-back question removes it from the list for good
-  on that device (kept in `localStorage` under `games.sentBack.dismissed` by `pages/Games.tsx`, which leaves them out
-  of the list and the tab's count; the database has no place for it). A removed one comes back only when the same question is sent again unchanged (the send says so, with "See why"). Questions of one batch sent back together with one reason (same reason, same moment: `sentTogether` in `rows.ts`)
-  are one entry, with the reason, "Show the N questions" and "Fix them in the Questions box". The list is checked again
-  each time Write questions is opened. The problem list has one entry per line, the
+- **Write questions, the layout pass (unslop):** The problem list has one entry per line, the
   line number coloured red or amber and the text dark; clicking it centres the whole question in the box (measured on
   the copy behind the box, as lines wrap). Under each result only the games it is left out of ("Not in: Word search").
   Step 3 has the same card colour as the others, with a Full screen button by its heading; the small preview's
@@ -278,14 +274,14 @@ ones on the device, with no AI. Brought in from the games site (`main` of
 - **Browser tests:** `npm run e2e` (Playwright, `playwright.config.ts`, files in `e2e/games/*.e2e.ts`) starts the dev
   server with the preview tools on and a placeholder Supabase address, and drives Write questions and Chapters in dummy
   mode: the autocorrect and its Undo, the dropdowns (typed in, and asking before a change clears questions), the merged
-  problem list, flagged batches on Approve questions (`flagged.e2e.ts`), Try the games (`play.e2e.ts`), sent-back questions, the preview's greyed-out games, Bulk add and
+  problem list, flagged batches on Approve questions (`flagged.e2e.ts`), Try the games (`play.e2e.ts`), the preview's greyed-out games, Bulk add and
   Bulk remove. No database or keys needed. `@playwright/test` is pinned to the Playwright version whose browser is
   installed. Not in `npm test` or CI (vitest runs in node with no browser); run it after changing these pages.
 - **Motion (Apple's fluid-interface rules: settle with no bounce, start from where things are, turn around mid-way):**
-  the tab rows (the parts, Approve's Waiting/Approved/Sent back, the games) have one highlight that glides to the tab
+  the tab rows (the parts, Approve's Waiting/Approved/Rejected, the games) have one highlight that glides to the tab
   chosen (`SlidingPill` in `shared.tsx`, inside a `relative` row; tabs carry `data-pill`); a new part, tab or puzzle
-  fades and rises in without being mounted again (`useEnter` in `helpers.ts`); parts that open and close (the sent-back
-  list, "Show the N questions", Approve's chapter rows and "Why is this going back?") grow and shrink from their
+  fades and rises in without being mounted again (`useEnter` in `helpers.ts`); parts that open and close ("Show the N questions",
+  Approve's chapter rows and "Why is this being rejected?") grow and shrink from their
   current height (`Reveal` in `shared.tsx`; a `flow-root`, so its margins are counted the same while it moves and after,
   and nothing shifts when it settles). When a part's height changes, the blocks below the change (sections, list rows,
   anything `data-flip`) slide to their new place instead of jumping (`useSmoothLayout` in `helpers.ts`, on the part's

@@ -93,7 +93,7 @@ export interface ClaimResult { claimed: string[]; holding: string[] }
 export interface BankQuestion extends Row { id: string; batch: string; status: Status; note: string; reviewedAt: string | null }
 export interface Bank { batches: Batch[]; questions: BankQuestion[] }
 
-/** Approve, send back (with the reason the teacher sees) or move back to waiting, on the page's copy of the bank. */
+/** Approve, reject (with a reason) or move back to waiting, on the page's copy of the bank. */
 export function setStatus(bank: Bank, ids: string[], status: Status, note: string, at: string): Bank {
   const pick = new Set(ids);
   return {
@@ -108,27 +108,10 @@ export const counts = (bank: Bank): Record<Status, number> => ({
   rejected: bank.questions.filter((q) => q.status === 'rejected').length,
 });
 
-/** A notification: one of the person's questions that was sent back, with why (`note`) and by whom. `now`: what
- * happened to it since (sent again and waiting or approved), or null. */
-export interface SentBack extends BankQuestion { reviewer: string; seen: boolean; now: 'pending' | 'approved' | null }
-
-/**
- * Sent-back questions as the HoD sent them back: questions from one batch sent back together with one reason (the same
- * reason at the same moment) are one entry; any other question is an entry of its own. Newest first, as given.
- */
-export function sentTogether<T extends Pick<SentBack, 'batch' | 'note' | 'reviewedAt'>>(list: T[]): T[][] {
-  const groups = new Map<string, T[]>();
-  for (const a of list) {
-    const k = `${a.batch}\u0000${a.note}\u0000${a.reviewedAt ?? ''}`;
-    groups.set(k, [...(groups.get(k) ?? []), a]);
-  }
-  return [...groups.values()];
-}
-
 // ---------------------------------------------------------------- the games team
 
 /**
- * What a person on the games team may do: member (write and send questions, and see which were sent back), hod (also
+ * What a person on the games team may do: member (write and send questions, and approve or reject what others wrote), hod (also
  * approve them) or admin (also manage the team). Only people on the team list get in; everyone else gets null.
  */
 export type GamesRole = 'admin' | 'hod' | 'member';

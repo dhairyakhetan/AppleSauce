@@ -475,7 +475,7 @@ function TopicItem({ value, open, quiet, topic, untopiced, actions, questions, o
 const STATUS: Record<Status, { label: string; tone: string }> = {
   pending: { label: 'Waiting', tone: 'bg-brand-subtle text-brand-deep' },
   approved: { label: 'Approved', tone: 'bg-mint text-foreground' },
-  rejected: { label: 'Sent back', tone: 'bg-destructive/10 text-destructive' },
+  rejected: { label: 'Rejected', tone: 'bg-destructive/10 text-destructive' },
 };
 
 /** A topic's first questions, five at a time up to 20. Loaded when it first opens (and kept while the page is). */
