@@ -843,9 +843,12 @@ describe('Get questions: giving batches to reviewers', () => {
     const now = (await from('mod@x.in')).find((p) => p.email === 'hod2@x.in')!; // an admin sees it too
     expect([now.approved_week - base.approved_week, now.rejected_week - base.rejected_week]).toEqual([2, 1]);
     expect([now.approved_all - base.approved_all, now.rejected_all - base.rejected_all]).toEqual([3, 2]);
-    // everyone on the team is listed, the moderator first, with nothing decided shown as 0
+    // everyone on the team is listed except the moderator: members first, then HoDs, then admins; nothing decided shows as 0
     const all = await from('hod@x.in');
-    expect(all[0]).toMatchObject({ email: 'mod@x.in', role: 'admin' });
+    expect(all.some((p) => p.email === 'mod@x.in')).toBe(false);
+    const order = all.map((p) => ({ member: 0, hod: 1, admin: 2 })[p.role as 'member']);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(all[0].role).toBe('member');
     expect(all.find((p) => p.email === 'zed@x.in')).toMatchObject({ approved_week: 0, rejected_all: 0 });
   });
 

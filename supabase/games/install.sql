@@ -1247,7 +1247,8 @@ begin
 end $$;
 
 -- What each person on the team has decided: questions approved and rejected in the last 7 days and all time (what they hold now:
--- a question moved back to waiting is no longer counted for anyone). HoDs and admins, for the Team page.
+-- a question moved back to waiting is no longer counted for anyone). Members first, then HoDs, then admins; the moderator is left
+-- out. HoDs and admins, for the Team page.
 create function games.team_activity() returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
 begin
@@ -1255,7 +1256,7 @@ begin
   return coalesce((
     select jsonb_agg(jsonb_build_object('email', t.email, 'name', t.name, 'role', t.role, 'moderator', t.moderator,
              'approved_week', coalesce(s.aw, 0), 'rejected_week', coalesce(s.rw, 0), 'approved_all', coalesce(s.aa, 0), 'rejected_all', coalesce(s.ra, 0))
-           order by t.moderator desc, case t.role when 'admin' then 0 when 'hod' then 1 else 2 end, coalesce(t.name, t.email))
+           order by case t.role when 'member' then 0 when 'hod' then 1 else 2 end, coalesce(t.name, t.email))
     from games.team t
     left join lateral (
       select count(*) filter (where q.status = 'approved' and q.reviewed_at > now() - interval '7 days') aw,
@@ -1264,6 +1265,7 @@ begin
              count(*) filter (where q.status = 'rejected') ra
       from games.questions q where q.reviewed_by = t.email
     ) s on true
+    where not t.moderator
   ), '[]');
 end $$;
 

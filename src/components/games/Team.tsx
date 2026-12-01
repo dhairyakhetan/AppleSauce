@@ -45,7 +45,7 @@ function ActivityTable({ rows }: { rows: TeamActivity[] }) {
             <tr key={p.email} className="border-b border-border last:border-0">
               <th scope="row" className="px-4 py-2.5 text-left font-normal">
                 <p className="truncate text-[14px] font-semibold text-foreground">{p.name ?? p.email}</p>
-                <p className="text-[12px] text-warm-meta">{ROLE_NAMES[p.role]}{p.moderator ? ' (moderator)' : ''}</p>
+                <p className="text-[12px] text-warm-meta">{ROLE_NAMES[p.role]}</p>
               </th>
               <td className={cell}>{p.approvedWeek}</td><td className={cell}>{p.rejectedWeek}</td>
               <td className={cell}>{p.approvedAll}</td><td className={cell}>{p.rejectedAll}</td>

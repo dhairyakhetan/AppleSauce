@@ -1319,9 +1319,10 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
       need('hod');
       if (roleOf() === 'member') throw new Error('Only HoDs and admins can see this.');
       const weekAgo = Date.now() - 7 * 86_400_000;
-      const rank = { admin: 0, hod: 1, member: 2 };
-      return [...s.team]
-        .sort((a, b) => Number(b.moderator) - Number(a.moderator) || rank[a.role] - rank[b.role] || (a.name ?? a.email).localeCompare(b.name ?? b.email))
+      const rank = { member: 0, hod: 1, admin: 2 };
+      // members first, then HoDs, then admins; the moderator is left out
+      return s.team.filter((p) => !p.moderator)
+        .sort((a, b) => rank[a.role] - rank[b.role] || (a.name ?? a.email).localeCompare(b.name ?? b.email))
         .map((p): TeamActivity => {
           const mine = s.questions.filter((q) => q.reviewedBy === p.email);
           const count = (status: 'approved' | 'rejected', weekOnly: boolean) =>

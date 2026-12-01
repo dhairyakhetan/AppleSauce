@@ -231,7 +231,9 @@ describe('the dummy games database', () => {
     await expect(api.loadTeamActivity()).rejects.toThrow(/Only HoDs and admins/);
     api.setRole('hod');
     const before = await api.loadTeamActivity();
-    expect(before[0]).toMatchObject({ moderator: true });
+    expect(before.some((p) => p.moderator)).toBe(false); // the moderator is left out
+    expect(before[0].role).toBe('member'); // members first
+    expect(before.map((p) => ({ member: 0, hod: 1, admin: 2 })[p.role])).toEqual(before.map((p) => ({ member: 0, hod: 1, admin: 2 })[p.role]).sort((a, b) => a - b));
     const hod = before.find((p) => p.email === 'vikram.singh@example.com')!;
     expect(hod.approvedAll).toBeGreaterThan(0);
     expect(hod.approvedWeek).toBeLessThanOrEqual(hod.approvedAll);
