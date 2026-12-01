@@ -29,6 +29,9 @@ const TONES = {
   card: 'bg-card text-foreground',
   danger: 'bg-destructive text-destructive-foreground',
   mint: 'bg-mint text-foreground',
+  /** Approve and Reject: two solid fills of equal strength (green and red); under the pointer or the keyboard each gets brighter and richer. */
+  approve: 'bg-mint-solid text-[#06210F] shadow-sm transition-[transform,filter] hover:brightness-110 hover:saturate-[1.4] focus-visible:brightness-110 focus-visible:saturate-[1.4]',
+  reject: 'bg-destructive text-destructive-foreground shadow-sm transition-[transform,filter] hover:brightness-110 hover:saturate-[1.4] focus-visible:brightness-110 focus-visible:saturate-[1.4]',
 } as const;
 export const btn = (tone: keyof typeof TONES, extra?: string) => cn(BTN, TONES[tone], extra);
 /** Smaller chips for actions under each row. */

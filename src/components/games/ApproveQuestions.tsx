@@ -325,7 +325,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
       <textarea id={`why-${where}`} rows={2} maxLength={500} value={reason} autoFocus onChange={(e) => setReason(e.target.value)}
         className={cn(FIELD, 'resize-y py-2')} placeholder="e.g. The answer should be Rusting, not Rust." />
       <div className="flex flex-wrap gap-2">
-        <button type="submit" className={chip('danger')} disabled={!reason.trim()}>Reject</button>
+        <button type="submit" className={chip('reject')} disabled={!reason.trim()}>Reject</button>
         <button type="button" className={chip('card')} onClick={() => setBack(null)}>Cancel</button>
       </div>
     </form>
@@ -339,8 +339,8 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
         <>
           <Reveal open={!asking}>
             <div className="flex flex-wrap gap-2 pb-1" data-tour={q.id === firstRow ? 'row' : undefined}>
-              <button type="button" className={chip('mint')} onClick={() => act([q.id], 'approved')}><Check aria-hidden /> Approve</button>
-              <button type="button" className={chip('danger')} onClick={() => { setBack({ where: q.id, ids: [q.id] }); setReason(''); }}>Reject</button>
+              <button type="button" className={chip('approve')} onClick={() => act([q.id], 'approved')}><Check aria-hidden /> Approve</button>
+              <button type="button" className={chip('reject')} onClick={() => { setBack({ where: q.id, ids: [q.id] }); setReason(''); }}>Reject</button>
             </div>
           </Reveal>
           {whyBox(q.id, [q.id])}
@@ -441,8 +441,8 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
               </div>
               {back?.where !== `batch:${b.id}` && !blocked(b.id) && (
                 <div className="flex flex-wrap gap-2" data-tour={bi === 0 ? 'all' : undefined}>
-                  <button type="button" className={btn('mint')} onClick={() => approveAll(b.id)}><Check aria-hidden /> Approve all {qs.length}</button>
-                  <button type="button" className={btn('danger')} onClick={() => { setBack({ where: `batch:${b.id}`, ids: qs.map((q) => q.id) }); setReason(''); }}>Reject all</button>
+                  <button type="button" className={btn('approve')} onClick={() => approveAll(b.id)}><Check aria-hidden /> Approve all {qs.length}</button>
+                  <button type="button" className={btn('reject')} onClick={() => { setBack({ where: `batch:${b.id}`, ids: qs.map((q) => q.id) }); setReason(''); }}>Reject all</button>
                 </div>
               )}
             </div>
@@ -522,7 +522,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
                     </DialogDescription>
                     <div className="flex flex-wrap gap-2">
                       {rest.length > 0
-                        ? <button type="button" className={btn('mint')} onClick={() => { act(rest.map((q) => q.id), 'approved'); setReview(null); }}><Check aria-hidden /> Approve all {rest.length}</button>
+                        ? <button type="button" className={btn('approve')} onClick={() => { act(rest.map((q) => q.id), 'approved'); setReview(null); }}><Check aria-hidden /> Approve all {rest.length}</button>
                         : <button type="button" className={btn('dark')} onClick={close}>Done</button>}
                       <button type="button" className={btn('card')} onClick={undo}>Undo</button>
                     </div>
@@ -542,7 +542,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
                     <textarea id="review-why" rows={3} maxLength={500} value={reviewWhy} autoFocus onChange={(e) => setReviewWhy(e.target.value)}
                       className={cn(FIELD, 'resize-y py-2')} placeholder="e.g. The answers don't fit the gap in the Fill sentences." />
                     <div className="flex flex-wrap gap-2">
-                      <button type="submit" className={btn('danger')} disabled={!reviewWhy.trim()}>Reject {flagged.length}</button>
+                      <button type="submit" className={btn('reject')} disabled={!reviewWhy.trim()}>Reject {flagged.length}</button>
                       <button type="button" className={btn('card')} onClick={() => go({ phase: 'list' })}>Back</button>
                     </div>
                   </form>
@@ -558,7 +558,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <button type="button" className={btn('card')} onClick={() => { const ids = flagged.map((q) => q.id); clearNotes(ids); go({ phase: 'done', cleared: [...rv.cleared, ...ids] }); }}>Clear all</button>
-                      <button type="button" className={btn('danger')} onClick={() => { setReviewWhy(''); go({ phase: 'why' }); }}>Reject all</button>
+                      <button type="button" className={btn('reject')} onClick={() => { setReviewWhy(''); go({ phase: 'why' }); }}>Reject all</button>
                     </div>
                   </div>
                 )}
