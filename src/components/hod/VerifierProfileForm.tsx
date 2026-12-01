@@ -94,7 +94,7 @@ export function VerifierProfileForm({
         </p>
       ) : null}
       <div className="mt-3 flex flex-wrap gap-2">
-        <button type="submit" disabled={busy} className="tap-44 rounded-full bg-brand px-5 py-2 text-[14px] font-bold text-foreground disabled:opacity-40">
+        <button type="submit" disabled={busy} className="tap-44 rounded-full bg-brand px-5 py-2 text-[14px] font-bold text-brand-foreground disabled:opacity-40">
           {busy ? 'Saving...' : saveLabel}
         </button>
         <ActionButton tone="muted" onClick={onCancel} disabled={busy}>

@@ -21,7 +21,7 @@ export const THEME_CHOICES: ReadonlyArray<{ value: ThemeChoice; label: string }>
 ];
 
 /** Routes that stay light in phase 2. Kept as one regex so index.html can copy it verbatim. */
-export const STAFF_PATH_PATTERN = /^\/(checker|hod|admin|games|__sandbox)(\/|$)/;
+export const STAFF_PATH_PATTERN = /^\/(games|__sandbox)(\/|$)/;
 
 export function isStaffPath(pathname: string): boolean {
   return STAFF_PATH_PATTERN.test(pathname);

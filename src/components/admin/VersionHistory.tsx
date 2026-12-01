@@ -136,7 +136,7 @@ export function VersionHistory({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[14px] font-bold tabular-nums text-foreground">Version {row.version}</span>
                   {row.is_current ? (
-                    <span className="rounded-full bg-brand px-2 py-0.5 text-[11px] font-bold text-foreground">Current</span>
+                    <span className="rounded-full bg-brand px-2 py-0.5 text-[11px] font-bold text-brand-foreground">Current</span>
                   ) : null}
                   <span className="text-[12px] text-warm-secondary">{opWords(row.op)}</span>
                   <DebugFacts facts={{ sha256: row.content_sha256.slice(0, 12), source: row.source }} />

@@ -39,8 +39,8 @@ type Tone = 'alert' | 'plain' | 'good';
 
 const TONE: Record<Tone, { box: string; label: string; value: string; sub: string }> = {
   plain: { box: 'bg-muted', label: 'text-warm-label', value: 'text-foreground', sub: 'text-warm-meta' },
-  alert: { box: 'bg-rose-100', label: 'text-rose-900', value: 'text-rose-950', sub: 'text-rose-900' },
-  good: { box: 'bg-mint', label: 'text-[#24603D]', value: 'text-[#24603D]', sub: 'text-[#24603D]' },
+  alert: { box: 'bg-rose-100 dark:bg-rose-950/60', label: 'text-rose-900 dark:text-rose-200', value: 'text-rose-950 dark:text-rose-100', sub: 'text-rose-900 dark:text-rose-200' },
+  good: { box: 'bg-mint', label: 'text-[#24603D] dark:text-[#9FD8B5]', value: 'text-[#24603D] dark:text-[#9FD8B5]', sub: 'text-[#24603D] dark:text-[#9FD8B5]' },
 };
 
 function Tile({

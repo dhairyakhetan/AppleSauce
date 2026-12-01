@@ -745,7 +745,7 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
                       {g.lines.slice(0, LINE_CHIPS).map((line) => (
                         <button key={line} type="button" onClick={() => goTo(line)} aria-label={`Line ${line}: go to it`}
                           className={cn('rounded-full px-2 py-0.5 text-[12px] font-bold tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
-                            g.level === 'error' ? 'bg-destructive text-destructive-foreground hover:bg-destructive/85' : 'bg-brand text-foreground hover:bg-brand/85')}>
+                            g.level === 'error' ? 'bg-destructive text-destructive-foreground hover:bg-destructive/85' : 'bg-brand text-brand-foreground hover:bg-brand/85')}>
                           Line {line}
                         </button>
                       ))}
@@ -898,7 +898,7 @@ function SentBackPanel({ panelRef, alerts, open, setOpen, focus, onSeen, onDismi
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="back-h" className="flex flex-wrap items-center gap-2 text-[15px] font-bold text-foreground">
           {plural(list.length, 'question was', 'questions were')} sent back to you
-          {unseen.length > 0 && <span className="rounded-full bg-brand px-2 py-0.5 text-[12px] font-bold text-foreground">{unseen.length === list.length ? 'New' : `${unseen.length} new`}</span>}
+          {unseen.length > 0 && <span className="rounded-full bg-brand px-2 py-0.5 text-[12px] font-bold text-brand-foreground">{unseen.length === list.length ? 'New' : `${unseen.length} new`}</span>}
         </h2>
         <button type="button" className={btn('card')} aria-expanded={open} aria-controls="back-list" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'See why'}</button>
       </div>
@@ -927,7 +927,7 @@ function SentBackPanel({ panelRef, alerts, open, setOpen, focus, onSeen, onDismi
                 </button>
                 <p className="text-[12px] text-warm-meta">
                   {chapters.join(' · ')}{g.length === 1 && a.topic && ` · ${a.topic}`}
-                  {g.some((x) => fresh.has(x.id)) && <span className="ml-2 rounded-full bg-brand px-1.5 py-0.5 text-[11px] font-bold text-foreground">New</span>}
+                  {g.some((x) => fresh.has(x.id)) && <span className="ml-2 rounded-full bg-brand px-1.5 py-0.5 text-[11px] font-bold text-brand-foreground">New</span>}
                 </p>
                 {g.length === 1 ? (
                   <>

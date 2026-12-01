@@ -142,7 +142,8 @@ export function CornerMascot({
   }, [asleep, reduced]);
 
   const fill = tone === 'teachers' ? 'bg-brand' : 'bg-brand-blue';
-  const eyeWhite = tone === 'teachers' ? 'bg-foreground/[0.14]' : 'bg-white/30';
+  /* Solid eye whites and a fixed dark ink: bg-foreground flips to near-white in dark mode, which put a pale pupil on a pale eye. */
+  const eyeWhite = tone === 'teachers' ? 'bg-[#FCFAF7]' : 'bg-white';
   /* Teacher vs. student, at a glance: a graduation cap for the teachers
      panel, an open book for the papers/revision one. */
   const badge = tone === 'teachers' ? '🎓' : '📚';
@@ -199,7 +200,7 @@ export function CornerMascot({
         >
           <span
             ref={ref}
-            className="absolute left-1/2 top-1/2 h-[46%] w-[46%] rounded-full bg-foreground"
+            className="absolute left-1/2 top-1/2 h-[46%] w-[46%] rounded-full bg-[#1F1F1F]"
             style={{ transform: 'translate(-50%, -50%)' }}
           >
             {/* Glossy highlight — a flat pupil with no catchlight reads dead,
@@ -216,7 +217,7 @@ export function CornerMascot({
               for it. */}
           <span
             className={cn(
-              'absolute inset-0 transition-transform ease-settle motion-reduce:transition-none',
+              'absolute inset-0 border-b-[2.5px] border-[#1F1F1F]/75 transition-transform ease-settle motion-reduce:transition-none',
               blinking ? 'duration-[90ms]' : 'duration-[220ms]',
               fill,
               lidState,
@@ -268,7 +269,7 @@ export function CornerMascot({
             key={size}
             className={cn(
               'absolute font-black leading-none animate-z-float motion-reduce:animate-none motion-reduce:opacity-90',
-              tone === 'papers' ? 'text-white' : 'text-foreground/85',
+              tone === 'papers' ? 'text-brand-blue-deep' : 'text-foreground/85',
             )}
             style={{
               right: `${i * 7}px`,

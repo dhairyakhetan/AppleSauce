@@ -276,7 +276,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
                 {x.label}
                 {count > 0 && (
                   <>
-                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-[11px] font-bold tabular-nums text-foreground" aria-hidden="true">{count}</span>
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-[11px] font-bold tabular-nums text-brand-foreground" aria-hidden="true">{count}</span>
                     <span className="sr-only">{x.key === 'approve' ? `${count} waiting` : `${count} sent back to you`}</span>
                   </>
                 )}

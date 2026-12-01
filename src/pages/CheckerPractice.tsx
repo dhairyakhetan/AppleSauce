@@ -368,7 +368,7 @@ export function PracticeRound({ api, onRestart }: { api: PracticeApi; onRestart:
                     </p>
                   </div>
                 ) : (
-                  <div data-testid="practice-typed" data-tour="question" className="rounded-[12px] border border-warm-hairline bg-white p-4">
+                  <div data-testid="practice-typed" data-tour="question" className="rounded-[12px] border border-warm-hairline bg-white dark:bg-card p-4">
                     <MathText text={bodyDraft} className="break-words text-[17px] leading-relaxed text-foreground" />
                   </div>
                 )}

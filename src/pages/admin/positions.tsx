@@ -297,7 +297,7 @@ export function AdminPositionsPage({
             <button
               type="submit"
               disabled={adding || !email.trim()}
-              className={cn(adminPillClass('primary', 'md'), 'shrink-0 bg-brand text-foreground disabled:opacity-disabled')}
+              className={cn(adminPillClass('primary', 'md'), 'shrink-0 bg-brand text-brand-foreground disabled:opacity-disabled')}
             >
               <UserPlus className="h-4 w-4" aria-hidden />
               {adding ? 'Adding...' : 'Add'}
@@ -356,7 +356,7 @@ export function AdminPositionsPage({
             <AdminPillButton variant="secondary" size="sm" onClick={() => setChanging(null)} disabled={changeBusy}>
               Cancel
             </AdminPillButton>
-            <AdminPillButton variant="primary" size="sm" onClick={() => void submitChange()} busy={changeBusy} disabled={!changeTo} className="bg-brand text-foreground">
+            <AdminPillButton variant="primary" size="sm" onClick={() => void submitChange()} busy={changeBusy} disabled={!changeTo} className="bg-brand text-brand-foreground">
               {changeBusy ? 'Changing...' : 'Change position'}
             </AdminPillButton>
           </>
@@ -379,7 +379,7 @@ export function AdminPositionsPage({
                       value={p.key}
                       checked={changeTo === p.key}
                       onChange={() => setChangeTo(p.key)}
-                      className="mt-1 h-4 w-4 accent-[#1a1a1a]"
+                      className="mt-1 h-4 w-4 accent-[hsl(var(--brand))]"
                     />
                     <span>
                       <span className="block text-[14px] font-bold text-foreground">{p.label}</span>

@@ -27,10 +27,10 @@ describe('dark mode wiring', () => {
   });
 
   it('keeps staff screens light and public pages themed', () => {
-    for (const p of ['/checker', '/checker/practice', '/hod', '/admin/teachers', '/games', '/games/play']) {
+    for (const p of ['/games', '/games/play', '/__sandbox']) {
       expect(isStaffPath(p)).toBe(true);
     }
-    for (const p of ['/', '/past-papers', '/teacher/x', '/hodgepodge', '/gamesroom', '/admins']) {
+    for (const p of ['/', '/past-papers', '/teacher/x', '/checker', '/checker/practice', '/checker/help', '/hod', '/hod/pipeline', '/admin', '/admin/library/x', '/admin/checker-log/x', '/hodgepodge', '/gamesroom', '/admins']) {
       expect(isStaffPath(p)).toBe(false);
     }
   });

@@ -21,7 +21,7 @@ export const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, 
 const BTN =
   'tap-44 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-4 text-[14px] font-semibold transition-transform duration-150 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-disabled disabled:active:scale-100 [&_svg]:size-4 [&_svg]:shrink-0';
 const TONES = {
-  brand: 'bg-brand text-foreground',
+  brand: 'bg-brand text-brand-foreground',
   dark: 'bg-panel text-background',
   /** On a card. */
   quiet: 'bg-muted text-warm-prose hover:text-foreground',

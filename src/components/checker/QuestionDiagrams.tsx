@@ -69,7 +69,7 @@ export function QuestionDiagrams({
               onError={() => setBroken((s) => new Set(s).add(it.id))}
               className="block h-auto max-h-[30vh] w-auto max-w-full object-contain [@container(min-width:30rem)]:max-h-[min(30vh,14rem)]"
             />
-            <span aria-hidden="true" className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-white text-foreground shadow-sm">
+            <span aria-hidden="true" className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-white text-[#1F1F1F] shadow-sm">
               <Maximize2 className="h-3 w-3" />
             </span>
           </button>

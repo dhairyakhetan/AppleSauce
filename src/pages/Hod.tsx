@@ -282,7 +282,7 @@ export function HodPage({
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
             {isChecker ? (
-              <Link to="/checker" className={cn(CHIP, 'bg-brand text-foreground')}>
+              <Link to="/checker" className={cn(CHIP, 'bg-brand text-brand-foreground')}>
                 Go to My papers
               </Link>
             ) : null}
@@ -356,7 +356,7 @@ export function HodPage({
             >
               {t.label}
               {shown > 0 ? (
-                <span className="inline-flex h-[19px] min-w-[19px] items-center justify-center rounded-full bg-brand px-[5px] text-[11px] font-bold tabular-nums text-foreground">
+                <span className="inline-flex h-[19px] min-w-[19px] items-center justify-center rounded-full bg-brand px-[5px] text-[11px] font-bold tabular-nums text-brand-foreground">
                   <span aria-hidden>{tabBadgeText(t.key, shown)}</span>
                   <span className="sr-only">{`: ${t.key === 'send-to-ai' ? sendToAiBadgeLabel(aiWaiting) : tabBadgeLabel(t.key, countsQ.data, requestsWaiting, freePapers)}`}</span>
                 </span>

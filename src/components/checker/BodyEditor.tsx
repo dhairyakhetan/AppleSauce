@@ -286,7 +286,7 @@ export function BodyEditor({
             <button
               type="button"
               onClick={useWholeTextAsFormula}
-              className="tap-44 mt-2 rounded-full bg-white px-4 py-2 text-[13px] font-semibold text-foreground transition-transform duration-150 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              className="tap-44 mt-2 rounded-full bg-white dark:bg-card px-4 py-2 text-[13px] font-semibold text-foreground transition-transform duration-150 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
               Use the whole text as a formula
             </button>

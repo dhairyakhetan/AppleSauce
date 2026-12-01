@@ -160,7 +160,7 @@ export function PeoplePicker({
                     type="button"
                     onClick={() => void add(u.email ?? '', u.user_id)}
                     disabled={adding !== null}
-                    className={cn(adminPillClass('primary', 'sm'), 'shrink-0 bg-brand text-foreground disabled:opacity-disabled')}
+                    className={cn(adminPillClass('primary', 'sm'), 'shrink-0 bg-brand text-brand-foreground disabled:opacity-disabled')}
                   >
                     <UserPlus className="h-4 w-4" aria-hidden />
                     {adding === u.user_id ? 'Adding...' : actionLabel(u)}

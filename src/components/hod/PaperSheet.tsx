@@ -83,7 +83,7 @@ function DeskChips({ q }: { q: PreviewQuestion }) {
   if (q.state !== 'open' && !q.scanner_junk && !unstaged && !aiOnly) return null;
   return (
     <p className="mb-1.5 flex flex-wrap gap-1.5 font-sans" data-testid="desk-chips">
-      {q.state === 'open' ? <span className="rounded-full bg-brand px-2 py-0.5 text-[12px] font-bold text-foreground">{MARK_WORDS.open.chip}</span> : null}
+      {q.state === 'open' ? <span className="rounded-full bg-brand px-2 py-0.5 text-[12px] font-bold text-brand-foreground">{MARK_WORDS.open.chip}</span> : null}
       {aiOnly ? (
         <span className="rounded-full bg-brand-subtle px-2 py-0.5 text-[12px] font-bold text-foreground" data-testid="ai-only-chip" title="Passed by the AI with no person checking">
           {MARK_WORDS.ai_only.chip}
@@ -874,7 +874,7 @@ export function PaperSheet({
       <div className="mb-3 flex flex-wrap items-center gap-2" aria-label="Paper summary" data-testid="sheet-summary">
         <span className="rounded-full bg-muted px-3 py-1 text-[12px] font-semibold tabular-nums text-foreground">{counts.total} questions</span>
         <span className="rounded-full bg-muted px-3 py-1 text-[12px] font-semibold tabular-nums text-foreground">{counts.passed} passed</span>
-        {counts.open > 0 ? <span className="rounded-full bg-brand px-3 py-1 text-[12px] font-bold tabular-nums text-foreground">{counts.open} still open</span> : null}
+        {counts.open > 0 ? <span className="rounded-full bg-brand px-3 py-1 text-[12px] font-bold tabular-nums text-brand-foreground">{counts.open} still open</span> : null}
         {leftOut ? (
           <span className="rounded-full bg-brand-subtle px-3 py-1 text-[12px] font-bold tabular-nums text-foreground" data-testid="left-out-count">
             {leftOut}

@@ -157,7 +157,7 @@ const STEPS: Step[] = [
     ),
     body: 'Filter by subject, class, board and your part of Kolkata. Every teacher here is verified.',
     chipBg: 'bg-[#FCFAF7]',
-    chipInk: 'text-foreground',
+    chipInk: 'text-[#1F1F1F]',
   },
   {
     key: 'papers',
@@ -180,7 +180,7 @@ const STEPS: Step[] = [
     ),
     body: `Real question papers from real schools, with marks and chapters. The first ${FREE_PREVIEW_WORD} questions need no account at all.`,
     chipBg: 'bg-white',
-    chipInk: 'text-brand-blue-deep',
+    chipInk: 'text-[#2E3AD6]',
   },
   {
     key: 'direct',
@@ -202,7 +202,7 @@ const STEPS: Step[] = [
     ),
     body: 'You contact the teacher directly and they keep every rupee of their fee. Shikshaq takes no cut and sits in no middle.',
     chipBg: 'bg-white',
-    chipInk: 'text-foreground',
+    chipInk: 'text-[#1F1F1F]',
   },
 ];
 

@@ -123,7 +123,7 @@ function Meter({ row }: { row: TrustRow }) {
         <div className={cn('h-full rounded-full', met ? 'bg-emerald-500' : 'bg-brand')} style={{ width: `${fill}%` }} />
         <div className="absolute -top-1 w-0.5 bg-foreground" style={{ left: `${bar}%`, height: '1.125rem' }} aria-hidden />
       </div>
-      <p className={cn('mt-1 text-[12px] font-semibold', met ? 'text-[#24603D]' : 'text-warm-meta')} data-testid="trust-meter-status">
+      <p className={cn('mt-1 text-[12px] font-semibold', met ? 'text-[#24603D] dark:text-[#9FD8B5]' : 'text-warm-meta')} data-testid="trust-meter-status">
         {status}
       </p>
     </div>

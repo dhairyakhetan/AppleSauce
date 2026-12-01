@@ -238,7 +238,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload }: { api: GamesAp
               tab === t.key ? 'text-foreground' : 'text-warm-secondary hover:text-foreground')}>
             {t.label}
             <span className={cn('inline-flex h-[19px] min-w-[19px] items-center justify-center rounded-full px-[5px] text-[11px] font-bold tabular-nums',
-              t.key === 'pending' && c.pending > 0 ? 'bg-brand text-foreground' : 'bg-card text-warm-secondary')}>{c[t.key]}</span>
+              t.key === 'pending' && c.pending > 0 ? 'bg-brand text-brand-foreground' : 'bg-card text-warm-secondary')}>{c[t.key]}</span>
           </button>
         ))}
       </div>

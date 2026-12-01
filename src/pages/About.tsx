@@ -432,7 +432,7 @@ export default function About() {
                 ].map((pt) => (
                   <li
                     key={pt.head}
-                    className="flex animate-card-reveal gap-3 rounded-xl px-2 py-1.5 transition-colors duration-150 hover:bg-white/40 -mx-2"
+                    className="flex animate-card-reveal gap-3 rounded-xl px-2 py-1.5 transition-colors duration-150 hover:bg-white/40 dark:hover:bg-white/[0.06] -mx-2"
                   >
                     <span
                       aria-hidden="true"
@@ -475,7 +475,7 @@ export default function About() {
                 in by a student who had already sat it: a prelim, a half-yearly, whatever never
                 made it online otherwise, so the next batch would not have to hunt for it.
               </p>
-              <div className="mt-4 rounded-[18px] bg-muted p-4 transition-colors duration-150 hover:bg-white/60">
+              <div className="mt-4 rounded-[18px] bg-muted p-4 transition-colors duration-150 hover:bg-white/60 dark:hover:bg-white/[0.06]">
                 <p className="text-[14px] font-bold text-foreground">Where we draw the line</p>
                 <p className="mt-1 text-[14px] leading-[1.6] text-warm-secondary">
                   The questions belong to the schools that set them. Free to read, not to download

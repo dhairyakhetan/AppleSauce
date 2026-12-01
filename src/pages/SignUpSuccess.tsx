@@ -73,7 +73,7 @@ export default function SignUpSuccess() {
         <Logo size="nav" />
         <div className="flex flex-1 flex-col justify-center">
           <span className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-[#34B268]">
-            <Check className="h-[34px] w-[34px] text-white" strokeWidth={2.5} aria-hidden="true" />
+            <Check className="h-[34px] w-[34px] text-[#0B3D1F]" strokeWidth={2.5} aria-hidden="true" />
           </span>
           <h1 className="mt-[22px] font-display text-[34px] font-black leading-[1.02] tracking-[-0.045em] text-[#24603D] dark:text-[#9FD8B5]">
             {hasIntent ? 'Account ready.' : "You're in."}

@@ -79,6 +79,11 @@ export default function Join() {
           --join-role-purple-tint: #F0E4F6;
           --join-role-purple-icon: #9F53C6;
         }
+        /* Dark: a deep plum wash, like the mint card's dark tint, so the pale text above reads. */
+        .dark .join-page {
+          --join-role-purple-tint: #261C2D;
+          --join-role-purple-icon: #8C45B3;
+        }
       `}</style>
       <main>
         <BentoStack>

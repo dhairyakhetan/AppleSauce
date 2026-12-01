@@ -242,7 +242,7 @@ export function CheckerPage({
                 type="button"
                 data-testid="checker-sign-out"
                 onClick={() => void signOut().then(() => navigate('/auth?redirect=' + encodeURIComponent('/checker')))}
-                className="tap-44 inline-flex items-center rounded-full bg-brand px-5 text-[15px] font-bold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="tap-44 inline-flex items-center rounded-full bg-brand px-5 text-[15px] font-bold text-brand-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
                 Sign out and use another account
               </button>

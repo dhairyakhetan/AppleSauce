@@ -21,12 +21,12 @@ export function WordDiff({ before, after, className }: { before: string; after: 
         p.kind === 'same' ? (
           <span key={i}>{p.text}</span>
         ) : p.kind === 'removed' ? (
-          <del key={i} className="rounded-[2px] bg-[#F9E2E2] text-[#8C2A2A] decoration-[#8C2A2A]">
+          <del key={i} className="rounded-[2px] bg-[#F9E2E2] text-[#8C2A2A] decoration-[#8C2A2A] dark:bg-[#3A1F1F] dark:text-[#F5A3A3] dark:decoration-[#F5A3A3]">
             <span className="sr-only">removed: </span>
             {p.text}
           </del>
         ) : (
-          <ins key={i} className="rounded-[2px] bg-mint font-semibold text-[#24603D] no-underline">
+          <ins key={i} className="rounded-[2px] bg-mint font-semibold text-[#24603D] no-underline dark:text-[#9FD8B5]">
             <span className="sr-only">added: </span>
             {p.text}
           </ins>
