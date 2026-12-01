@@ -8,7 +8,7 @@ import { usableIn } from '@/lib/games/engine';
 import { asText, doubts, EXAMPLE, format, lineLevels, missing, problemsByRow, visibleIssues, type Issue } from '@/lib/games/format';
 import { chatbotPrompt, fixPrompt } from '@/lib/games/prompt';
 import { tidyText } from '@/lib/games/tidy';
-import { alreadyOnSite, chapterClash, contentProblem, describe as describeFile, describeAll, fingerprint, fixFilesPrompt, joinFiles, readDropped, siteOf } from '@/lib/games/subject-files';
+import { type Attached, describe as describeFile, describeAll, fingerprint, fixFilesPrompt, joinFiles, readDropped, siteOf, vetFiles } from '@/lib/games/subject-files';
 import { readSentFiles, rememberSentFiles } from '@/lib/games/sent-files';
 import { type BankQuestion, type ListChapter, type ListTopic, type Row } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
@@ -67,10 +67,16 @@ function scrollToEl(el: HTMLElement | null) {
 /** The fixed list of chapters, with their topics (no list while loading). */
 export interface Catalog { list?: ListChapter[]; error?: string }
 
-export function WriteQuestions({ api, canAttach, onSent, catalog, onRetryCatalog }: {
+export function WriteQuestions({ api, canAttach, active, onFilesChange, discard, onSent, catalog, onRetryCatalog }: {
   api: GamesApi;
   /** The moderator: the only person who can drop question files on the page. For anyone else a drop does nothing. */
   canAttach: boolean;
+  /** This part is the one on screen: files can only be dropped on it (parts stay mounted when left, hidden). */
+  active: boolean;
+  /** How many question files are attached now: the page above asks before this part is left while any are. */
+  onFilesChange: (n: number) => void;
+  /** Goes up each time the files are to be removed (the part was left); the text typed in the box stays. */
+  discard: number;
   /** Questions were sent: the counts elsewhere on the page go up. */
   onSent: () => void;
   /** Questions can only be sent for a chapter and topic on this list, under its names. */
@@ -299,8 +305,11 @@ export function WriteQuestions({ api, canAttach, onSent, catalog, onRetryCatalog
   const stray = problems.general.filter((x) => x.level === 'error');
   const ready = sendable.length;
   const stoppedSays = useLatch(stopped ? { broken: broken.length, mine: mine.length, stray: stray.length, ready } : null);
+  /** Question files dropped on the page: their text is the Questions box's text (as written), and while any are here the
+   * page shows them instead of the writing and checking sections. */
+  const [files, setFiles] = useState<{ name: string; text: string }[]>([]);
   // the text lives only on this page: closing or reloading it with questions not yet sent asks first
-  const unsaved = own.length > 0 && raw !== kept;
+  const unsaved = files.length > 0 || (own.length > 0 && raw !== kept);
   useEffect(() => {
     if (!unsaved) return;
     const ask = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
@@ -325,53 +334,66 @@ export function WriteQuestions({ api, canAttach, onSent, catalog, onRetryCatalog
       setSending(false);
     }
   };
-  /** Question files dropped on the page: their text is the Questions box's text (as written), and while any are here the
-   * page shows them instead of the writing and checking sections. */
-  const [files, setFiles] = useState<{ name: string; text: string }[]>([]);
   /** After dropped files were sent: how many questions with a problem were left out (they stay in the files on the person's computer). */
   const [leftOut, setLeftOut] = useState(0);
   /** Files turned away, each with its reason; they fade out by themselves (`Rejected`). */
   const [refused, setRefused] = useState<{ id: number; text: string }[]>([]);
   const refusals = useRef(0);
   const refuse = (texts: string[]) => setRefused((r) => [...r, ...texts.map((text) => ({ id: ++refusals.current, text }))]);
-  const takeFiles = async (picked: File[]) => {
-    if (!canAttach) return; // only the moderator's drop does anything
-    const { next, refused: no } = await readDropped(picked, files);
-    // No limit on how many. Each new file is turned away, quickest checks first, if it was sent from here unchanged
-    // (one short code compared), has no chapter or question or a name that isn't its chapters' code, has nothing new for
-    // the site (the chapters' counts are compared first, and only chapters with the same count question by question),
-    // or holds a chapter another attached file already holds.
-    const site = bankList ? siteOf(bankList) : null;
-    const sentBefore = readSentFiles();
-    const keep = files.slice();
-    const holders = new Map<string, string>();
-    for (const a of fileInfo) for (const id of a.chapterIds) holders.set(id, a.name);
-    for (const f of next) {
-      if (files.includes(f)) continue; // already here
-      if (sentBefore[f.name] && sentBefore[f.name] === fingerprint(f.text)) { no.push(`${f.name}: already sent. It is exactly the file you sent before, so it was left out.`); continue; }
-      const a = describeFile(f.name, f.text, catalog.list ?? null);
-      const bad = contentProblem(a);
-      if (bad) { no.push(bad); continue; }
-      if (site && alreadyOnSite(a, site)) { no.push(`${f.name}: already on the site. Its ${plural(a.questions, 'question')} in ${plural(a.chapterIds.length, 'chapter')} are exactly what the site has, so it was left out.`); continue; }
-      const clash = chapterClash(a, holders);
-      if (clash) { no.push(`${f.name}: chapter ${clash.chapter} is already in ${clash.file}, so it was left out.`); continue; }
-      const at = keep.findIndex((x) => x.name === f.name);
-      if (at >= 0) { for (const [id, name] of holders) if (name === f.name) holders.delete(id); keep[at] = f; } else keep.push(f);
-      for (const id of a.chapterIds) holders.set(id, f.name);
-    }
-    if (no.length) refuse(no);
-    if (keep.length !== files.length || keep.some((f, i) => f !== files[i])) { setFiles(keep); replaceAll(joinFiles(keep), `${plural(keep.length, 'file')} loaded`); }
+  /** The files and what the page knows, as they are right now: a drop that comes while another is being read must build on that one's result, not on the last drawn page. */
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  const live = useRef({ list: catalog.list ?? null, bank: bankList });
+  live.current = { list: catalog.list ?? null, bank: bankList };
+  /** Each file described once: the same file is not read again by the next drop, the list below or the send. */
+  const described = useRef(new Map<string, { text: string; list: ListChapter[] | null; a: Attached }>());
+  const one = (f: { name: string; text: string }) => {
+    const list = live.current.list;
+    const hit = described.current.get(f.name);
+    if (hit && hit.text === f.text && hit.list === list) return hit.a;
+    const a = describeFile(f.name, f.text, list);
+    described.current.set(f.name, { text: f.text, list, a });
+    return a;
   };
+  useEffect(() => { for (const k of [...described.current.keys()]) if (!files.some((f) => f.name === k)) described.current.delete(k); }, [files]);
+  const takeNow = async (picked: File[]) => {
+    const current = filesRef.current;
+    const { next, refused: no } = await readDropped(picked, current);
+    const { keep, refused: more } = vetFiles(current, next, { site: live.current.bank ? siteOf(live.current.bank) : null, sentBefore: readSentFiles(), one });
+    if (no.length || more.length) refuse([...no, ...more]);
+    if (keep.length !== current.length || keep.some((f, i) => f !== current[i])) { filesRef.current = keep; setFiles(keep); replaceAll(joinFiles(keep), `${plural(keep.length, 'file')} loaded`); }
+  };
+  /** Drops are taken one after the other: two at once (or "Add files" over a drop) would each start from the same list and the first would be lost. */
+  const dropQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const takeFiles = (picked: File[]) => {
+    if (!canAttach) return; // only the moderator's drop does anything
+    dropQueue.current = dropQueue.current.then(() => takeNow(picked)).catch(() => undefined);
+  };
+  useEffect(() => { onFilesChange(files.length); }, [files.length, onFilesChange]);
+  const discarded = useRef(discard);
+  useEffect(() => {
+    if (discard === discarded.current) return;
+    discarded.current = discard;
+    if (!filesRef.current.length) return;
+    filesRef.current = [];
+    setFiles([]);
+    setRefused([]);
+    setRaw(remember(''));
+    setExample(false);
+    setBatch((b) => b + 1);
+    setSent(null);
+  }, [discard]); // eslint-disable-line react-hooks/exhaustive-deps
   const dropFile = (i: number) => {
     const next = files.filter((_, k) => k !== i);
     setFiles(next);
     replaceAll(next.length ? joinFiles(next) : '', next.length ? 'File removed' : 'Files removed');
   };
-  const fileInfo = useMemo(() => describeAll(files, catalog.list ?? null), [files, catalog.list]);
+  const fileInfo = useMemo(() => describeAll(files, catalog.list ?? null, one), [files, catalog.list]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Dropped files are sent whole: every question without an error goes, the rest stay as written for the box. */
   const sendFiles = async () => {
     const skipped = broken.length;
     if (!(await send(sendable))) return; // a failed send keeps the files here, to try again
+    filesRef.current = [];
     rememberSentFiles(files.map((f) => ({ name: f.name, code: fingerprint(f.text) }))); // the same file dropped again is turned away at once
     // sent: the files are removed and the page goes back to Write questions, with the result under Send for approval
     setFiles([]);
@@ -590,11 +612,11 @@ export function WriteQuestions({ api, canAttach, onSent, catalog, onRetryCatalog
   return (
     <div className="flex flex-col gap-4">
 
-      <DropOverlay on allowed={canAttach} onFiles={(f) => void takeFiles(f)} />
+      <DropOverlay on={active} allowed={canAttach} onFiles={(f) => takeFiles(f)} />
       {files.length > 0 ? (
         <FilesPanel className={SECTION} info={fileInfo} refused={refused} onGone={(id) => setRefused((r) => r.filter((x) => x.id !== id))}
           sending={sending} ready={ready} withErrors={broken.length} canSend={!!listCheck} copied={done === 'files'}
-          onAdd={(f) => void takeFiles(f)} onRemove={dropFile} onSend={() => void sendFiles()}
+          onAdd={(f) => takeFiles(f)} onRemove={dropFile} onSend={() => void sendFiles()}
           onClear={() => { setFiles([]); replaceAll('', 'Files removed'); setSent(null); }}
           onCopy={() => void copy('files', fixFilesPrompt(fileInfo))}>
           {sendError && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">Couldn't send: {sendError}</p>}

@@ -146,8 +146,9 @@ export function describe(name: string, rawText: string, list: ListChapter[] | nu
 }
 
 /** Files together, one after the other with a blank line between; a subject named in two files is pointed out. */
-export function describeAll(files: { name: string; text: string }[], list: ListChapter[] | null): Attached[] {
-  const out = files.map((f) => describe(f.name, f.text, list));
+export function describeAll(files: { name: string; text: string }[], list: ListChapter[] | null, one: (f: { name: string; text: string }) => Attached = (f) => describe(f.name, f.text, list)): Attached[] {
+  // copies, so a result kept by `one` (a cache) is never changed by the warnings added here
+  const out = files.map((f) => { const a = one(f); return { ...a, warnings: [...a.warnings] }; });
   const seen = new Map<string, string>();
   for (const a of out) {
     if (!a.subject) continue;
@@ -215,6 +216,39 @@ export function chapterClash(a: Pick<Attached, 'name' | 'chapterIds'>, holders: 
     if (file && file !== a.name) return { chapter, file };
   }
   return null;
+}
+
+const count = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
+
+/**
+ * What a drop does with the files `readDropped` let through (`next`, after those already attached in `files`): each new one
+ * is turned away, quickest check first, or kept. Turned away: it was sent from this browser unchanged (`sentBefore`); it has no
+ * chapter or question, or a name that isn't its chapters' code; the site already has all of it (`site`); or a chapter in it
+ * is already in another attached file. `one` describes a file (a cache, so no file is read twice).
+ */
+export function vetFiles(
+  files: { name: string; text: string }[],
+  next: { name: string; text: string }[],
+  ctx: { site: Site | null; sentBefore: Record<string, string>; one: (f: { name: string; text: string }) => Attached },
+): { keep: { name: string; text: string }[]; refused: string[] } {
+  const refused: string[] = [];
+  const keep = files.slice();
+  const holders = new Map<string, string>();
+  for (const f of files) for (const id of ctx.one(f).chapterIds) holders.set(id, f.name);
+  for (const f of next) {
+    if (files.includes(f)) continue; // already here
+    if (ctx.sentBefore[f.name] && ctx.sentBefore[f.name] === fingerprint(f.text)) { refused.push(`${f.name}: already sent. It is exactly the file you sent before, so it was left out.`); continue; }
+    const a = ctx.one(f);
+    const bad = contentProblem(a);
+    if (bad) { refused.push(bad); continue; }
+    if (ctx.site && alreadyOnSite(a, ctx.site)) { refused.push(`${f.name}: already on the site. Its ${count(a.questions, 'question')} in ${count(a.chapterIds.length, 'chapter')} are exactly what the site has, so it was left out.`); continue; }
+    const clash = chapterClash(a, holders);
+    if (clash) { refused.push(`${f.name}: chapter ${clash.chapter} is already in ${clash.file}, so it was left out.`); continue; }
+    const at = keep.findIndex((x) => x.name === f.name);
+    if (at >= 0) { for (const [id, name] of holders) if (name === f.name) holders.delete(id); keep[at] = f; } else keep.push(f);
+    for (const id of a.chapterIds) holders.set(id, f.name);
+  }
+  return { keep, refused };
 }
 
 // ---------------------------------------------------------------- against what the site already has

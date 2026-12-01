@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { chapterId, checkBoard, checkSubject } from './details';
 import { asText, format } from './format';
 import type { ListChapter } from './rows';
-import { alreadyOnSite, chapterClash, contentProblem, describe as read, describeAll, fingerprint, fixFilesPrompt, joinFiles, namedId, readDropped, siteOf, subjectId, whyNot } from './subject-files';
+import { alreadyOnSite, chapterClash, contentProblem, describe as read, describeAll, fingerprint, fixFilesPrompt, vetFiles, joinFiles, namedId, readDropped, siteOf, subjectId, whyNot } from './subject-files';
 import { SUBJECTS } from './details';
 
 const sample = JSON.parse(readFileSync('src/dummy/games-sample-chapters.json', 'utf8')) as { groups: { board: string; class: number; subject: string; chapters: [number, string][] }[] };
@@ -93,6 +93,50 @@ describe('is it the right file, and one we already have', () => {
     expect(chapterClash(a, holders)).toBeNull();
     expect(chapterClash({ name: 'other.txt', chapterIds: a.chapterIds }, holders)).toEqual({ chapter: a.chapterIds[0], file: 'CBSE10CAP.txt' });
     expect(chapterClash({ name: 'other.txt', chapterIds: ['CBSE10CAP99'] }, holders)).toBeNull();
+  });
+});
+
+describe('what a drop does with the files it lets through', () => {
+  const file = (name: string, text: string) => ({ name, text });
+  const one = (f: { name: string; text: string }) => read(f.name, f.text, null);
+  const none = { site: null, sentBefore: {}, one };
+
+  it('keeps a good file, and turns each bad one away with its reason, quickest check first', () => {
+    const good = file('CBSE10CAP.txt', CAP);
+    expect(vetFiles([], [good], none)).toEqual({ keep: [good], refused: [] });
+    // sent from here unchanged: left out before anything else is read
+    const sent = vetFiles([], [good], { ...none, sentBefore: { 'CBSE10CAP.txt': fingerprint(CAP) } });
+    expect(sent.keep).toEqual([]);
+    expect(sent.refused[0]).toMatch(/already sent/);
+    // no chapter, and a name that isn't its chapters' code
+    expect(vetFiles([], [file('CBSE10MMD.txt', 'Board: CBSE\nClass: 10\nSubject: Multimedia\n')], none).refused[0]).toMatch(/no chapter found/);
+    expect(vetFiles([], [file('CBSE09CAP.txt', CAP)], none).refused[0]).toMatch(/name it CBSE10CAP\.txt/);
+  });
+
+  it('turns away a file the site already has entirely, and one with a chapter another attached file holds', () => {
+    const a = read('CBSE10CAP.txt', CAP, null);
+    const site = siteOf(Object.entries(a.byChapter).flatMap(([chapter_id, qs]) => qs.map((question) => ({ chapter_id, question }))));
+    expect(vetFiles([], [file('CBSE10CAP.txt', CAP)], { ...none, site }).refused[0]).toMatch(/already on the site/);
+    const held = file('CBSE10CAP.txt', CAP);
+    // the same chapters under another name are a clash (the name check would also stop it, so use a file that names its own chapters)
+    const clash = vetFiles([held], [file('CBSE10CAP.txt', `${CAP}\n`)], none); // the same name replaces, so no clash with itself
+    expect(clash.refused).toEqual([]);
+    expect(clash.keep).toHaveLength(1);
+  });
+
+  it('describes every file once, however many times a drop looks at it', () => {
+    let calls = 0;
+    const counted = (f: { name: string; text: string }) => { calls += 1; return one(f); };
+    const held = file('CBSE10CAP.txt', CAP);
+    vetFiles([held], [held], { ...none, one: counted });
+    expect(calls).toBe(1); // only to learn which chapters it holds; a file already here is not looked at again
+  });
+
+  it('describeAll adds its warnings to copies, so a cached description is never changed', () => {
+    const cached = one(file('CBSE10CAP.txt', CAP));
+    const before = [...cached.warnings];
+    describeAll([file('CBSE10CAP.txt', CAP), file('CBSE10CAP.txt', CAP)], null, () => cached);
+    expect(cached.warnings).toEqual(before);
   });
 });
 

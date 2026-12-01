@@ -82,6 +82,9 @@ export const SITE_UPDATES: SiteUpdate[] = [
       "Anyone who was not the moderator could drop files on Write questions. Now a drop does nothing for them.",
       "A file whose name did not match its chapters used to be loaded with a warning. Now it is left out with the name to use instead.",
       "A file still named (unverified), which means it has not finished being checked, could be dropped. Now it is left out, with the name to give it once it is checked.",
+      "Leaving Write questions with files dropped on it used to keep them without asking. Now it asks Do you want to close this page, and the files are removed if you leave, so they have to be dropped again.",
+      "Dropping two sets of files one right after the other could lose the first set. Now they are taken one after the other and none is lost.",
+      "Dragging files over another part of the games site, such as Approve questions, put them on the hidden Write questions page. Now a drop only works on Write questions.",
     ],
   },
   {

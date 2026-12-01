@@ -3,11 +3,12 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { BentoPanel, BentoStack } from '@/components/layout/PageContainer';
 import { ApproveQuestions } from '@/components/games/ApproveQuestions';
 import { Chapters } from '@/components/games/Chapters';
-import { btn, useEnter, useSmoothLayout } from '@/components/games/helpers';
+import { btn, useEnter, useLatch, useSmoothLayout } from '@/components/games/helpers';
 import { LoadFailed, SlidingPill } from '@/components/games/shared';
 import { Team } from '@/components/games/Team';
 import { TryGames } from '@/components/games/TryGames';
 import { WriteQuestions } from '@/components/games/WriteQuestions';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { useAuth } from '@/lib/auth-context';
 import { isDummyMode } from '@/lib/dummy-mode';
@@ -155,6 +156,33 @@ export function GamesPage({ api, dummy = false, banner, me }: {
   // a send can add topics to a chapter whose topics are open, and changes the count waiting
   const sent = useCallback(() => { recount(); setCatalogTry((n) => n + 1); }, [recount]);
 
+  /*
+   * Question files dropped on Write questions live only there. Leaving it (a tab, or any link that goes elsewhere) asks first, and the
+   * files are removed once it is left, so they have to be dropped again. A drop on any other part does nothing (Write is hidden then).
+   */
+  const [fileCount, setFileCount] = useState(0);
+  const [discard, setDiscard] = useState(0);
+  /** Where the person was heading and how many files they would lose (kept, so the words stay while the box closes). */
+  const [leaving, setLeaving] = useState<{ to: string; n: number } | null>(null);
+  const said = useLatch(leaving);
+  const lost = useRef(0);
+  lost.current = fileCount;
+  useEffect(() => {
+    if (!fileCount || part !== 'write') return;
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!a || a.target === '_blank' || a.origin !== location.origin || a.pathname === pathname) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setLeaving({ to: a.pathname + a.search + a.hash, n: lost.current });
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [fileCount, part, pathname]);
+  // left some other way (the back button): the files go all the same
+  useEffect(() => { if (fileCount && part !== 'write') setDiscard((n) => n + 1); }, [fileCount, part]);
+
   // a part stays mounted once opened
   const [opened, setOpened] = useState<Set<Part>>(new Set());
   const here = part && r && GAMES_PARTS.find((x) => x.key === part)!.may(r) ? part : null;
@@ -219,7 +247,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
   }
 
   const parts: Record<Part, () => ReactNode> = {
-    write: () => <WriteQuestions api={api} canAttach={moderator} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
+    write: () => <WriteQuestions api={api} canAttach={moderator} active={here === 'write'} onFilesChange={setFileCount} discard={discard} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
     approve: () => <ApproveQuestions api={api} onWaiting={setWaiting} canDownload={r === 'admin'} catalog={catalog.list} me={{ email, member: r === 'member' }} holdBack={dummy} />,
     play: () => <TryGames api={api} />,
     team: () => <Team api={api} me={email} canManage={r === 'admin'} />,
@@ -254,6 +282,19 @@ export function GamesPage({ api, dummy = false, banner, me }: {
       {[...opened].map((k) => (
         <div key={k} ref={k === here ? attachPart : undefined} hidden={k !== here}>{parts[k]()}</div>
       ))}
+
+      <Dialog open={leaving !== null} onOpenChange={(o) => { if (!o) setLeaving(null); }}>
+        <DialogContent className="max-w-md rounded-2xl bg-card">
+          <DialogTitle className="pr-8">Do you want to close this page?</DialogTitle>
+          <DialogDescription>
+            You dropped {said?.n === 1 ? '1 file' : `${said?.n ?? 0} files`} on Write questions. If you leave, {said?.n === 1 ? 'it is' : 'they are'} removed and you will need to drop {said?.n === 1 ? 'it' : 'them'} again.
+          </DialogDescription>
+          <div className="flex flex-col gap-2 sm:flex-row-reverse">
+            <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => setLeaving(null)}>Stay on this page</button>
+            <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => { const to = leaving?.to; setLeaving(null); if (to) navigate(to); }}>Leave and remove the files</button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Shell>
   );
 }

@@ -99,6 +99,52 @@ test('a file still named (unverified) is turned away, and loads once it has its 
   await expect(page.getByRole('heading', { name: 'Your files' })).toBeVisible();
 });
 
+test('two drops one right after the other both keep their files', async ({ page }) => {
+  await openPage(page);
+  const rows = page.locator('#files-h ~ ul > li');
+  // both are dropped before the first has been read
+  await page.evaluate(async (files) => {
+    const drop = (f: { name: string; text: string }) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([f.text], f.name, { type: 'text/plain' }));
+      for (const type of ['dragenter', 'dragover', 'drop']) window.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+    };
+    files.forEach(drop);
+  }, [sample('CBSE10CAP.txt'), sample('CBSE10MMD.txt')]);
+  await expect(rows).toHaveCount(2);
+});
+
+test('leaving Write questions with files dropped asks first, and the files are gone when it is left', async ({ page }) => {
+  await openPage(page);
+  await drop(page, [sample('CBSE10CAP.txt')]);
+  await expect(page.getByRole('heading', { name: 'Your files' })).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'Games team' });
+  // Stay: nothing changes
+  await nav.getByRole('link', { name: /^Try the games/ }).click();
+  const ask = page.getByRole('dialog', { name: 'Do you want to close this page?' });
+  await expect(ask).toContainText('1 file');
+  await ask.getByRole('button', { name: 'Stay on this page' }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Your files' })).toBeVisible();
+  // Leave: it goes, and the files must be dropped again
+  await nav.getByRole('link', { name: /^Try the games/ }).click();
+  await ask.getByRole('button', { name: 'Leave and remove the files' }).click();
+  await expect(page.getByRole('heading', { name: 'Try the games' })).toBeVisible();
+  await nav.getByRole('link', { name: /^Write questions/ }).click(); // no files now, so no question
+  await expect(page.getByRole('heading', { name: 'Write questions' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your files' })).toHaveCount(0);
+  await expect(ask).toHaveCount(0);
+});
+
+test('files dropped on another part of the games site are not taken by the hidden Write questions', async ({ page }) => {
+  await openPage(page); // opens Write, so it stays mounted
+  await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: /^Try the games/ }).click();
+  await drop(page, [sample('CBSE10CAP.txt')]);
+  await expect(page.getByText('Drop files here')).toHaveCount(0);
+  await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: /^Write questions/ }).click();
+  await expect(page.getByRole('heading', { name: 'Your files' })).toHaveCount(0);
+});
+
 test('for anyone but the moderator a drop does nothing at all', async ({ page }) => {
   await openPage(page);
   await page.getByRole('button', { name: 'Member', exact: true }).click();
