@@ -360,6 +360,7 @@
     --mosaic-mint-text: 168 50% 78%;
     --mosaic-purple-bg: 262 16% 17%;
     --mosaic-purple-text: 262 60% 84%;
+    --games-topic-text: 262 60% 80%;      /* /games Questions box: Topic lines, 8:1 on the card */
 
     --success: #4CAF50;
     --success-subtle-bg: #1B2A20;

@@ -74,6 +74,8 @@
 .games-c0 { --pair: var(--success); }
 .games-c1 { --pair: hsl(var(--brand-blue)); }
 .games-c2 { --pair: hsl(var(--mosaic-purple-text)); }
+/* Dark: the plain brand blue is a mid blue there, too dark for the card-coloured badge text on it, so this pair takes the light indigo. */
+.dark .games-c1 { --pair: hsl(var(--brand-blue-deep)); }
 .games-c3 { --pair: hsl(var(--brand-deep)); }
 .games-c4 { --pair: hsl(var(--mosaic-blue-text)); }
 .games-c5 { --pair: hsl(var(--mosaic-mint-text)); }

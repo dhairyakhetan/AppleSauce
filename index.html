@@ -11,7 +11,7 @@
       (function () {
         try {
           var d = document.documentElement;
-          if (/^\/(games|__sandbox)(\/|$)/.test(location.pathname)) return;
+          if (/^\/(__sandbox)(\/|$)/.test(location.pathname)) return;
           var t = null;
           try { t = localStorage.getItem('shikshaq-theme'); } catch (e) {}
           if (t !== 'light' && t !== 'dark') t = 'system';

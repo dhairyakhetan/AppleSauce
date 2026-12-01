@@ -7,8 +7,8 @@
    flashes white; it repeats STAFF_PATH_PATTERN and the key by hand, and
    theme.test.ts proves the two copies still agree.
 
-   Staff screens (checker, HOD desk, admin, games) are phase 2: they stay
-   light whatever the visitor picked, until each one has been converted. */
+   Phase 2 (1 Dec 2026): the checker, HOD desk, admin and games screens are
+   themed too. Only the developer sandbox stays light. */
 
 export const THEME_STORAGE_KEY = 'shikshaq-theme';
 
@@ -20,8 +20,8 @@ export const THEME_CHOICES: ReadonlyArray<{ value: ThemeChoice; label: string }>
   { value: 'system', label: 'Same as my phone' },
 ];
 
-/** Routes that stay light in phase 2. Kept as one regex so index.html can copy it verbatim. */
-export const STAFF_PATH_PATTERN = /^\/(games|__sandbox)(\/|$)/;
+/** Routes that stay light (only the developer sandbox now). Kept as one regex so index.html can copy it verbatim. */
+export const STAFF_PATH_PATTERN = /^\/(__sandbox)(\/|$)/;
 
 export function isStaffPath(pathname: string): boolean {
   return STAFF_PATH_PATTERN.test(pathname);

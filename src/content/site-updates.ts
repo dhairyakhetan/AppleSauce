@@ -3,6 +3,41 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "dark-mode-every-screen",
+    date: "2026-12-01",
+    title: "Dark mode now covers every screen",
+    summary: "The dark look now works on the checker, the HOD desk, the admin pages and the games site too, and a handful of pages that were hard to read in dark are fixed.",
+    area: "site",
+    audience: "everyone",
+    features: [
+      {
+        title: "Dark mode for the whole team",
+        body: "Checkers, HODs, admins and the games team no longer get a bright white screen at night. Every team screen follows the same Light, Dark or Same as my phone choice as the rest of the site.",
+        steps: [
+          "Open the menu on your phone, or look at the top bar on a computer.",
+          "Tap Dark next to Theme.",
+          "Open the checker, the HOD desk, the admin pages or the games site: they now match.",
+        ],
+        where: "Every team screen, using the Theme choice in the menu and footer",
+        cta: { label: "See the site", to: "/" },
+        mockup: { kind: "phone", title: "Theme", lines: ["Light", "Dark", "Same as my phone"], action: "Dark" },
+      },
+    ],
+    fixes: [
+      "The green Delete means delete card on the privacy and terms pages used to show dark green words on a dark green card in dark mode. Now the words are light and easy to read.",
+      "The white Free to contact tag in the welcome tour used to have almost white words. Now the words are dark.",
+      "The Z z z above the sleeping Past papers face used to be white and vanish on the light card. Now they are blue in both looks, and the closed eyes show clearly.",
+      "The fourth card on the Join page (Values) used to stay pale in dark mode with pale words. Now it has a dark plum look with readable words.",
+      "A row you pointed at in How we work on the About page used to turn grey in dark mode and its words were hard to read. Now it only gets a soft lift.",
+      "The Show me papers in subject and class line at the bottom of several pages used to be too faint in dark mode. Now its words and buttons are dark on the orange side and white on the blue side.",
+      "Orange buttons and badges on the checker, HOD desk, admin, games and filter panel used to have light words in dark mode. Now they use dark words that are easy to read.",
+      "Several small buttons on the checker used to be white with near white words in dark mode. Now they follow the dark look, while the pictures of papers keep a white page behind them.",
+      "Coloured status labels and bars on the pipeline and paper registry pages used to stay as bright pale blocks in dark mode. Now they have a dark version.",
+      "The tick on the sign up success page used to be white on green and hard to see. Now it is dark green.",
+      "The Topic lines in the games Questions box and one of the matching game colours were hard to see in dark mode. Now they are clear.",
+    ],
+  },
+  {
     id: "pr-162",
     pr: 162,
     date: "2026-11-30",
