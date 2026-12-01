@@ -174,7 +174,9 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
   // while a pick is typing its line in, everything that reads the text (the checks, the dropdowns, the problem list)
   // reads the finished text, so a half-typed "Board: CB" never shows an error for a moment
   const settledText = animating && typing.current ? typing.current.final : raw;
-  const text = useDeferredValue(settledText);
+  const deferred = useDeferredValue(settledText);
+  // emptied (files removed, Clear): empty at once, not the old text for one more draw, which would build every old row again
+  const text = settledText === '' ? '' : deferred;
   const { rows, issues: formatIssues } = useMemo(() => format(text), [text]);
   /** Moving the cursor to another line ends "still typing" there; arriving on a line shows its problems. */
   const moveCaret = (line: number) => {
@@ -624,7 +626,9 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
         </FilesPanel>
       ) : <Rejected items={refused} onGone={(id) => setRefused((r) => r.filter((x) => x.id !== id))} />}
 
-      <div className={cn('grid grid-cols-1 items-start gap-4 lg:grid-cols-2', files.length > 0 && 'hidden')}>
+      {/* With files attached none of this is built: it was only hidden, and still drawn every question of every file again on each change of page */}
+      {files.length === 0 && (<>
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         <section className={SECTION} aria-labelledby="in-h">
           <h2 id="in-h" className="text-[15px] font-bold text-foreground">1. Write</h2>
           {/* Chapter gets a row of its own: its names are long. With the list of chapters loaded, the four are dropdowns of
@@ -706,7 +710,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
 
           <div className="flex flex-col gap-1.5">
             <label htmlFor="q" className="text-[12px] font-semibold text-warm-secondary">Questions</label>
-            <Editor value={raw} hidden={files.length > 0} readOnly={animating} onChange={(t) => { if (!t.trim()) keep.current = {}; setRaw(t); }} onPaste={(all) => { setBatch((b) => b + 1); if (all) { setExample(false); keep.current = {}; } }} onTyping={typedOn} issues={issues} boxRef={box} caret={caret} setCaret={moveCaret} onTopLine={followBox} autoFix={autoFix} />
+            <Editor value={raw} readOnly={animating} onChange={(t) => { if (!t.trim()) keep.current = {}; setRaw(t); }} onPaste={(all) => { setBatch((b) => b + 1); if (all) { setExample(false); keep.current = {}; } }} onTyping={typedOn} issues={issues} boxRef={box} caret={caret} setCaret={moveCaret} onTopLine={followBox} autoFix={autoFix} />
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" ref={exampleBtn} className={btn('card')} onClick={() => (own.length ? setAskExample(true) : loadExample())}>Try an example</button>
@@ -773,10 +777,10 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
       </div>
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <div className={cn(SECTION, files.length > 0 && 'hidden')}>
+        <div className={SECTION}>
           <GamePreview rows={playable} />
         </div>
-        <form className={cn(SECTION, 'lg:sticky lg:top-24', files.length > 0 && 'hidden')} onSubmit={(e) => { e.preventDefault(); trySend(); }}>
+        <form className={cn(SECTION, 'lg:sticky lg:top-24')} onSubmit={(e) => { e.preventDefault(); trySend(); }}>
           <h2 className="text-[15px] font-bold text-foreground">4. Send for approval</h2>
           {examples > 0 && (
             <p className="rounded-2xl bg-brand-subtle px-4 py-3 text-[14px] text-foreground" role="status">
@@ -848,6 +852,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
           </DialogContent>
         </Dialog>
       </div>
+      </>)}
 
       <div className="mt-4"><Guide /></div>
 
@@ -955,10 +960,8 @@ function fixedLines(old: string, next: string): string[] {
   return out;
 }
 
-function Editor({ value, hidden, readOnly, onChange, onPaste, onTyping, issues, boxRef, caret, setCaret, onTopLine, autoFix }: {
+function Editor({ value, readOnly, onChange, onPaste, onTyping, issues, boxRef, caret, setCaret, onTopLine, autoFix }: {
   value: string;
-  /** The box is out of sight (question files are showing instead): its coloured copy isn't drawn, which for thousands of lines takes seconds. */
-  hidden?: boolean;
   /** A pick or topic button is typing its line in. */
   readOnly?: boolean;
   onChange: (v: string) => void;
@@ -1095,7 +1098,7 @@ function Editor({ value, hidden, readOnly, onChange, onPaste, onTyping, issues, 
       <div className="games-editor">
         <div className="games-backdrop" ref={back} aria-hidden="true">
           <div className="games-backdrop-in">
-            {(hidden ? [] : value.split('\n')).map((l, i) => {
+            {value.split('\n').map((l, i) => {
               const level = levels.get(i + 1);
               const body = l.trim();
               const nl = i > 0 ? '\n' : '';

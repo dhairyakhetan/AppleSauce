@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { chapterId, checkBoard, checkSubject } from './details';
 import { asText, format } from './format';
 import type { ListChapter } from './rows';
-import { alreadyOnSite, chapterClash, contentProblem, describe as read, describeAll, fingerprint, fixFilesPrompt, vetFiles, joinFiles, namedId, readDropped, siteOf, subjectId, whyNot } from './subject-files';
+import { chapterClash, contentProblem, describe as read, describeAll, fingerprint, fixFilesPrompt, vetFiles, joinFiles, namedId, readDropped, siteOf, subjectId, whyNot } from './subject-files';
 import { SUBJECTS } from './details';
 
 const sample = JSON.parse(readFileSync('src/dummy/games-sample-chapters.json', 'utf8')) as { groups: { board: string; class: number; subject: string; chapters: [number, string][] }[] };
@@ -113,13 +113,21 @@ describe('what a drop does with the files it lets through', () => {
     expect(vetFiles([], [file('CBSE09CAP.txt', CAP)], none).refused[0]).toMatch(/name it CBSE10CAP\.txt/);
   });
 
-  it('turns away a file the site already has entirely, and one with a chapter another attached file holds', () => {
-    const a = read('CBSE10CAP.txt', CAP, null);
-    const site = siteOf(Object.entries(a.byChapter).flatMap(([chapter_id, qs]) => qs.map((question) => ({ chapter_id, question }))));
-    expect(vetFiles([], [file('CBSE10CAP.txt', CAP)], { ...none, site }).refused[0]).toMatch(/already on the site/);
+  it('a subject the site already has questions for is turned away from its name alone, without reading the file', () => {
+    const site = siteOf([{ chapter_id: 'CBSE10CAP02' }, { chapter_id: 'CBSE10CAP02' }]);
+    let described = 0;
+    const counted = (f: { name: string; text: string }) => { described += 1; return one(f); };
+    const r = vetFiles([], [file('CBSE10CAP.txt', CAP), file('cbse10cap.txt', CAP)], { ...none, site, one: counted });
+    expect(r.keep).toEqual([]);
+    expect(r.refused).toEqual(['CBSE10CAP.txt: the site already has 2 questions for CBSE10CAP, so the whole file was left out.', 'cbse10cap.txt: the site already has 2 questions for CBSE10CAP, so the whole file was left out.']);
+    expect(described).toBe(0);
+    // another subject is not affected
+    expect(vetFiles([], [file('CBSE10MMD.txt', CAP.replace('Computer Applications', 'Multimedia'))], { ...none, site }).refused.join(' ')).not.toMatch(/already has/);
+  });
+
+  it('the same name replaces, so a changed file is no clash with itself', () => {
     const held = file('CBSE10CAP.txt', CAP);
-    // the same chapters under another name are a clash (the name check would also stop it, so use a file that names its own chapters)
-    const clash = vetFiles([held], [file('CBSE10CAP.txt', `${CAP}\n`)], none); // the same name replaces, so no clash with itself
+    const clash = vetFiles([held], [file('CBSE10CAP.txt', `${CAP}\n`)], none);
     expect(clash.refused).toEqual([]);
     expect(clash.keep).toHaveLength(1);
   });
@@ -191,33 +199,11 @@ describe('putting the files in the box', () => {
   });
 });
 
-describe('against what the site already has', () => {
-  const file = read('CBSE10CAP.txt', CAP, list);
-  const bankOf = (chapters: number[], keep = (_q: string) => true) => Object.entries(file.byChapter)
-    .filter(([id]) => chapters.includes(Number(id.slice(-2))))
-    .flatMap(([id, qs]) => qs.filter(keep).map((question) => ({ chapter_id: id, question })));
-
-  it('a file whose chapters are all on the site with the same questions is turned away', () => {
-    expect(alreadyOnSite(file, siteOf(bankOf([1, 2, 3])))).toBe(true);
-  });
-
-  it('a chapter the site lacks, or has a different number of questions for, keeps the file, without reading any text', () => {
-    expect(alreadyOnSite(file, siteOf(bankOf([1, 2])))).toBe(false); // chapter 3 is new
-    expect(alreadyOnSite(file, siteOf(bankOf([1, 2, 3]).slice(1)))).toBe(false); // one fewer
-    const site = siteOf(bankOf([1, 2, 3]).slice(1));
-    let read = 0;
-    const spy = { counts: site.counts, texts: (id: string) => { read += 1; return site.texts(id); } };
-    expect(alreadyOnSite(file, spy)).toBe(false);
-    expect(read).toBe(0); // the first chapter's count already differs
-  });
-
-  it('the same number of questions with different wording is not the same', () => {
-    const changed = bankOf([1, 2, 3]).map((q, i) => (i === 4 ? { ...q, question: 'something else entirely' } : q));
-    expect(alreadyOnSite(file, siteOf(changed))).toBe(false);
-  });
-
-  it('a file with no chapters is never "already there"', () => {
-    expect(alreadyOnSite(read('CBSE10CAP.txt', 'hello', list), siteOf([]))).toBe(false);
+describe('what the site holds', () => {
+  it('counts approved questions by chapter and by subject', () => {
+    const site = siteOf([{ chapter_id: 'CBSE10CAP01' }, { chapter_id: 'CBSE10CAP01' }, { chapter_id: 'CBSE10CAP03' }, { chapter_id: 'ICSE09BIO02' }, { chapter_id: null }]);
+    expect([...site.counts]).toEqual([['CBSE10CAP01', 2], ['CBSE10CAP03', 1], ['ICSE09BIO02', 1]]);
+    expect([...site.subjects]).toEqual([['CBSE10CAP', 3], ['ICSE09BIO', 1]]);
   });
 });
 
@@ -255,17 +241,13 @@ describe('the same file again', () => {
 });
 
 describe('with the dummy site\'s own approved questions', () => {
-  it('a file written from a chapter the site already has, exactly, is turned away; one more question and it is kept', async () => {
+  it('a file for a subject the site has approved questions in is turned away from its name', async () => {
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
     const { createFakeGamesApi } = await import('../../dummy/games-fake-api');
     const bank = await createFakeGamesApi(false, false).loadQuestionBank();
-    const first = bank[0];
-    const same = bank.filter((q) => q.chapter_id === first.chapter_id);
-    const text = asText(same);
-    const a = read(`${first.chapter_id!.slice(0, -2)}.txt`, text, null);
-    expect(a.byChapter[first.chapter_id!]).toHaveLength(same.length);
-    expect(alreadyOnSite(a, siteOf(bank))).toBe(true);
-    const more = read('x.txt', `${text}\nQ: A brand new question about something else entirely\nA: Zebra\nFill: The striped animal is a ___ in the savannah.\nWrong: Lion; Giraffe; Rhino\nLevel: easy\n`, null);
-    expect(alreadyOnSite(more, siteOf(bank))).toBe(false);
+    const code = bank[0].chapter_id!.slice(0, -2);
+    const r = vetFiles([], [{ name: `${code}.txt`, text: 'unused' }], { site: siteOf(bank), sentBefore: {}, one: () => { throw new Error('read'); } });
+    expect(r.keep).toEqual([]);
+    expect(r.refused[0]).toMatch(new RegExp(`^${code}\\.txt: the site already has \\d+ questions? for ${code}`));
   });
 });

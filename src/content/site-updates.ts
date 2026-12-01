@@ -85,6 +85,8 @@ export const SITE_UPDATES: SiteUpdate[] = [
       "Leaving Write questions with files dropped on it used to keep them without asking. Now it asks Do you want to close this page, and the files are removed if you leave, so they have to be dropped again.",
       "Dropping two sets of files one right after the other could lose the first set. Now they are taken one after the other and none is lost.",
       "Dragging files over another part of the games site, such as Approve questions, put them on the hidden Write questions page. Now a drop only works on Write questions.",
+      "Moving to another part of the games site with a lot of files dropped used to freeze the page for several seconds. Now the question appears at once and leaving takes under a second.",
+      "A file for a subject the site already has questions in is now left out straight away from its name, without being read, so a big drop of repeats is quick.",
     ],
   },
   {

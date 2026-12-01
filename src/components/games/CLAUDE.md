@@ -266,7 +266,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   was sent from this browser unchanged (`sent-files.ts` keeps name to `fingerprint`, a short code of the text, after each send; sent
   questions only reach the site's list once approved, so the list can't say yet), it has no chapter or question or a name that isn't its
   chapters' code (`contentProblem`), the site already has all of it (`alreadyOnSite`), or a chapter in it is already in another attached
-  file (`chapterClash`). While files show, the Questions box's coloured copy is not drawn (`hidden` on `Editor`): React was slow
+  file (`chapterClash`). While files show, the Write, check, preview and send sections are not built at all (they used to be hidden with CSS and were still drawn for every question of every file on each change of page: 50 files took 6.7 s to leave, now 0.5 s), and emptying the text is immediate (no deferred stale text). Earlier the same slowness: React was slow
   adding thousands of lines (about 41 s for 50 files of 300 questions, 1.7 s without it, measured in the dev build). Warnings: a chapter of the list missing, two subjects in one
   file, the same subject twice. Samples: `tools/games-check/samples/CBSE10CAP.txt` (clean: Class 10 Computer Applications, 3 chapters) and
   `CBSE10MMD.txt` (Class 10 Multimedia, 4 mistakes on purpose). Tests: `subject-files.test.ts`, `e2e/games/attach.e2e.ts`.

@@ -222,9 +222,9 @@ const count = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? on
 
 /**
  * What a drop does with the files `readDropped` let through (`next`, after those already attached in `files`): each new one
- * is turned away, quickest check first, or kept. Turned away: it was sent from this browser unchanged (`sentBefore`); it has no
- * chapter or question, or a name that isn't its chapters' code; the site already has all of it (`site`); or a chapter in it
- * is already in another attached file. `one` describes a file (a cache, so no file is read twice).
+ * is turned away, quickest check first, or kept. Turned away: the site already has questions for its subject (`site`: decided from
+ * the file's name alone, so the file is never read); it was sent from this browser unchanged (`sentBefore`); it has no chapter or
+ * question, or a name that isn't its chapters' code; or a chapter in it is already in another attached file. `one` describes a file (a cache, so no file is read twice).
  */
 export function vetFiles(
   files: { name: string; text: string }[],
@@ -237,11 +237,14 @@ export function vetFiles(
   for (const f of files) for (const id of ctx.one(f).chapterIds) holders.set(id, f.name);
   for (const f of next) {
     if (files.includes(f)) continue; // already here
+    // the quickest: the name says the subject, and the site already has questions for it: the whole file is left out, unread
+    const code = namedId(f.name);
+    const have = code && ctx.site ? ctx.site.subjects.get(code.toUpperCase()) ?? 0 : 0;
+    if (have) { refused.push(`${f.name}: the site already has ${count(have, 'question')} for ${code!.toUpperCase()}, so the whole file was left out.`); continue; }
     if (ctx.sentBefore[f.name] && ctx.sentBefore[f.name] === fingerprint(f.text)) { refused.push(`${f.name}: already sent. It is exactly the file you sent before, so it was left out.`); continue; }
     const a = ctx.one(f);
     const bad = contentProblem(a);
     if (bad) { refused.push(bad); continue; }
-    if (ctx.site && alreadyOnSite(a, ctx.site)) { refused.push(`${f.name}: already on the site. Its ${count(a.questions, 'question')} in ${count(a.chapterIds.length, 'chapter')} are exactly what the site has, so it was left out.`); continue; }
     const clash = chapterClash(a, holders);
     if (clash) { refused.push(`${f.name}: chapter ${clash.chapter} is already in ${clash.file}, so it was left out.`); continue; }
     const at = keep.findIndex((x) => x.name === f.name);
@@ -253,35 +256,18 @@ export function vetFiles(
 
 // ---------------------------------------------------------------- against what the site already has
 
-/** What the site holds: how many approved questions each chapter has, and (only when needed) their texts. */
-export interface Site { counts: Map<string, number>; texts: (chapterId: string) => Set<string> }
-export function siteOf(bank: { chapter_id: string | null; question: string }[]): Site {
+/** What the site holds: how many approved questions each chapter has, and each subject (a chapter's code without its two digits, as in CBSE06ENG). */
+export interface Site { counts: Map<string, number>; subjects: Map<string, number> }
+export function siteOf(bank: { chapter_id: string | null }[]): Site {
   const counts = new Map<string, number>();
-  for (const q of bank) if (q.chapter_id) counts.set(q.chapter_id, (counts.get(q.chapter_id) ?? 0) + 1);
-  let texts: Map<string, Set<string>> | null = null;
-  return {
-    counts,
-    texts: (id) => {
-      if (!texts) { texts = new Map(); for (const q of bank) if (q.chapter_id) (texts.get(q.chapter_id) ?? texts.set(q.chapter_id, new Set()).get(q.chapter_id)!).add(loose(q.question)); }
-      return texts.get(id) ?? new Set();
-    },
-  };
-}
-
-/**
- * Whether everything in a file is already on the site. The quick check comes first: a chapter the site has a different
- * number of questions for, or none, is new at once, and the file is kept. Only a chapter with the same number is read
- * question by question, and the file is turned away only when every chapter in it matches exactly.
- */
-export function alreadyOnSite(a: Pick<Attached, 'byChapter'>, site: Site): boolean {
-  const ids = Object.keys(a.byChapter);
-  if (!ids.length) return false;
-  return ids.every((id) => {
-    const mine = a.byChapter[id];
-    if (site.counts.get(id) !== mine.length) return false; // a different number (or none): not the same
-    const there = site.texts(id);
-    return mine.every((q) => there.has(q));
-  });
+  const subjects = new Map<string, number>();
+  for (const q of bank) {
+    if (!q.chapter_id) continue;
+    counts.set(q.chapter_id, (counts.get(q.chapter_id) ?? 0) + 1);
+    const code = q.chapter_id.slice(0, -2);
+    subjects.set(code, (subjects.get(code) ?? 0) + 1);
+  }
+  return { counts, subjects };
 }
 
 // ---------------------------------------------------------------- asking the AI to fix what was turned away
