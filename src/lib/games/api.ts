@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
-import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type GamesRole, type ListChapter, type ListSave, type Person, type RoleCheck, type Row, type SentBack, type Status, type TopicQuestions } from './rows';
+import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type Claim, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type RoleCheck, type ReviewerDetails, type Row, type SentBack, type Status, type TopicQuestions } from './rows';
 
 /*
  * Everything the games pages ask the database, as one object, so the same pages run against the real database or,
@@ -34,6 +34,11 @@ export interface GamesApi {
   approvedCount(): Promise<number>;
   /** HoDs and admins: approve, send back (with a reason) or move back to waiting. */
   saveStatus(ids: string[], status: Status, reason?: string): Promise<SaveResult>;
+  /** HoDs and admins: Get questions. Gives the person a few batches (up to `want`, counting any they still hold) that fit their
+   * details; no batch ever goes to two people. */
+  claimBatches(details: ReviewerDetails, want?: number): Promise<ClaimResult>;
+  /** HoDs and admins: who holds which waiting batch. */
+  loadClaims(): Promise<Claim[]>;
   /** The number on the Approve tab. HoDs and admins only. */
   waitingCount(): Promise<number>;
   /** Every approved question, in order: the games and the download. */
@@ -134,6 +139,8 @@ export const realGamesApi: GamesApi = {
   approvedCount: () => ask<number>(db().rpc('bank_count')),
   saveStatus: (ids, status, reason = '') => ask<SaveResult>(db().rpc('hod_set_status', { ids, new_status: status, reason })),
   waitingCount: () => ask<number>(db().rpc('waiting_count')),
+  claimBatches: (d, want = 3) => ask<ClaimResult>(db().rpc('claim_batches', { p_board: d.board, p_grade: d.grade, p_subjects: d.subjects, p_want: want })),
+  loadClaims: async () => (await ask<{ batch_id: string; reviewer: string; mine: boolean }[]>(db().rpc('claims_now'))).map((c) => ({ batch: c.batch_id, reviewer: c.reviewer, mine: c.mine })),
 
   /* The whole bank in one answer (a function, not a table read, so there is no 1,000-row page limit), in order. */
   loadQuestionBank: async () => (await ask<DbQuestion[]>(db().rpc('bank'))).map(fromDb),

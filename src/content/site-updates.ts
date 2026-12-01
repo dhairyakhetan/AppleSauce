@@ -3,6 +3,32 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "games-get-questions",
+    date: "2026-12-01",
+    title: "Games: Get questions gives you your own batches to check",
+    summary: "On Approve questions, press Get questions and you are given a few batches that match your board, your grade and your favourite subjects. Nobody else is given the same batch, so there is no need to be assigned by hand.",
+    area: "games",
+    audience: "hod",
+    popup: true,
+    features: [
+      {
+        title: "Get questions",
+        body: "Tell it your board, your grade and the subjects you like best once, and it remembers them on this device. Then each press gives you up to three batches at or below your grade, with your subjects first. They sit at the top of Waiting, marked Yours.",
+        steps: [
+          "Open Approve questions and press Details, or just press Get questions the first time.",
+          "Pick your board and grade, tick any subjects you would like first, and save.",
+          "Your batches appear at the top of Waiting. Approve or send back as usual.",
+        ],
+        where: "Games, Approve questions, under the tabs",
+        cta: { label: "Open Approve questions", to: "/games" },
+        mockup: { kind: "dialog", title: "Your details", lines: ["Board: CBSE", "Class 10", "Maths, Science first"], action: "Get questions" },
+      },
+    ],
+    fixes: [
+      "Two people could end up checking the same batch. Now a batch given to one person is theirs, and other people see it marked With their name.",
+    ],
+  },
+  {
     id: "games-files-any-number",
     date: "2026-12-01",
     title: "Games: drop as many question files as you like, quickly",

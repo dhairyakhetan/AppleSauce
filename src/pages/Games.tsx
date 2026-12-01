@@ -266,7 +266,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
 
   const parts: Record<Part, () => ReactNode> = {
     write: () => <WriteQuestions api={api} canApprove={r !== 'member'} canAttach={moderator} alerts={shown} onSeen={seen} onDismiss={dismiss} onRetryAlerts={() => setAlertsTry((n) => n + 1)} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
-    approve: () => <ApproveQuestions api={api} onWaiting={setWaiting} canDownload={r === 'admin'} />,
+    approve: () => <ApproveQuestions api={api} onWaiting={setWaiting} canDownload={r === 'admin'} catalog={catalog.list} />,
     play: () => <TryGames api={api} />,
     team: () => <Team api={api} me={email} />,
     chapters: () => <Chapters api={api} onChanged={() => setCatalogTry((n) => n + 1)} />,

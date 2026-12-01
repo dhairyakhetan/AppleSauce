@@ -164,6 +164,21 @@ describe('installing it', () => {
     }
   }, 60_000);
 
+  it('the paste file brings a database installed before Get questions up to date, and says ok four times', async () => {
+    const paste = readFileSync('supabase/games/PASTE_IN_SUPABASE_SQL_EDITOR_get_questions.sql', 'utf8');
+    const [script, check] = paste.split('-- The check:');
+    const old = await supabaseLike();
+    await old.exec(installable());
+    // as it was before: none of the new tables or functions, and hod_set_status without the guard
+    await old.exec(`drop table games.claim_log, games.claims; drop function games.claim_batches(text, int, text[], int), games.claims_now(), games.claim_stats();`);
+    const before = (await old.query<Json>(`select pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) d`)).rows[0].d as string;
+    await old.exec(`create or replace function games.hod_set_status(ids text[], new_status text, reason text default '') returns jsonb language plpgsql security definer set search_path = '' as $$ begin return '{}'::jsonb; end $$;`);
+    await old.exec(script);
+    expect((await old.query<Json>(check.slice(check.indexOf('select')))).rows.map((r) => `${r.what}: ${r.result}`)).toEqual(['tables: ok', 'functions: ok', 'closed to signed-out: ok', 'guard on approving: ok']);
+    expect((await old.query<Json>(`select pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) d`)).rows[0].d).toBe(before);
+    expect((await old.query<Json>(`select count(*)::int n from games.claims`)).rows[0].n).toBe(0);
+  }, 60_000);
+
   it('a second run stops at "create schema games", changing nothing', async () => {
     expect(await failure(db, installable())).toMatch(/schema "games" already exists/);
     expect(await count('games.team where moderator')).toBe(1);
@@ -180,7 +195,7 @@ describe('installing it', () => {
     const callable = async (role: string) => (await admin(`select p.proname from pg_proc p where p.pronamespace = 'games'::regnamespace and has_function_privilege('${role}', p.oid, 'EXECUTE') order by 1`)).map((r) => r.proname);
     expect(await callable('anon')).toEqual([]);
     expect(await callable('authenticated')).toEqual(['admin_list', 'admin_people', 'admin_remove', 'admin_save_chapters', 'admin_set_role',
-      'admin_topic_questions', 'bank', 'bank_count', 'catalog', 'hod_approved', 'hod_questions', 'hod_set_status', 'mark_sent_back_seen', 'my_role',
+      'admin_topic_questions', 'bank', 'bank_count', 'catalog', 'claim_batches', 'claim_stats', 'claims_now', 'hod_approved', 'hod_questions', 'hod_set_status', 'mark_sent_back_seen', 'my_role',
       'my_sent_back', 'submit_batch', 'waiting_count']);
   });
 });
@@ -678,5 +693,76 @@ describe('the list of chapters, for admins (the Chapters page)', () => {
     ]);
     refused(await save([]), /^Save between 1 and 200 subjects at a time\.$/);
     refused(await save([saves[0], 'x']), /changed after you opened them|Each subject to save must be one object/);
+  });
+});
+
+describe('Get questions: giving batches to reviewers', () => {
+  const E = (cls: number, board: string, text: string, no = 1) => Q(text, 'Answer', {
+    chapter_id: `${board === 'CBSE' ? 'CBSE' : 'ICSE'}${String(cls).padStart(2, '0')}ENG01`, topic_id: null, topic_no: null, topic: '', board, class: cls, subject: 'English', chapter_no: no, chapter: 'Prose',
+  });
+  const claim = (email: string, board: string, grade: number, subjects: string[] = [], want = 3) =>
+    value(email, 'select games.claim_batches($1, $2, $3::text[], $4)', [board, grade, subjects, want]) as Promise<{ claimed: string[]; holding: string[] }>;
+  let batches: Record<string, string>;
+
+  beforeAll(async () => {
+    await admin("delete from games.questions where status = 'pending'"); // start with nothing waiting
+    await admin(`insert into games.team (email, role, name) values ('hod2@x.in', 'hod', 'Second Hod') on conflict do nothing`);
+    await admin(`insert into games.chapters (chapter_id, board, class, subject, chapter_no, name) values
+      ('CBSE08ENG01', 'CBSE', 8, 'English', 1, 'Prose'), ('CBSE10ENG01', 'CBSE', 10, 'English', 1, 'Prose'),
+      ('CBSE12ENG01', 'CBSE', 12, 'English', 1, 'Prose'), ('ICSE10ENG01', 'ICSE', 10, 'English', 1, 'Prose') on conflict do nothing`);
+    const one = async (who: string, qs: unknown[]) => (await sent(who, qs) as { batch_id: string }).batch_id;
+    batches = {
+      c8: await one('ann@x.in', [E(8, 'CBSE', 'Claim test eight')]),
+      c10: await one('ben@x.in', [E(10, 'CBSE', 'Claim test ten')]),
+      c12: await one('fay@x.in', [E(12, 'CBSE', 'Claim test twelve')]),
+      i10: await one('dan@x.in', [E(10, 'ICSE', 'Claim test icse')]),
+      mixed: await one('eve@x.in', [E(8, 'CBSE', 'Claim test mixed eight'), E(12, 'CBSE', 'Claim test mixed twelve')]),
+    };
+  });
+
+  it('gives a reviewer batches of their board at or below their grade, the highest grade first, never a mixed or higher one', async () => {
+    expect((await claim('hod@x.in', 'CBSE', 10, ['English'], 1)).claimed).toEqual([batches.c10]); // grade 10 before grade 8; not the ICSE, higher-grade or mixed ones
+    const got = await claim('hod@x.in', 'CBSE', 10, ['English']);
+    expect(got.claimed).toEqual([batches.c8]); // up to three counting what they hold: only one more fits
+    expect(got.holding).toEqual([batches.c10, batches.c8]);
+  });
+
+  it('never gives a batch somebody holds to anyone else, and what they hold counts toward their few', async () => {
+    expect((await claim('hod2@x.in', 'CBSE', 10, ['English'])).claimed).toEqual([]);
+    expect((await claim('hod@x.in', 'CBSE', 10, ['English'])).claimed).toEqual([]); // nothing more that fits
+    expect((await claim('hod2@x.in', 'CBSE', 12, ['English'])).claimed.sort()).toEqual([batches.c12, batches.mixed].sort()); // a higher grade takes the rest
+    expect(await count('games.claims')).toBe(4);
+    expect(await count('games.claim_log')).toBe(4); // one row per batch given
+  });
+
+  it('a held batch can only be approved or sent back by its holder or an admin', async () => {
+    refused(await decide('hod2@x.in', ['CBSE10ENG01T00Q001'], 'approved'), /^Some of these questions are in a batch that was given to .+ to check\.$/);
+    expect((await decide('hod@x.in', ['CBSE10ENG01T00Q001'], 'approved')).error).toBeUndefined();
+    expect((await decide('mod@x.in', ['CBSE08ENG01T00Q001'], 'approved')).error).toBeUndefined();
+  });
+
+  it('says who holds what (by name, never email), and which are the caller\'s', async () => {
+    const now = await value('hod2@x.in', 'select games.claims_now()') as { batch_id: string; reviewer: string; mine: boolean }[];
+    expect(now.map((c) => c.batch_id).sort()).toEqual([batches.c12, batches.mixed].sort()); // the others have nothing waiting any more
+    expect(now.every((c) => c.mine)).toBe(true);
+    expect(JSON.stringify(now)).not.toContain('@');
+  });
+
+  it('only HoDs and admins can ask, and only admins read the stats', async () => {
+    refused(await as('ann@x.in', `select games.claim_batches('CBSE', 10, '{}', 3)`), /Only HoDs and admins/);
+    refused(await as('hod@x.in', 'select games.claim_stats()'), /Only a games admin/);
+    refused(await as('hod@x.in', `select games.claim_batches('CBSE', 0, '{}', 3)`), /Pick your grade/);
+    refused(await as('hod@x.in', `select games.claim_batches('', 10, '{}', 3)`), /Pick your board/);
+    const stats = await value('mod@x.in', 'select games.claim_stats()') as { reviewer: string; batches: number; questions: number; approved: number }[];
+    const hod = stats.find((s) => s.reviewer === 'hod@x.in')!;
+    expect(hod).toMatchObject({ name: 'Mrs Hod', batches: 2, questions: 2 });
+    expect(hod.approved).toBeGreaterThan(0); // everything they have approved, ever
+  });
+
+  it('a hold older than 12 hours can be taken by someone else', async () => {
+    await admin(`update games.claims set claimed_at = now() - interval '13 hours' where batch_id = '${batches.c12}'`);
+    expect((await claim('hod@x.in', 'CBSE', 12, ['English'], 1)).claimed).toEqual([batches.c12]);
+    refused(await decide('hod2@x.in', ['CBSE12ENG01T00Q001'], 'approved'), /was given to/);
+    expect(await count('games.claims')).toBe(4);
   });
 });

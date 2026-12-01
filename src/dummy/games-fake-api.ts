@@ -3,7 +3,7 @@ import { ALL_BOARDS, chapterId, checkBoard, checkSubject, pad2, SUBJECTS, topicI
 import { sameName } from '@/lib/games/catalog';
 import { format } from '@/lib/games/format';
 import SAMPLE_JSON from './games-sample-chapters.json?raw';
-import { TOPIC_QUESTIONS_MAX, type AdminList, type Bank, type BankQuestion, type Batch, type ListChange, type ListChapter, type ListSave, type Person, type RoleCheck, type Row, type SavedChapter, type SentBack, type Status } from '@/lib/games/rows';
+import { TOPIC_QUESTIONS_MAX, type AdminList, type Bank, type BankQuestion, type Batch, type Claim, type ClaimResult, type ListChange, type ListChapter, type ListSave, type Person, type RoleCheck, type ReviewerDetails, type Row, type SavedChapter, type SentBack, type Status } from '@/lib/games/rows';
 
 /* The games pages in dummy mode (D75): an in-memory stand-in for the `games` schema, with no sign-in. It keeps the
    same rules as the database: who may do what, duplicates skipped, questions numbered within their topic and never
@@ -998,6 +998,9 @@ export type FakeGamesApi = GamesApi & {
 export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
   const wait = (ms = 250) => (slow ? new Promise((done) => setTimeout(done, ms)) : Promise.resolve());
   let s = seed(sample);
+  /** Get questions: who holds which batch (by email, with when), as the database's claims table does. */
+  let claims = new Map<string, { reviewer: string; at: number }>();
+  const HOLD_MS = 12 * 3600_000;
   /** Signed in with a password: on the team or not, nothing counts until they sign in with Google or a link. */
   let password = false;
   const me = () => s.team.find((p) => p.email === DUMMY_ME.email) ?? null;
@@ -1132,7 +1135,7 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
   const waiting = () => s.questions.filter((q) => q.status === 'pending').length;
 
   return {
-    reset() { s = seed(sample); password = false; },
+    reset() { s = seed(sample); claims = new Map(); password = false; },
     noneApproved() { for (const q of s.questions) if (q.status === 'approved') { q.status = 'pending'; q.reviewedAt = null; q.reviewedBy = null; } },
     setRole(role) {
       password = role === 'reauth';
@@ -1244,6 +1247,40 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
       await wait(100);
       need('hod');
       return waiting();
+    },
+
+    async claimBatches(d: ReviewerDetails, want = 3): Promise<ClaimResult> {
+      await wait(300);
+      need('hod');
+      const me = DUMMY_ME.email;
+      const n = Math.min(Math.max(want, 1), 10);
+      if (!(d.grade >= 1 && d.grade <= 12)) throw new Error('Pick your grade first.');
+      if (!d.board.trim()) throw new Error('Pick your board first.');
+      const fresh = (id: string) => { const c = claims.get(id); return !!c && Date.now() - c.at < HOLD_MS; };
+      const waitingIn = (id: string) => s.questions.filter((q) => q.batch === id && q.status === 'pending');
+      const mine = () => [...claims.entries()].filter(([id, c]) => c.reviewer === me && fresh(id) && waitingIn(id).length).map(([id]) => id);
+      const have = mine().length;
+      const claimed: string[] = [];
+      if (have < n) {
+        const subs = d.subjects;
+        const fits = s.batches
+          .filter((b) => b.email !== me && !fresh(b.id))
+          .map((b) => ({ b, qs: waitingIn(b.id) }))
+          .filter(({ qs }) => qs.length && qs.every((q) => q.board.toLowerCase() === d.board.trim().toLowerCase() && q.class <= d.grade))
+          .sort((x, y) => Number(y.qs.some((q) => subs.includes(q.subject))) - Number(x.qs.some((q) => subs.includes(q.subject)))
+            || Math.max(...y.qs.map((q) => q.class)) - Math.max(...x.qs.map((q) => q.class)) || x.b.at.localeCompare(y.b.at))
+          .slice(0, n - have);
+        for (const { b } of fits) { claims.set(b.id, { reviewer: me, at: Date.now() }); claimed.push(b.id); }
+      }
+      return { claimed, holding: mine().sort() };
+    },
+
+    async loadClaims(): Promise<Claim[]> {
+      await wait(100);
+      need('hod');
+      return [...claims.entries()]
+        .filter(([id, c]) => Date.now() - c.at < HOLD_MS && s.questions.some((q) => q.batch === id && q.status === 'pending'))
+        .map(([id, c]) => ({ batch: id, reviewer: nameOf(c.reviewer), mine: c.reviewer === DUMMY_ME.email }));
     },
 
     async loadQuestionBank() {

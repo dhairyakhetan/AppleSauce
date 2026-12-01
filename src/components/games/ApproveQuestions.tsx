@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, ChevronDown, Copy, Download } from 'lucide-react';
+import { Check, ChevronDown, Copy, Download, Inbox, SlidersHorizontal } from 'lucide-react';
 import { nextTabKey } from '@/components/admin/AdminTabs';
 import { APPROVED_PAGE, type GamesApi, type SaveResult } from '@/lib/games/api';
-import { counts, setStatus, toCSV, toJSON, type Bank, type BankQuestion, type Batch, type Status } from '@/lib/games/rows';
+import { counts, setStatus, toCSV, toJSON, type Bank, type BankQuestion, type Batch, type Claim, type ListChapter, type ReviewerDetails, type Status } from '@/lib/games/rows';
+import { boardsOf, gradesOf, readDetails, saveDetails, subjectsOf } from '@/lib/games/reviewer-details';
+import { DetailsPanel } from './GetQuestions';
 import { cn } from '@/lib/utils';
 import { btn, chip, copyText, download, FIELD, offerUndo, plural, useEnter, useLatch, when } from './helpers';
 import { Empty, Loading, LoadFailed, Morph, Reveal, RowsTable, SlidingPill } from './shared';
@@ -44,7 +46,9 @@ const merge = (b: Bank, more: Bank): Bank => {
 const restore = (b: Bank, qs: BankQuestion[]): Bank => ({ ...b, questions: b.questions.map((q) => qs.find((o) => o.id === q.id) ?? q) });
 
 /** `onWaiting` puts the number waiting on the Approve link. `canDownload`: admins can download a chapter's approved questions. */
-export function ApproveQuestions({ api, onWaiting, canDownload }: { api: GamesApi; onWaiting: (n: number) => void; canDownload: boolean }) {
+export function ApproveQuestions({ api, onWaiting, canDownload, catalog }: { api: GamesApi; onWaiting: (n: number) => void; canDownload: boolean;
+  /** The fixed list of chapters, for the boards, grades and subjects in "Your details" (without it, what the questions here have). */
+  catalog?: ListChapter[] }) {
   const [bank, setBank] = useState<Bank | null>(null); // the page's copy: waiting, sent back, and the approved pages loaded
   const [error, setError] = useState('');
   const [approvedTotal, setApprovedTotal] = useState<number | null>(null);
@@ -65,6 +69,19 @@ export function ApproveQuestions({ api, onWaiting, canDownload }: { api: GamesAp
   useEnter(panel, tab);
   const [reviewWhy, setReviewWhy] = useState('');
   const [copied, setCopied] = useState<string | null>(null);
+  /** Get questions: who holds which waiting batch, the person's saved details, and the box and message around the button. */
+  const [claims, setClaims] = useState<Claim[]>([]);
+  const [details, setDetails] = useState<ReviewerDetails | null>(readDetails);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [getting, setGetting] = useState(false);
+  const [gotNote, setGotNote] = useState('');
+  /** Get questions was pressed before there were details: it goes on once they are saved. */
+  const wantGet = useRef(false);
+  useEffect(() => {
+    if (!gotNote) return;
+    const t = window.setTimeout(() => setGotNote(''), 8000);
+    return () => window.clearTimeout(t);
+  }, [gotNote]);
 
   const recountApproved = useCallback(() => { api.approvedCount().then(setApprovedTotal, () => {}); }, [api]);
   /** Loads the waiting and sent-back questions afresh (keeping the old ones on screen until they arrive). */
@@ -72,6 +89,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload }: { api: GamesAp
     setError('');
     // the approved pages start again once the new list is in
     api.loadForHod().then((b) => { setBank(b); setOlder({ started: false, loading: false, done: false }); onWaiting(counts(b).pending); }, (e: Error) => setError(e.message));
+    api.loadClaims().then(setClaims, () => setClaims([])); // before Get questions is installed this fails: nobody holds anything
     recountApproved();
   }, [api, recountApproved, onWaiting]);
   useEffect(load, [load]);
@@ -108,6 +126,30 @@ export function ApproveQuestions({ api, onWaiting, canDownload }: { api: GamesAp
   };
 
   const selectTab = (t: Status) => { setTab(t); setBack(null); };
+  const runClaim = (d: ReviewerDetails) => {
+    setGetting(true);
+    setGotNote('');
+    setSaveError('');
+    api.claimBatches(d, 3).then((r) => {
+      selectTab('pending');
+      load();
+      setGotNote(r.claimed.length
+        ? `You got ${plural(r.claimed.length, 'batch', 'batches')}. ${r.claimed.length === 1 ? 'It is' : 'They are'} at the top of Waiting.`
+        : r.holding.length >= 3 ? `You already have ${r.holding.length} batches to check. Finish some first.` : 'No waiting batch fits your details right now. Try again later.');
+    }, (e: Error) => {
+      setSaveError(/claim_batches|does not exist|schema cache/i.test(e.message) ? "Get questions isn't set up on the database yet. Ask the moderator to run its SQL file." : e.message);
+    }).finally(() => setGetting(false));
+  };
+  const getQuestions = () => {
+    if (details) runClaim(details);
+    else { wantGet.current = true; setDetailsOpen(true); }
+  };
+  const saveMine = (d: ReviewerDetails) => {
+    saveDetails(d);
+    setDetails(d);
+    setDetailsOpen(false);
+    if (wantGet.current) { wantGet.current = false; runClaim(d); }
+  };
   // WAI-ARIA tabs: arrows, Home and End move and select
   const onTabKeyDown = (ev: KeyboardEvent<HTMLButtonElement>) => {
     const next = nextTabKey(TABS.map((t) => t.key), tab, ev.key) as Status | null;
@@ -122,6 +164,10 @@ export function ApproveQuestions({ api, onWaiting, canDownload }: { api: GamesAp
   }
 
   const c = { ...counts(bank), approved: approvedTotal ?? counts(bank).approved };
+  const claimOf = new Map(claims.map((k) => [k.batch, k]));
+  /** Who a batch is with, when it isn't the person (and they can't step in as an admin). */
+  const lockedBy = (batch: string) => { const k = claimOf.get(batch); return k && !k.mine && !canDownload ? k.reviewer : null; };
+  const places = catalog?.length ? catalog : bank.questions;
 
   /** The counts that come back with every saved change. */
   const recounted = (r: Pick<SaveResult, 'waiting' | 'approved'>) => { onWaiting(r.waiting); setApprovedTotal(r.approved); };
@@ -129,6 +175,9 @@ export function ApproveQuestions({ api, onWaiting, canDownload }: { api: GamesAp
   /** Rows fade out, then move, and the change is saved; every action can be undone for a few seconds. */
   /** `toast`: offer Undo in a toast (not when the flagged box offers its own). */
   const act = (ids: string[], status: Status, note = '', toast = true) => {
+    // a batch Get questions gave to someone else is theirs to check (an admin can still step in; the database says the same)
+    const withOther = ids.map((id) => lockedBy(bank.questions.find((q) => q.id === id)?.batch ?? '')).find(Boolean);
+    if (withOther) { setSaveError(`These questions are with ${withOther} to check.`); return () => {}; }
     const before = bank;
     const old = before.questions.filter((q) => ids.includes(q.id));
     setBack(null);
@@ -223,12 +272,14 @@ export function ApproveQuestions({ api, onWaiting, canDownload }: { api: GamesAp
   const byBatch = bank.batches
     .map((b) => ({ b, qs: shown.filter((q) => q.batch === b.id) }))
     .filter((x) => x.qs.length)
-    .sort((x, y) => y.b.at.localeCompare(x.b.at)); // newest first
+    // theirs first, then the ones nobody holds, then the ones with others; newest first within each
+    .sort((x, y) => { const rank = (id: string) => { const k = claimOf.get(id); return k?.mine ? 0 : k ? 2 : 1; }; return rank(x.b.id) - rank(y.b.id) || y.b.at.localeCompare(x.b.at); });
 
   return (
     <div className="flex flex-col gap-4">
       {saveError && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">{saveError}</p>}
 
+      <div className="flex flex-wrap items-center justify-between gap-3">
       <div role="tablist" aria-label="Questions" className="relative flex max-w-full flex-wrap items-center gap-1 rounded-[20px] bg-muted p-1 sm:w-fit sm:rounded-full">
         <SlidingPill active={tab} className="bg-card shadow-sm" />
         {TABS.map((t) => (
@@ -242,6 +293,22 @@ export function ApproveQuestions({ api, onWaiting, canDownload }: { api: GamesAp
           </button>
         ))}
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={cn(chip('card'), 'min-h-11 px-4 text-[14px]')} aria-expanded={detailsOpen} aria-controls="games-details" onClick={() => setDetailsOpen((o) => !o)}>
+          <SlidersHorizontal aria-hidden /> Details
+        </button>
+        <button type="button" className={cn(btn('dark'), 'min-h-11')} disabled={getting} onClick={getQuestions}>
+          <Inbox aria-hidden /> {getting ? 'Getting…' : 'Get questions'}
+        </button>
+      </div>
+      </div>
+
+      <Reveal open={detailsOpen}>
+        <DetailsPanel initial={details} busy={getting} saveLabel={wantGet.current ? 'Save and get questions' : 'Save details'}
+          boards={boardsOf(places)} grades={(b) => gradesOf(places, b)} subjects={(b, g) => subjectsOf(places, b, g)}
+          onSave={saveMine} onCancel={() => { wantGet.current = false; setDetailsOpen(false); }} />
+      </Reveal>
+      {gotNote && <p className="rounded-2xl bg-card px-4 py-3 text-[14px] text-foreground" role="status" aria-live="polite">{gotNote}</p>}
 
       <div ref={panel} role="tabpanel" id="games-approve-panel" aria-labelledby={`games-tab-${tab}`} className="flex flex-col gap-3">
         {tab === 'pending' && (byBatch.length ? byBatch.map(({ b, qs }) => (
@@ -250,6 +317,11 @@ export function ApproveQuestions({ api, onWaiting, canDownload }: { api: GamesAp
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-[15px] font-bold text-foreground">{plural(qs.length, 'question')} from {b.by}</h2>
+                  {claimOf.get(b.id) && (
+                    <span className={cn('rounded-full px-2.5 py-0.5 text-[12px] font-bold', claimOf.get(b.id)!.mine ? 'bg-brand text-brand-foreground' : 'bg-card text-warm-secondary')}>
+                      {claimOf.get(b.id)!.mine ? 'Yours' : `With ${claimOf.get(b.id)!.reviewer}`}
+                    </span>
+                  )}
                   <button type="button" className={chip('card')} onClick={() => void copyBatch(b.id, qs)} aria-live="polite">
                     {copied === b.id ? <><Check aria-hidden /> Copied</> : <><Copy aria-hidden /> Copy batch</>}
                   </button>
@@ -257,7 +329,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload }: { api: GamesAp
                 {/* the email can't be changed by its owner, as the name can */}
                 <p className="text-[12px] text-warm-meta">{b.email ? `${b.email} · ` : ''}Sent {when(b.at)}</p>
               </div>
-              {back?.where !== `batch:${b.id}` && (
+              {back?.where !== `batch:${b.id}` && !lockedBy(b.id) && (
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className={btn('mint')} onClick={() => approveAll(b.id)}><Check aria-hidden /> Approve all {qs.length}</button>
                   <button type="button" className={btn('card')} onClick={() => { setBack({ where: `batch:${b.id}`, ids: qs.map((q) => q.id) }); setReason(''); }}>Send all back</button>
@@ -266,7 +338,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload }: { api: GamesAp
             </div>
             {whyBox(`batch:${b.id}`, qs.map((q) => q.id))}
             <div className="rounded-2xl bg-card p-3 sm:p-4">
-              <RowsTable rows={qs} keyOf={(q) => q.id} extra={rowActions} rowClass={rowClass} doubts={(q) => notesOf(q, qs)} onClearDoubts={(q) => clearNotes([q.id])} />
+              <RowsTable rows={qs} keyOf={(q) => q.id} extra={lockedBy(b.id) ? undefined : rowActions} rowClass={rowClass} doubts={(q) => notesOf(q, qs)} onClearDoubts={(q) => clearNotes([q.id])} />
             </div>
           </section>
         )) : (

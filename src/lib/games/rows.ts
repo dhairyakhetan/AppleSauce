@@ -83,6 +83,12 @@ export const toTSV = (rows: Row[]) => table(rows, '\t', (v) => v.replace(/\t/g, 
 export type Status = 'pending' | 'approved' | 'rejected';
 /** A teacher's batch. `id` is its batch ID, such as B20261009-03 (the 3rd batch sent that day). */
 export interface Batch { id: string; by: string; email: string; at: string }
+/** What a reviewer tells Get questions about themselves (kept in this browser): board, grade, and subjects they'd like first. */
+export interface ReviewerDetails { board: string; grade: number; subjects: string[] }
+/** Who holds a waiting batch (a name, never an email), and whether it is the person looking. */
+export interface Claim { batch: string; reviewer: string; mine: boolean }
+/** What Get questions gives back: the batches just given, and all the batches the person holds. */
+export interface ClaimResult { claimed: string[]; holding: string[] }
 /** A question in the bank. `id` is its question ID, such as CBSE10SCI01T02Q003 (chapter, topic 02, question 003). */
 export interface BankQuestion extends Row { id: string; batch: string; status: Status; note: string; reviewedAt: string | null }
 export interface Bank { batches: Batch[]; questions: BankQuestion[] }

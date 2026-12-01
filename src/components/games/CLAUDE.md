@@ -132,6 +132,19 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   one popup whose steps change in place (`Morph` in `shared.tsx`: the box eases to its new size and the new step rises
   in), so nothing closes and opens again in between. Each batch has Copy batch (its
   questions as text, any size: a browser can't put a file on the clipboard).
+- **Get questions** (Approve questions, 1 December 2026; `GetQuestions.tsx`, `lib/games/reviewer-details.ts`, `supabase/games/claims` in `install.sql`;
+  already-installed databases need `supabase/games/PASTE_IN_SUPABASE_SQL_EDITOR_get_questions.sql`, run once): copies the checker's "My details"
+  and hand-out without the school and without an HoD handing out. Under the tabs, a **Details** button opens "Your details" (a `Reveal`: board, grade,
+  subjects wanted first, which are optional); the first press of **Get questions** asks for them, then goes on, and they are kept in this browser
+  (`games.reviewerDetails`). `games.claim_batches(board, grade, subjects, want=3)` gives up to three batches (counting what the person still holds)
+  whose every waiting question is of that board and at or below that grade, never their own batch, subject match first, then the highest grade,
+  then the oldest. It takes a lock first, so two people pressing together are served one after the other and **a batch never goes to two people**
+  (`games.claims`, one row per batch, is the one place a hold lives; a hold ends when nothing in the batch is waiting, or after 12 hours).
+  `games.claims_now()` says who holds what (name only). Waiting shows the person's batches first marked "Yours", then unheld ones, then others'
+  ("With Meera"); the buttons of a batch held by someone else are hidden, and `hod_set_status` refuses it too unless the caller is an admin.
+  Stats: every claim is also in `games.claim_log`; admins read `select jsonb_pretty(games.claim_stats());` (batches and questions given,
+  approved and sent back, per reviewer). Until the SQL is run, Get questions says it isn't set up and nobody holds anything. Tests: the end of
+  `database.test.ts` (including the paste file on an older install), `games-fake-api.test.ts`, `reviewer-details.test.ts`, `e2e/games/getquestions.e2e.ts`.
 - **Try the games** (`TryGames.tsx`, `Revise.tsx` full size): the same Board, Class, Subject and Chapter dropdowns as Write
   questions (`Picker`), listing only chapters with enough approved questions for at least one game (`playable`), highest
   class first and opening there. With none, it plays the page's own example (its good questions) and says "(demo mode)"

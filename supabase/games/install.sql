@@ -682,8 +682,16 @@ declare
   why text := btrim(coalesce(reason, ''));
   skipped text[] := '{}';
   done jsonb;
+  holder text;
 begin
   if not games.is_hod() then raise exception 'Only HoDs and admins can approve questions.'; end if;
+  -- a batch that Get questions gave to someone else is theirs to check (an admin can still step in)
+  if games.team_role() <> 'admin' then
+    select coalesce(t.name, 'someone else') into holder
+    from games.claims c join games.questions q on q.batch_id = c.batch_id left join games.team t on t.email = c.reviewer
+    where q.question_id = any(ids) and c.reviewer <> games.proven_email() and c.claimed_at > now() - interval '12 hours' limit 1;
+    if holder is not null then raise exception 'Some of these questions are in a batch that was given to % to check.', holder; end if;
+  end if;
   if new_status is null or new_status not in ('pending', 'approved', 'rejected') then raise exception 'Unknown status.'; end if;
   if new_status = 'rejected' and why = '' then raise exception 'Say why the question is going back.'; end if;
   -- a sent-back question stays sent back while the same question (sent again) is waiting or approved
@@ -1150,6 +1158,105 @@ begin
       from (select * from games.questions x where x.chapter_id = cid and coalesce(x.topic_no, 0) = tno order by x.question_no limit 20) q), '[]'));
 end $$;
 
+-- ---------------------------------------------------------------- checking batches: who has which
+
+-- "Get questions": the batches a reviewer was given. One row per batch while somebody holds it, and the primary key is
+-- what keeps two people from ever holding the same one. A hold ends when nothing in the batch is waiting, or after 12
+-- hours (it can then be given to someone else).
+create table games.claims (
+  batch_id text primary key references games.batches on delete cascade,
+  reviewer text not null,
+  claimed_at timestamptz not null default now()
+);
+-- Every claim ever made, for the stats: who, which batch, how many questions, and the details they gave.
+create table games.claim_log (
+  id bigint generated always as identity primary key,
+  reviewer text not null,
+  batch_id text not null,
+  questions int not null,
+  board text,
+  grade smallint,
+  subjects text[] not null default '{}',
+  claimed_at timestamptz not null default now()
+);
+create index claim_log_reviewer on games.claim_log (reviewer, claimed_at desc);
+
+-- Gives the signed-in HoD or admin a few batches (up to p_want, 3 by default, counting any they still hold) whose every
+-- waiting question is of their board and at or below their grade, never their own batch. Batches with one of their
+-- subjects come first, then the highest grade, then the oldest. Two people pressing the button together are served one
+-- after the other (the lock), so a batch can never go to both. Returns the batches just given and all they hold.
+create function games.claim_batches(p_board text, p_grade int, p_subjects text[] default '{}', p_want int default 3) returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  me text := games.proven_email();
+  want int := least(greatest(coalesce(p_want, 3), 1), 10);
+  subs text[] := coalesce(p_subjects, '{}');
+  have int;
+  got text[] := '{}';
+begin
+  if not games.is_hod() then raise exception 'Only HoDs and admins can approve questions.'; end if;
+  if p_grade is null or p_grade not between 1 and 12 then raise exception 'Pick your grade first.'; end if;
+  if btrim(coalesce(p_board, '')) = '' then raise exception 'Pick your board first.'; end if;
+  perform pg_advisory_xact_lock(hashtext('games.claim_batches'));
+  select count(*) into have from games.claims c
+  where c.reviewer = me and c.claimed_at > now() - interval '12 hours'
+    and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending');
+  if have < want then
+    with free as (
+      select b.batch_id, count(*)::int n
+      from games.batches b
+      join games.questions q on q.batch_id = b.batch_id and q.status = 'pending'
+      left join games.claims c on c.batch_id = b.batch_id
+      where b.teacher_email <> me and (c.batch_id is null or c.claimed_at <= now() - interval '12 hours')
+      group by b.batch_id, b.sent_at
+      having bool_and(lower(q.board) = lower(btrim(p_board))) and bool_and(q.class <= p_grade)
+      order by bool_or(q.subject = any(subs)) desc, max(q.class) desc, b.sent_at, b.batch_id
+      limit want - have
+    ), took as (
+      insert into games.claims (batch_id, reviewer) select f.batch_id, me from free f
+      on conflict (batch_id) do update set reviewer = excluded.reviewer, claimed_at = now()
+        where games.claims.claimed_at <= now() - interval '12 hours'
+      returning batch_id
+    ), logged as (
+      insert into games.claim_log (reviewer, batch_id, questions, board, grade, subjects)
+      select me, f.batch_id, f.n, btrim(p_board), p_grade, subs from free f join took t on t.batch_id = f.batch_id
+      returning 1
+    )
+    select coalesce(array_agg(t.batch_id), '{}') into got from took t;
+  end if;
+  return jsonb_build_object('claimed', to_jsonb(got), 'holding', coalesce((
+    select jsonb_agg(c.batch_id order by c.claimed_at, c.batch_id) from games.claims c
+    where c.reviewer = me and c.claimed_at > now() - interval '12 hours'
+      and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending')), '[]'));
+end $$;
+
+-- Who holds which waiting batch right now (their name, never their email), and which are the caller's. HoDs and admins.
+create function games.claims_now() returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not games.is_hod() then raise exception 'Only HoDs and admins can approve questions.'; end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('batch_id', c.batch_id, 'reviewer', coalesce(t.name, 'Someone'), 'mine', c.reviewer = games.proven_email()) order by c.claimed_at)
+    from games.claims c left join games.team t on t.email = c.reviewer
+    where c.claimed_at > now() - interval '12 hours'
+      and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending')), '[]');
+end $$;
+
+-- The stats, per reviewer: batches and questions given, and what they did with questions since. Admins. Read with:
+--   select jsonb_pretty(games.claim_stats());
+create function games.claim_stats() returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if games.team_role() is distinct from 'admin' then raise exception 'Only a games admin can see the stats.'; end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('reviewer', s.reviewer, 'name', t.name, 'batches', s.batches, 'questions', s.questions, 'last_claim', s.last_claim,
+             'approved', (select count(*) from games.questions q where q.reviewed_by = s.reviewer and q.status = 'approved'),
+             'sent_back', (select count(*) from games.questions q where q.reviewed_by = s.reviewer and q.status = 'rejected')) order by s.last_claim desc)
+    from (select l.reviewer, count(*) batches, sum(l.questions) questions, max(l.claimed_at) last_claim from games.claim_log l group by l.reviewer) s
+    left join games.team t on t.email = s.reviewer), '[]');
+end $$;
+
 -- ---------------------------------------------------------------- who can see what
 
 -- Nobody reads or writes the tables directly (the functions do it for them).
@@ -1168,7 +1275,8 @@ revoke execute on all functions in schema games from public, anon, authenticated
 grant execute on function games.my_role(), games.catalog(), games.submit_batch(jsonb), games.my_sent_back(), games.mark_sent_back_seen(text[]),
   games.bank(), games.bank_count(), games.waiting_count(), games.hod_questions(), games.hod_approved(timestamptz, text, int),
   games.hod_set_status(text[], text, text), games.admin_people(), games.admin_set_role(text, text), games.admin_remove(text),
-  games.admin_list(), games.admin_save_chapters(jsonb), games.admin_topic_questions(text, int) to authenticated;
+  games.admin_list(), games.admin_save_chapters(jsonb), games.admin_topic_questions(text, int),
+  games.claim_batches(text, int, text[], int), games.claims_now(), games.claim_stats() to authenticated;
 
 -- ---------------------------------------------------------------- the moderator
 
@@ -1800,7 +1908,7 @@ begin
   where p.pronamespace = 'games'::regnamespace and has_function_privilege('authenticated', p.oid, 'EXECUTE')
     and p.proname not in ('my_role', 'catalog', 'submit_batch', 'my_sent_back', 'mark_sent_back_seen', 'bank', 'bank_count',
                           'waiting_count', 'hod_questions', 'hod_approved', 'hod_set_status', 'admin_people', 'admin_set_role', 'admin_remove',
-                          'admin_list', 'admin_save_chapters', 'admin_topic_questions');
+                          'admin_list', 'admin_save_chapters', 'admin_topic_questions', 'claim_batches', 'claims_now', 'claim_stats');
   if bad is not null then raise exception 'Stopped: signed-in people could call %. Nothing was kept.', bad; end if;
   select string_agg(c.oid::regclass::text, ', ') into bad from pg_class c
   where c.relnamespace = 'games'::regnamespace and c.relkind = 'r'

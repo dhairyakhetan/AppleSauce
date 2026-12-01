@@ -160,6 +160,32 @@ describe('the dummy games database', () => {
     await expect(api.topicQuestions('CBSE07SCI04', 2)).rejects.toThrow(/Only an admin/);
   });
 
+  it('Get questions gives a reviewer batches that fit, never one somebody holds, and only to HoDs and admins', async () => {
+    const api = createFakeGamesApi(false, true);
+    api.setRole('member');
+    await expect(api.claimBatches({ board: 'CBSE', grade: 10, subjects: [] })).rejects.toThrow(/Only/);
+    api.setRole('admin');
+    const waiting = (await api.loadForHod()).questions.filter((x) => x.status === 'pending');
+    expect(waiting.length).toBeGreaterThan(0);
+    await expect(api.claimBatches({ board: '', grade: 10, subjects: [] })).rejects.toThrow(/board/);
+    await expect(api.claimBatches({ board: 'CBSE', grade: 0, subjects: [] })).rejects.toThrow(/grade/);
+    const none = await api.claimBatches({ board: 'Nowhere Board', grade: 12, subjects: [] });
+    expect(none.claimed).toEqual([]);
+    const got = await api.claimBatches({ board: 'ISC', grade: 12, subjects: ['Physics'] }, 1);
+    expect(got.claimed).toHaveLength(1);
+    expect(got.holding).toEqual(got.claimed);
+    // what they hold counts toward their few, and the same batch is not given twice
+    const more = await api.claimBatches({ board: 'ISC', grade: 12, subjects: ['Physics'] }, 1);
+    expect(more.claimed).toEqual([]);
+    const claims = await api.loadClaims();
+    expect(claims).toEqual([{ batch: got.claimed[0], reviewer: expect.any(String), mine: true }]);
+    // every batch given fits: its board, and nothing above the grade
+    const qs = waiting.filter((x) => x.batch === got.claimed[0]);
+    expect(qs.every((x) => x.board === 'ISC' && x.class <= 12)).toBe(true);
+    api.reset();
+    expect(await api.loadClaims()).toEqual([]);
+  });
+
   it('lets only HoDs and admins approve, and only admins manage the team', async () => {
     const api = createFakeGamesApi(false, false);
     api.setRole('member');
