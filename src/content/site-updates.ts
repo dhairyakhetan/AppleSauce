@@ -3,10 +3,10 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
-    id: "games-get-questions",
+    id: "games-team-update",
     date: "2026-12-01",
-    title: "Games: Get questions gives you your own batches to check",
-    summary: "On Approve questions, press the big Get questions button and you are given a few batches that match your board, your grade and your favourite subjects. Nobody else is given the same batch, and every member of the team can now approve.",
+    title: "Games: Get questions, merged file drops, one batch per chapter",
+    summary: "Everything new on the games site: press Get questions to be given your own batches, everyone on the team can approve, the Team page shows what each person decided, files can be dropped in any number and are merged with the site's questions, and each chapter is its own batch.",
     area: "games",
     audience: "team",
     popup: false, // the Details popup and the tour are the walk-through: two popups at once would be too much
@@ -47,26 +47,9 @@ export const SITE_UPDATES: SiteUpdate[] = [
         cta: { label: "Open Team", to: "/games/team" },
         mockup: { kind: "list", title: "What each person has decided", lines: ["Vikram Singh  49 approved, 5 rejected", "Meera Iyer  12 approved, 0 rejected", "Rohan Mehta  8 approved, 2 rejected"], action: "Open" },
       },
-    ],
-    fixes: [
-      "Two people could end up checking the same batch. Now a batch given to one person is theirs, and other people see it marked With their name.",
-      "A batch someone took and then walked away from used to stay theirs. Now it goes back when they close the page or leave it alone for a while, and they are told to press Get questions again.",
-      "Rejecting a question used to send it back to the person who wrote it, with a list of sent-back questions on Write questions. That is gone. A rejected question now just stays in the Rejected tab, and the Sent back tab and the Send back buttons are now called Rejected and Reject.",
-      "A file whose topics were different from the ones the list gave a chapter used to be turned away, even when none of those topics had a single question. Now the topics with no questions are quietly replaced by the ones in the file, with no message.",
-      "Get questions could be pressed again while you still had questions waiting in your batches. Now the button goes away and comes back only when every question you were given is decided.",
-    ],
-  },
-  {
-    id: "games-files-any-number",
-    date: "2026-12-01",
-    title: "Games: drop as many question files as you like, quickly",
-    summary: "On Write questions the moderator can now drop any number of subject files at once. Files you have already sent are left out straight away, and questions the site already has are skipped, and a big drop no longer freezes the page.",
-    area: "games",
-    audience: "team",
-    features: [
       {
-        title: "Drop any number of files",
-        body: "There is no longer a limit of 10 files. Each file is checked as it comes in. One that has no chapter, has no questions, has a name that is not its chapters' code, repeats a chapter another file already holds, or was sent before unchanged is left out with a short reason. The rest are loaded.",
+        title: "Drop any number of files, merged with the site",
+        body: "There is no longer a limit of 10 files. Each file is checked as it comes in. One that has no chapter, has no questions, has a name that is not its chapters' code, repeats a chapter another file already holds, or was sent before unchanged is left out with a short reason. The rest are loaded, and any question the site already has (the same answer, or nearly the same question) is left out while every other question in the chapter is kept.",
         steps: [
           "Open Write questions and drag your subject files over the page.",
           "Drop them. The files that are good appear in the list, and each file left out says why.",
@@ -76,8 +59,25 @@ export const SITE_UPDATES: SiteUpdate[] = [
         cta: { label: "Open Write questions", to: "/games/write" },
         mockup: { kind: "list", title: "Your files", lines: ["CBSE06ENG.txt  3 chapters", "CBSE06MAT.txt  already sent", "CBSE06SCI.txt  4 chapters"], action: "Send all" },
       },
+      {
+        title: "One batch is one chapter",
+        body: "Whatever you send, each chapter becomes its own batch. In Approve questions a batch is now named by its chapter, with its board, class, subject, number of questions and date. The name and email of the person who sent it are no longer shown.",
+        steps: [
+          "Send questions from several chapters at once.",
+          "Open Approve questions: each chapter is its own batch.",
+          "Check the batch by its chapter title.",
+        ],
+        where: "Games, Approve questions",
+        cta: { label: "Open Approve questions", to: "/games" },
+        mockup: { kind: "list", title: "Waiting", lines: ["Chapter 3: Current Electricity", "Class 12 · ISC · Physics · 24 questions"], action: "Approve all" },
+      },
     ],
     fixes: [
+      "Two people could end up checking the same batch. Now a batch given to one person is theirs, and other people see it marked With their name.",
+      "A batch someone took and then walked away from used to stay theirs. Now it goes back when they close the page or leave it alone for a while, and they are told to press Get questions again.",
+      "Rejecting a question used to send it back to the person who wrote it, with a list of sent-back questions on Write questions. That is gone. A rejected question now just stays in the Rejected tab, and the Sent back tab and the Send back buttons are now called Rejected and Reject.",
+      "A file whose topics were different from the ones the list gave a chapter used to be turned away, even when none of those topics had a single question. Now the topics with no questions are quietly replaced by the ones in the file, with no message.",
+      "Get questions could be pressed again while you still had questions waiting in your batches. Now the button goes away and comes back only when every question you were given is decided.",
       "Dropping 50 files used to freeze the page for about 40 seconds. Now it takes about 2 seconds, and 100 files about 3 seconds.",
       "Anyone who was not the moderator could drop files on Write questions. Now a drop does nothing for them.",
       "A file whose name did not match its chapters used to be loaded with a warning. Now it is left out with the name to use instead.",
