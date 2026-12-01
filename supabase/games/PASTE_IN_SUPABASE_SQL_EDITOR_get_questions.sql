@@ -334,8 +334,8 @@ create index if not exists claim_log_reviewer on games.claim_log (reviewer, clai
 alter table games.claims add column if not exists seen_at timestamptz not null default now();
 
 -- Gives the signed-in HoD or admin a few batches (up to p_want, 3 by default, counting any they still hold) whose every
--- waiting question is of their board and at or below their grade, never their own batch. Batches with one of their
--- subjects come first, then the highest grade, then the oldest. Two people pressing the button together are served one
+-- waiting question is of their board and at or below their grade, never their own batch. The more of a batch's waiting questions are in
+-- one of their subjects, the earlier it comes (all of a subject before a few), then the highest grade, then the oldest. Two people pressing the button together are served one
 -- after the other (the lock), so a batch can never go to both. Returns the batches just given and all they hold.
 create or replace function games.claim_batches(p_board text, p_grade int, p_subjects text[] default '{}', p_want int default 3) returns jsonb
 language plpgsql security definer set search_path = ''
@@ -363,7 +363,7 @@ begin
       where b.teacher_email <> me and (c.batch_id is null or c.seen_at <= now() - interval '15 minutes')
       group by b.batch_id, b.sent_at
       having bool_and(lower(q.board) = lower(btrim(p_board))) and bool_and(q.class <= p_grade)
-      order by bool_or(q.subject = any(subs)) desc, max(q.class) desc, b.sent_at, b.batch_id
+      order by (count(*) filter (where q.subject = any(subs)))::numeric / count(*) desc, max(q.class) desc, b.sent_at, b.batch_id
       limit want - have
     ), took as (
       insert into games.claims (batch_id, reviewer) select f.batch_id, me from free f

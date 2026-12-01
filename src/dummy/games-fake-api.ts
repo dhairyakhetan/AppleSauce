@@ -1266,11 +1266,13 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
       const claimed: string[] = [];
       if (have < n) {
         const subs = d.subjects;
+        /** The share of a batch's waiting questions in one of the person's subjects (the database ranks the same way). */
+        const liked = (qs: BankQuestion[]) => qs.filter((q) => subs.includes(q.subject)).length / qs.length;
         const fits = s.batches
           .filter((b) => b.email !== me && !fresh(b.id))
           .map((b) => ({ b, qs: waitingIn(b.id) }))
           .filter(({ qs }) => qs.length && qs.every((q) => q.board.toLowerCase() === d.board.trim().toLowerCase() && q.class <= d.grade))
-          .sort((x, y) => Number(y.qs.some((q) => subs.includes(q.subject))) - Number(x.qs.some((q) => subs.includes(q.subject)))
+          .sort((x, y) => liked(y.qs) - liked(x.qs)
             || Math.max(...y.qs.map((q) => q.class)) - Math.max(...x.qs.map((q) => q.class)) || x.b.at.localeCompare(y.b.at))
           .slice(0, n - have);
         for (const { b } of fits) { claims.set(b.id, { reviewer: me, at: Date.now() }); claimed.push(b.id); }

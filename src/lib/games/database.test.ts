@@ -812,6 +812,18 @@ describe('Get questions: giving batches to reviewers', () => {
     expect(await count('games.claims')).toBe(4);
   });
 
+  it('preferred subjects: the more of a batch is in them the earlier it comes, whatever its age; with none picked, the highest grade first', async () => {
+    await admin(`insert into games.chapters (chapter_id, board, class, subject, chapter_no, name) values ('CBSE07ENG01', 'CBSE', 7, 'English', 1, 'Prose'), ('CBSE07MAT01', 'CBSE', 7, 'Mathematics', 1, 'Numbers') on conflict do nothing`);
+    const M = (cls: number, subject: string, code: string, text: string) => Q(text, 'Answer', { chapter_id: `CBSE0${cls}${code}01`, topic_id: null, topic_no: null, topic: '', board: 'CBSE', class: cls, subject, chapter_no: 1, chapter: code === 'ENG' ? 'Prose' : 'Numbers' });
+    // older: one English question among three Mathematics ones; newer: all English
+    const mixed = (await sent('ann@x.in', [M(7, 'English', 'ENG', 'Pref test one'), M(7, 'Mathematics', 'MAT', 'Pref test two'), M(7, 'Mathematics', 'MAT', 'Pref test three'), M(7, 'Mathematics', 'MAT', 'Pref test four')]) as { batch_id: string }).batch_id;
+    const allEnglish = (await sent('ben@x.in', [M(7, 'English', 'ENG', 'Pref test five'), M(7, 'English', 'ENG', 'Pref test six')]) as { batch_id: string }).batch_id;
+    expect((await claim('dee@x.in', 'CBSE', 7, ['English'], 1)).claimed).toEqual([allEnglish]);
+    await admin(`delete from games.claims where batch_id = '${allEnglish}'`);
+    // Mathematics first for someone who picks it: the mixed batch has more of it
+    expect((await claim('dee@x.in', 'CBSE', 7, ['Mathematics'], 1)).claimed).toEqual([mixed]);
+  });
+
   it('giving holds back at once frees them for others, and only the caller\'s own', async () => {
     const mine = (await value('hod@x.in', 'select games.claims_keepalive()')) as string[];
     expect(mine.length).toBeGreaterThan(0);
