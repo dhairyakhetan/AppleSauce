@@ -988,6 +988,8 @@ export type FakeGamesApi = GamesApi & {
   reset(): void;
   /** Every approved question back to waiting: the games have nothing approved to play (Try the games' demo). */
   noneApproved(): void;
+  /** Makes every hold look as if it had not been renewed for `ms`: the lease lapses (Get questions' timeout). */
+  ageClaims(ms: number): void;
   /** Which role the dummy "you" has; null takes you off the team; 'reauth' is signed in with a password. */
   setRole(role: RoleCheck): void;
   role(): RoleCheck;
@@ -998,9 +1000,9 @@ export type FakeGamesApi = GamesApi & {
 export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
   const wait = (ms = 250) => (slow ? new Promise((done) => setTimeout(done, ms)) : Promise.resolve());
   let s = seed(sample);
-  /** Get questions: who holds which batch (by email, with when), as the database's claims table does. */
+  /** Get questions: who holds which batch (by email, with when it was last seen), as the database's claims table does: a 15 minute lease. */
   let claims = new Map<string, { reviewer: string; at: number }>();
-  const HOLD_MS = 12 * 3600_000;
+  const HOLD_MS = 15 * 60_000;
   /** Signed in with a password: on the team or not, nothing counts until they sign in with Google or a link. */
   let password = false;
   const me = () => s.team.find((p) => p.email === DUMMY_ME.email) ?? null;
@@ -1008,7 +1010,6 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
   const need = (what: 'team' | 'hod' | 'admin') => {
     const r = roleOf();
     if (!r || r === 'reauth') throw new Error('Only people on the games team can do this. Sign in with Google, using the email on the team\'s list.');
-    if (what === 'hod' && r === 'member') throw new Error('Only HoDs can see the HoD desk.');
     if (what === 'admin' && r !== 'admin') throw new Error('Only an admin can do this.');
   };
   const nameOf = (email: string | null) => s.team.find((p) => p.email === email)?.name ?? 'Your HoD';
@@ -1221,6 +1222,8 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
       const why = reason.trim();
       if (status === 'rejected' && !why) throw new Error('Say why the question is going back.');
       const pick = s.questions.filter((q) => ids.includes(q.id));
+      // a member never approves or sends back their own questions
+      if (roleOf() === 'member' && pick.some((q) => q.teacherEmail === DUMMY_ME.email)) throw new Error("You can't approve or send back your own questions. Someone else checks them.");
       // a sent-back question stays sent back while the same question (sent again) is waiting or approved
       const skipped = status === 'rejected' ? [] : pick.filter((t) => t.status === 'rejected' && (
         s.questions.some((x) => x.chapter_id === t.chapter_id && norm(x.question) === norm(t.question) && x.status !== 'rejected')
@@ -1274,6 +1277,26 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
       }
       return { claimed, holding: mine().sort() };
     },
+
+    async keepClaims(): Promise<string[]> {
+      await wait(100);
+      need('hod');
+      const held: string[] = [];
+      for (const [id, c] of claims) {
+        if (c.reviewer !== DUMMY_ME.email || Date.now() - c.at >= HOLD_MS || !s.questions.some((q) => q.batch === id && q.status === 'pending')) continue;
+        c.at = Date.now();
+        held.push(id);
+      }
+      return held.sort();
+    },
+
+    async releaseClaims(): Promise<void> {
+      need('hod');
+      for (const [id, c] of claims) if (c.reviewer === DUMMY_ME.email) claims.delete(id);
+    },
+
+    /** Test hook: this person's holds as if they had not been renewed for `ms` (the page was closed or left). */
+    ageClaims(ms: number) { for (const c of claims.values()) c.at -= ms; },
 
     async loadClaims(): Promise<Claim[]> {
       await wait(100);

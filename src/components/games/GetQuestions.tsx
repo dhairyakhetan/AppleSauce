@@ -8,7 +8,8 @@ import { Picker } from './Picker';
 
 /*
  * "Your details": the board and grade a reviewer checks and the subjects they'd like first, which Get questions uses to
- * choose their batches. It opens under the Details button (a `Reveal` in ApproveQuestions) and is kept in this browser.
+ * choose their batches. The form inside the Details popup (ApproveQuestions, which opens by itself the first time someone
+ * comes after the update); kept in this browser.
  */
 
 export function DetailsPanel({ initial, boards, grades, subjects, busy, saveLabel, onSave, onCancel }: {
@@ -31,20 +32,13 @@ export function DetailsPanel({ initial, boards, grades, subjects, busy, saveLabe
   const toggle = (s: string) => setPicked((p) => (p.includes(s) ? p.filter((x) => x !== s) : [...p, s]));
 
   return (
-    <form id="games-details" aria-label="Your details" className="mt-1 flex flex-col gap-4 rounded-[24px] bg-muted p-4 shadow-sm sm:p-6"
+    <form id="games-details" aria-label="Your details" className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
         const p = detailsProblem(board, grade);
         setProblem(p);
         if (!p && grade) onSave({ board, grade, subjects: picked.filter((s) => options.includes(s)) });
       }}>
-      <div>
-        <h2 className="text-[15px] font-bold text-foreground">Your details</h2>
-        <p className="mt-0.5 max-w-prose text-[13px] text-warm-secondary">
-          Get questions gives you batches of your board, at or below your grade, with your subjects first. Asked once and kept on this device.
-        </p>
-      </div>
-
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
           <span className="text-[13px] font-semibold text-foreground" id="det-board">Board</span>

@@ -69,10 +69,8 @@ export interface Alerts { list?: SentBack[]; error?: string }
 /** The fixed list of chapters, with their topics (no list while loading). */
 export interface Catalog { list?: ListChapter[]; error?: string }
 
-export function WriteQuestions({ api, canApprove, canAttach, alerts, onSeen, onDismiss, onRetryAlerts, onSent, catalog, onRetryCatalog }: {
+export function WriteQuestions({ api, canAttach, alerts, onSeen, onDismiss, onRetryAlerts, onSent, catalog, onRetryCatalog }: {
   api: GamesApi;
-  /** An HoD or admin, who can open Approve questions. */
-  canApprove: boolean;
   /** The moderator: the only person who can drop question files on the page. For anyone else a drop does nothing. */
   canAttach: boolean;
   /** Questions sent back to this person (no list while loading). */
@@ -616,7 +614,7 @@ export function WriteQuestions({ api, canApprove, canAttach, alerts, onSeen, onD
               {sent.sent ? <>Sent {plural(sent.sent, 'question')} for approval. </> : 'Nothing new to send. '}
               {sent.already > 0 && <>{plural(sent.already, 'question was', 'questions were')} already sent, so {sent.already === 1 ? 'it was' : 'they were'} skipped. </>}
               {sent.sentBack > 0 && <>{plural(sent.sentBack, 'question was', 'questions were')} sent back to you before and {sent.sentBack === 1 ? "hasn't" : "haven't"} changed, so {sent.sentBack === 1 ? "it wasn't" : "they weren't"} sent again. <button type="button" className={LINKISH} onClick={() => seeWhy(sent.sentBackIds)}>See why</button> </>}
-              {canApprove && sent.sent > 0 && <Link className={LINKISH} to="/games/approve">Open Approve questions</Link>}
+              {sent.sent > 0 && <Link className={LINKISH} to="/games/approve">Open Approve questions</Link>}
             </p>
   );
 

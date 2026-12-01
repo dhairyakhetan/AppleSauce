@@ -113,8 +113,11 @@ test('opening and closing "See why" moves what is below it smoothly, with no jum
 });
 
 test('approving a batch slides the batches below it up, instead of a jump', async ({ page }) => {
+  // dummy mode shows no made-up waiting batches until Get questions gives some: details saved, then the button
+  await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'CBSE', grade: 12, subjects: [] })));
   await writePage(page);
   await page.getByRole('link', { name: 'Approve questions' }).first().click();
+  await page.getByRole('button', { name: 'Get questions' }).click();
   await expect(page.locator('section[aria-label="Batch from Rohan Mehta"]')).toBeVisible();
   await page.waitForTimeout(500);
   const tops = await framesOf(page, 'section[aria-label="Batch from Rohan Mehta"]',

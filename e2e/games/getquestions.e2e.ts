@@ -1,45 +1,76 @@
 import { expect, test, type Page } from '@playwright/test';
 import { open } from './helpers';
 
-/* Approve questions: the Details button under the tabs opens "Your details" (board, grade, subjects), kept in the browser, and
-   Get questions gives the person a few batches that fit, marked Yours, at the top of Waiting. */
+/* Approve questions: Get questions is the main button, in the middle. The Details popup opens by itself the first time and is
+   kept in the browser; the made-up waiting questions of dummy mode stay out of sight until Get questions has given the
+   person some; and the first batches bring a tour of what each button does. */
 
 const pick = async (page: Page, id: string, option: string) => {
   await page.locator(id).click();
   await page.getByRole('option', { name: option, exact: true }).first().click();
 };
 
-test('Get questions asks for the details the first time, then gives batches and remembers them', async ({ page }) => {
+test('the first time: the Details popup opens by itself, nothing shows until Get questions, then batches and a tour', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await open(page, '/games');
-  const details = page.getByRole('form', { name: 'Your details' });
-  await expect(details).toHaveCount(0);
+  await open(page, '/games', true);
+  const popup = page.getByRole('dialog', { name: 'Your details' });
+  await expect(popup).toBeVisible(); // by itself
 
-  // the first time: no details, so it asks for them, and goes on once they are saved
-  await page.getByRole('button', { name: 'Get questions' }).click();
-  await expect(details).toBeVisible();
-  await page.getByRole('button', { name: 'Save and get questions' }).click();
-  await expect(details.getByRole('alert')).toHaveText('Pick your board.');
+  // asks for what is missing
+  await popup.getByRole('button', { name: 'Save details' }).click();
+  await expect(popup.getByRole('alert')).toHaveText('Pick your board.');
   await pick(page, '#details-board', 'ISC');
-  await page.getByRole('button', { name: 'Save and get questions' }).click();
-  await expect(details.getByRole('alert')).toHaveText('Pick your grade.');
+  await popup.getByRole('button', { name: 'Save details' }).click();
+  await expect(popup.getByRole('alert')).toHaveText('Pick your grade.');
   await pick(page, '#details-grade', 'Class 12');
-  await details.getByRole('button', { name: 'Physics', exact: true }).click();
-  await expect(details.getByRole('button', { name: 'Physics', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Save and get questions' }).click();
+  await popup.getByRole('button', { name: 'Physics', exact: true }).click();
+  await expect(popup.getByRole('button', { name: 'Physics', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await popup.getByRole('button', { name: 'Save details' }).click();
+  await expect(popup).toHaveCount(0);
 
-  await expect(details).toHaveCount(0); // closes by itself
+  // dummy mode: none of the made-up waiting questions until Get questions
+  await expect(page.locator('section[aria-label^="Batch from"]')).toHaveCount(0);
+  await expect(page.getByText('Press Get questions to be given a few batches to check.')).toBeVisible();
+
+  // the main button, in the middle of the page
+  const get = page.getByRole('button', { name: 'Get questions' });
+  const box = (await get.boundingBox())!;
+  const view = page.viewportSize()!;
+  expect(Math.abs(box.x + box.width / 2 - view.width / 2)).toBeLessThan(view.width * 0.12);
+  await get.click();
   await expect(page.getByRole('status').filter({ hasText: /You got \d+ batch/ })).toBeVisible();
-  const mine = page.locator('section[aria-label^="Batch from"]').first();
-  await expect(mine.getByText('Yours', { exact: true })).toBeVisible(); // pinned at the top
+  await expect(page.locator('section[aria-label^="Batch from"]').first().getByText('Yours', { exact: true })).toBeVisible();
 
-  // next time: straight to the claim, and the details are still there under Details
+  // the tour, once: each step points at a button; Skip or Got it closes it for good
+  const tour = page.getByRole('dialog', { name: 'What each button does' });
+  await expect(tour).toBeVisible();
+  await expect(tour.getByRole('heading', { name: 'Get questions' })).toBeVisible();
+  await tour.getByRole('button', { name: 'Next' }).click();
+  await expect(tour.getByRole('heading', { name: 'Details' })).toBeVisible();
+  await tour.getByRole('button', { name: 'Skip the tour' }).click();
+  await expect(tour).toHaveCount(0);
+
+  // next visit: no popup, no tour, and the details are still there
   await page.reload();
   await page.addStyleTag({ content: '[aria-label^="Preview role toggle"] { display: none !important }' });
+  await expect(page.getByRole('button', { name: 'Get questions' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: 'Details' }).click();
-  await expect(details).toBeVisible();
-  await expect(details.getByRole('button', { name: 'Physics', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', { name: 'Save details' })).toBeVisible();
-  await page.getByRole('button', { name: 'Cancel' }).click();
-  await expect(details).toHaveCount(0);
+  await expect(popup).toBeVisible();
+  await expect(popup.getByRole('button', { name: 'Physics', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(popup).toHaveCount(0);
+});
+
+test('pressing Get questions before there are details asks for them in the popup, then goes on', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, '/games'); // not a first visit: the popup does not open by itself
+  const popup = page.getByRole('dialog', { name: 'Your details' });
+  await expect(popup).toHaveCount(0);
+  await page.getByRole('button', { name: 'Get questions' }).click();
+  await expect(popup).toBeVisible();
+  await pick(page, '#details-board', 'ISC');
+  await pick(page, '#details-grade', 'Class 12');
+  await popup.getByRole('button', { name: 'Save and get questions' }).click();
+  await expect(page.getByRole('status').filter({ hasText: /You got \d+ batch/ })).toBeVisible();
 });

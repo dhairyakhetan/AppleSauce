@@ -162,8 +162,8 @@ describe('the dummy games database', () => {
 
   it('Get questions gives a reviewer batches that fit, never one somebody holds, and only to HoDs and admins', async () => {
     const api = createFakeGamesApi(false, true);
-    api.setRole('member');
-    await expect(api.claimBatches({ board: 'CBSE', grade: 10, subjects: [] })).rejects.toThrow(/Only/);
+    api.setRole(null);
+    await expect(api.claimBatches({ board: 'CBSE', grade: 10, subjects: [] })).rejects.toThrow(/games team/);
     api.setRole('admin');
     const waiting = (await api.loadForHod()).questions.filter((x) => x.status === 'pending');
     expect(waiting.length).toBeGreaterThan(0);
@@ -186,10 +186,36 @@ describe('the dummy games database', () => {
     expect(await api.loadClaims()).toEqual([]);
   });
 
-  it('lets only HoDs and admins approve, and only admins manage the team', async () => {
+  it('a hold is a 15 minute lease: renewed while the page keeps asking, gone when it lapses, and given back at once on request', async () => {
+    const api = createFakeGamesApi(false, true);
+    api.setRole('admin');
+    const got = await api.claimBatches({ board: 'ISC', grade: 12, subjects: ['Physics'] }, 1);
+    expect(got.claimed).toHaveLength(1);
+    // renewing keeps it: still held after 14 minutes, and the clock starts again
+    api.ageClaims(14 * 60_000);
+    expect(await api.keepClaims()).toEqual(got.claimed);
+    api.ageClaims(14 * 60_000);
+    expect(await api.keepClaims()).toEqual(got.claimed);
+    // left alone for 16 minutes it lapses: no longer held, renewing does not bring it back, and it can be given again
+    api.ageClaims(16 * 60_000);
+    expect(await api.keepClaims()).toEqual([]);
+    expect(await api.loadClaims()).toEqual([]);
+    expect((await api.claimBatches({ board: 'ISC', grade: 12, subjects: ['Physics'] }, 1)).claimed).toEqual(got.claimed);
+    // giving back at once frees it
+    await api.releaseClaims();
+    expect(await api.loadClaims()).toEqual([]);
+    expect(await api.keepClaims()).toEqual([]);
+  });
+
+  it('lets everyone on the team approve, but a member never their own questions, and only admins manage the team', async () => {
     const api = createFakeGamesApi(false, false);
     api.setRole('member');
-    await expect(api.loadForHod()).rejects.toThrow(/HoD/);
+    expect((await api.loadForHod()).questions.length).toBeGreaterThan(0);
+    const own = (await api.loadForHod()).questions.find((x) => x.status === 'rejected')!; // the dummy "you" wrote the sent-back ones
+    await expect(api.saveStatus([own.id], 'pending')).rejects.toThrow(/your own questions/);
+    api.setRole('hod');
+    await expect(api.saveStatus([own.id], 'pending')).resolves.toBeDefined(); // an HoD can still
+    api.setRole('member');
     await expect(api.loadPeople()).rejects.toThrow(/admin/);
     api.setRole(null);
     expect(await api.myRole()).toBeNull();

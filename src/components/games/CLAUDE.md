@@ -27,8 +27,12 @@ on it write short questions and answers, HoDs approve them, and the games
 ones on the device, with no AI. Brought in from the games site (`main` of
 `dhairyakhetan/AppleSauce`, shikshaq-games.vercel.app).
 
-- **One route, five parts:** Approve questions is the main one (30 November 2026): `/games` opens it for HoDs and admins, who see it
-  first in the tabs (`/games/approve` still works), and opens Write questions for members, who can't approve; Write questions is
+- **One route, five parts:** Approve questions is the main one (30 November 2026): `/games` opens it for everyone on the team, first in the tabs
+  (`/games/approve` still works); **since 1 December 2026 every member can approve too**
+  (the Approve tab, the waiting count and Get questions are theirs as well; `games.can_approve()` is the one rule, and the database says
+  "Only people on the games team can approve questions" to anyone else). A member never approves or sends back their own questions
+  (`hod_set_status` refuses; Approve shows their own batch read-only as "Yours: someone else checks it"; Get questions never gives it to them).
+  HoDs and admins can still approve their own. Write questions is
   `/games/write` (everyone on the team); `/games/play` Try the games
   (everyone on the team), `/games/team` Team (admins), `/games/chapters`
   Chapters (admins). `pages/Games.tsx` picks
@@ -134,12 +138,18 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   questions as text, any size: a browser can't put a file on the clipboard).
 - **Get questions** (Approve questions, 1 December 2026; `GetQuestions.tsx`, `lib/games/reviewer-details.ts`, `supabase/games/claims` in `install.sql`;
   already-installed databases need `supabase/games/PASTE_IN_SUPABASE_SQL_EDITOR_get_questions.sql`, run once): copies the checker's "My details"
-  and hand-out without the school and without an HoD handing out. Under the tabs, a **Details** button opens "Your details" (a `Reveal`: board, grade,
-  subjects wanted first, which are optional); the first press of **Get questions** asks for them, then goes on, and they are kept in this browser
-  (`games.reviewerDetails`). `games.claim_batches(board, grade, subjects, want=3)` gives up to three batches (counting what the person still holds)
+  and hand-out without the school and without an HoD handing out. **Get questions is the main event**: a big button in the middle of Approve questions. **Details** (a small button on the right of the
+  tabs) opens "Your details" as a popup (`Dialog`: board, grade, subjects wanted first, optional); it also **opens by itself once**, the first
+  time someone arrives with no details saved (`games.detailsAsked`), and pressing Get questions with none asks for them and goes on; they are kept
+  in this browser (`games.reviewerDetails`). The first time batches arrive, a **tour** points at each real button in turn like `/checker`'s
+  walkthrough (`Tour.tsx`, `APPROVE_TOUR`, `data-tour` attributes; seen once, `games.approveTourSeen`). **Dummy mode** (`holdBack`) shows none
+  of the made-up waiting questions until Get questions has given some (what the person sent themselves still shows). `games.claim_batches(board, grade, subjects, want=3)` gives up to three batches (counting what the person still holds)
   whose every waiting question is of that board and at or below that grade, never their own batch, subject match first, then the highest grade,
   then the oldest. It takes a lock first, so two people pressing together are served one after the other and **a batch never goes to two people**
-  (`games.claims`, one row per batch, is the one place a hold lives; a hold ends when nothing in the batch is waiting, or after 12 hours).
+  (`games.claims`, one row per batch, is the one place a hold lives). **A hold is a 15 minute lease** (`seen_at`): the page renews it every 2
+  minutes (`games.claims_keepalive()`) only while the tab is visible and was touched in the last 10 minutes, and gives the holds back at once as
+  the tab closes (`games.release_claims()`, best effort). Closed, hidden or left alone, it lapses, the batch goes back to the pool (its questions
+  never left Supabase), and the page, noticing on its next renewal or when the tab is back, says "Press Get questions to fetch again".
   `games.claims_now()` says who holds what (name only). Waiting shows the person's batches first marked "Yours", then unheld ones, then others'
   ("With Meera"); the buttons of a batch held by someone else are hidden, and `hod_set_status` refuses it too unless the caller is an admin.
   Stats: every claim is also in `games.claim_log`; admins read `select jsonb_pretty(games.claim_stats());` (batches and questions given,

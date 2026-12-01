@@ -60,7 +60,7 @@ type Part = 'write' | 'approve' | 'play' | 'team' | 'chapters';
    only write (members) land on Write questions at /games. Write questions has its own address, /games/write, for everyone;
    /games/approve keeps working. */
 const GAMES_PARTS: { key: Part; path: string; label: string; may: (r: GamesRole) => boolean }[] = [
-  { key: 'approve', path: '/games', label: 'Approve questions', may: (r) => r !== 'member' },
+  { key: 'approve', path: '/games', label: 'Approve questions', may: () => true },
   { key: 'write', path: '/games/write', label: 'Write questions', may: () => true },
   { key: 'play', path: '/games/play', label: 'Try the games', may: () => true },
   { key: 'team', path: '/games/team', label: 'Team', may: (r) => r === 'admin' },
@@ -142,8 +142,8 @@ export function GamesPage({ api, dummy = false, banner, me }: {
   /** On the team (their role), not on it (null), or signed in with a password, which doesn't prove the email. */
   const reauth = role.role === 'reauth';
   const r: GamesRole | null | undefined = role.role === 'reauth' ? null : role.role;
-  /** Which part is open: /games itself is Approve for HoDs and admins and Write for everyone else. */
-  const part: Part | null = urlPart === 'home' ? (r && r !== 'member' ? 'approve' : 'write') : urlPart;
+  /** Which part is open: /games itself is Approve questions for everyone on the team (Get questions is the main thing). */
+  const part: Part | null = urlPart === 'home' ? 'approve' : urlPart;
 
   // the fixed list of chapters and topics, for Write questions
   const [catalog, setCatalog] = useState<{ list?: ListChapter[]; error?: string }>({});
@@ -158,7 +158,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
 
   // the number waiting, on the Approve link (HoDs and admins)
   const [waiting, setWaiting] = useState(0);
-  const recount = useCallback(() => { if (r && r !== 'member') api.waitingCount().then(setWaiting, () => {}); }, [api, r]);
+  const recount = useCallback(() => { if (r) api.waitingCount().then(setWaiting, () => {}); }, [api, r]);
   useEffect(recount, [recount]);
 
   // questions sent back to this person: loaded with the role, again after each send, and each time Write questions is
@@ -265,8 +265,8 @@ export function GamesPage({ api, dummy = false, banner, me }: {
   }
 
   const parts: Record<Part, () => ReactNode> = {
-    write: () => <WriteQuestions api={api} canApprove={r !== 'member'} canAttach={moderator} alerts={shown} onSeen={seen} onDismiss={dismiss} onRetryAlerts={() => setAlertsTry((n) => n + 1)} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
-    approve: () => <ApproveQuestions api={api} onWaiting={setWaiting} canDownload={r === 'admin'} catalog={catalog.list} />,
+    write: () => <WriteQuestions api={api} canAttach={moderator} alerts={shown} onSeen={seen} onDismiss={dismiss} onRetryAlerts={() => setAlertsTry((n) => n + 1)} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
+    approve: () => <ApproveQuestions api={api} onWaiting={setWaiting} canDownload={r === 'admin'} catalog={catalog.list} me={{ email, member: r === 'member' }} holdBack={dummy} />,
     play: () => <TryGames api={api} />,
     team: () => <Team api={api} me={email} />,
     chapters: () => <Chapters api={api} onChanged={() => setCatalogTry((n) => n + 1)} />,

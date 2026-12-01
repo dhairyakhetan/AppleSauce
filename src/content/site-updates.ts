@@ -6,26 +6,39 @@ export const SITE_UPDATES: SiteUpdate[] = [
     id: "games-get-questions",
     date: "2026-12-01",
     title: "Games: Get questions gives you your own batches to check",
-    summary: "On Approve questions, press Get questions and you are given a few batches that match your board, your grade and your favourite subjects. Nobody else is given the same batch, so there is no need to be assigned by hand.",
+    summary: "On Approve questions, press the big Get questions button and you are given a few batches that match your board, your grade and your favourite subjects. Nobody else is given the same batch, and every member of the team can now approve.",
     area: "games",
-    audience: "hod",
-    popup: true,
+    audience: "team",
+    popup: false, // the Details popup and the tour are the walk-through: two popups at once would be too much
     features: [
       {
         title: "Get questions",
-        body: "Tell it your board, your grade and the subjects you like best once, and it remembers them on this device. Then each press gives you up to three batches at or below your grade, with your subjects first. They sit at the top of Waiting, marked Yours.",
+        body: "A big button in the middle of Approve questions. The first time, a small Details popup asks for your board, your grade and the subjects you like best, and remembers them on this device. Each press gives you up to three batches at or below your grade, with your subjects first.",
         steps: [
-          "Open Approve questions and press Details, or just press Get questions the first time.",
-          "Pick your board and grade, tick any subjects you would like first, and save.",
-          "Your batches appear at the top of Waiting. Approve or send back as usual.",
+          "Open Approve questions. The first time, fill in the Details popup and save.",
+          "Press Get questions. Your batches appear at the top of Waiting, marked Yours.",
+          "Approve or send back as usual. A short tour shows what each button does the first time.",
         ],
-        where: "Games, Approve questions, under the tabs",
+        where: "Games, Approve questions",
         cta: { label: "Open Approve questions", to: "/games" },
         mockup: { kind: "dialog", title: "Your details", lines: ["Board: CBSE", "Class 10", "Maths, Science first"], action: "Get questions" },
+      },
+      {
+        title: "Everyone on the team can approve",
+        body: "Members can now approve and send back questions, not only HoDs and admins. You can never approve or send back your own questions, so someone else always checks them.",
+        steps: [
+          "Open Approve questions from the tabs.",
+          "Press Get questions to be given batches, or open any waiting batch.",
+          "Your own batch shows as Yours: someone else checks it.",
+        ],
+        where: "Games, Approve questions",
+        cta: { label: "Open Approve questions", to: "/games" },
+        mockup: { kind: "list", title: "Waiting", lines: ["Batch from Meera  Yours", "Batch from Priya", "Batch from Rohan"], action: "Approve all" },
       },
     ],
     fixes: [
       "Two people could end up checking the same batch. Now a batch given to one person is theirs, and other people see it marked With their name.",
+      "A batch someone took and then walked away from used to stay theirs. Now it goes back when they close the page or leave it alone for a while, and they are told to press Get questions again.",
     ],
   },
   {

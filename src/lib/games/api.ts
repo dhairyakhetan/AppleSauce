@@ -37,8 +37,13 @@ export interface GamesApi {
   /** HoDs and admins: Get questions. Gives the person a few batches (up to `want`, counting any they still hold) that fit their
    * details; no batch ever goes to two people. */
   claimBatches(details: ReviewerDetails, want?: number): Promise<ClaimResult>;
-  /** HoDs and admins: who holds which waiting batch. */
+  /** Everyone on the team: who holds which waiting batch. */
   loadClaims(): Promise<Claim[]>;
+  /** Renews the person's holds (a 15 minute lease, asked every couple of minutes while the page is open and in use) and
+   * gives back the batches still held: one that lapsed is gone, and the person fetches again. */
+  keepClaims(): Promise<string[]>;
+  /** Gives the person's holds back at once (the tab is closing). */
+  releaseClaims(): Promise<void>;
   /** The number on the Approve tab. HoDs and admins only. */
   waitingCount(): Promise<number>;
   /** Every approved question, in order: the games and the download. */
@@ -140,6 +145,8 @@ export const realGamesApi: GamesApi = {
   saveStatus: (ids, status, reason = '') => ask<SaveResult>(db().rpc('hod_set_status', { ids, new_status: status, reason })),
   waitingCount: () => ask<number>(db().rpc('waiting_count')),
   claimBatches: (d, want = 3) => ask<ClaimResult>(db().rpc('claim_batches', { p_board: d.board, p_grade: d.grade, p_subjects: d.subjects, p_want: want })),
+  keepClaims: () => ask<string[]>(db().rpc('claims_keepalive')),
+  releaseClaims: async () => { await ask<number>(db().rpc('release_claims')); },
   loadClaims: async () => (await ask<{ batch_id: string; reviewer: string; mine: boolean }[]>(db().rpc('claims_now'))).map((c) => ({ batch: c.batch_id, reviewer: c.reviewer, mine: c.mine })),
 
   /* The whole bank in one answer (a function, not a table read, so there is no 1,000-row page limit), in order. */

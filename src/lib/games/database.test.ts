@@ -164,18 +164,25 @@ describe('installing it', () => {
     }
   }, 60_000);
 
-  it('the paste file brings a database installed before Get questions up to date, and says ok four times', async () => {
+  it('the paste file brings a database installed before Get questions up to date, says ok five times, and can be run again', async () => {
     const paste = readFileSync('supabase/games/PASTE_IN_SUPABASE_SQL_EDITOR_get_questions.sql', 'utf8');
     const [script, check] = paste.split('-- The check:');
     const old = await supabaseLike();
     await old.exec(installable());
-    // as it was before: none of the new tables or functions, and hod_set_status without the guard
-    await old.exec(`drop table games.claim_log, games.claims; drop function games.claim_batches(text, int, text[], int), games.claims_now(), games.claim_stats();`);
-    const before = (await old.query<Json>(`select pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) d`)).rows[0].d as string;
-    await old.exec(`create or replace function games.hod_set_status(ids text[], new_status text, reason text default '') returns jsonb language plpgsql security definer set search_path = '' as $$ begin return '{}'::jsonb; end $$;`);
+    // as it was before: none of the new tables or functions, and the approving functions HoDs and admins only
+    await old.exec(`drop table games.claim_log, games.claims; drop function games.claim_batches(text, int, text[], int), games.claims_now(), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.can_approve();`);
+    await old.exec(`create function games.is_hod() returns boolean language sql stable security definer set search_path = '' as $$ select coalesce(games.team_role() in ('hod', 'admin'), false) $$;
+      create or replace function games.hod_questions() returns jsonb language plpgsql stable security definer set search_path = '' as $$ begin if not games.is_hod() then raise exception 'Only HoDs and admins can approve questions.'; end if; return '[]'; end $$;
+      create or replace function games.hod_set_status(ids text[], new_status text, reason text default '') returns jsonb language plpgsql security definer set search_path = '' as $$ begin return '{}'::jsonb; end $$;`);
+    const rows = async () => (await old.query<Json>(check.slice(check.indexOf('select')))).rows.map((r) => `${r.what}: ${r.result}`);
+    const ok = ['tables: ok', 'functions: ok', 'closed to signed-out: ok', 'members can approve: ok', 'guards on approving: ok'];
+    await expect(rows()).rejects.toThrow(/does not exist/); // the check itself can't pass yet
+    // and a database that ran the first version has the table, without the lease column
+    await old.exec(`create table games.claims (batch_id text primary key references games.batches on delete cascade, reviewer text not null, claimed_at timestamptz not null default now())`);
     await old.exec(script);
-    expect((await old.query<Json>(check.slice(check.indexOf('select')))).rows.map((r) => `${r.what}: ${r.result}`)).toEqual(['tables: ok', 'functions: ok', 'closed to signed-out: ok', 'guard on approving: ok']);
-    expect((await old.query<Json>(`select pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) d`)).rows[0].d).toBe(before);
+    expect(await rows()).toEqual(ok);
+    await old.exec(script); // safe to run again
+    expect(await rows()).toEqual(ok);
     expect((await old.query<Json>(`select count(*)::int n from games.claims`)).rows[0].n).toBe(0);
   }, 60_000);
 
@@ -195,8 +202,8 @@ describe('installing it', () => {
     const callable = async (role: string) => (await admin(`select p.proname from pg_proc p where p.pronamespace = 'games'::regnamespace and has_function_privilege('${role}', p.oid, 'EXECUTE') order by 1`)).map((r) => r.proname);
     expect(await callable('anon')).toEqual([]);
     expect(await callable('authenticated')).toEqual(['admin_list', 'admin_people', 'admin_remove', 'admin_save_chapters', 'admin_set_role',
-      'admin_topic_questions', 'bank', 'bank_count', 'catalog', 'claim_batches', 'claim_stats', 'claims_now', 'hod_approved', 'hod_questions', 'hod_set_status', 'mark_sent_back_seen', 'my_role',
-      'my_sent_back', 'submit_batch', 'waiting_count']);
+      'admin_topic_questions', 'bank', 'bank_count', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'claims_now', 'hod_approved', 'hod_questions', 'hod_set_status', 'mark_sent_back_seen', 'my_role',
+      'my_sent_back', 'release_claims', 'submit_batch', 'waiting_count']);
   });
 });
 
@@ -239,8 +246,11 @@ describe('who can call what, and how the sign-in counts', () => {
     expect(await row()).toBe(before);
   });
 
-  it('members can\'t open the HoD desk or manage the team; HoDs can\'t manage the team', async () => {
-    for (const f of ['waiting_count()', 'hod_questions()', 'hod_approved()', `hod_set_status('{}', 'approved', '')`]) refused(await as('ann@x.in', `select games.${f}`), /Only HoDs and admins/);
+  it('only people on the team can open the approving functions (members can), and members can\'t manage the team; HoDs can\'t either', async () => {
+    for (const f of ['waiting_count()', 'hod_questions()', 'hod_approved()', `hod_set_status('{}', 'approved', '')`]) {
+      refused(await as('stranger@x.in', `select games.${f}`), /Only people on the games team can approve questions/);
+      expect((await as('ann@x.in', `select games.${f}`)).error, f).toBeUndefined();
+    }
     for (const f of ['admin_people()', `admin_set_role('b@x.in', 'hod')`, `admin_remove('hod@x.in')`]) refused(await as('ann@x.in', `select games.${f}`), /Only a games admin/);
     refused(await as('hod@x.in', 'select games.admin_people()'), /Only a games admin/);
   });
@@ -749,7 +759,7 @@ describe('Get questions: giving batches to reviewers', () => {
   });
 
   it('only HoDs and admins can ask, and only admins read the stats', async () => {
-    refused(await as('ann@x.in', `select games.claim_batches('CBSE', 10, '{}', 3)`), /Only HoDs and admins/);
+    refused(await as('stranger@x.in', `select games.claim_batches('CBSE', 10, '{}', 3)`), /Only people on the games team/);
     refused(await as('hod@x.in', 'select games.claim_stats()'), /Only a games admin/);
     refused(await as('hod@x.in', `select games.claim_batches('CBSE', 0, '{}', 3)`), /Pick your grade/);
     refused(await as('hod@x.in', `select games.claim_batches('', 10, '{}', 3)`), /Pick your board/);
@@ -759,10 +769,40 @@ describe('Get questions: giving batches to reviewers', () => {
     expect(hod.approved).toBeGreaterThan(0); // everything they have approved, ever
   });
 
-  it('a hold older than 12 hours can be taken by someone else', async () => {
-    await admin(`update games.claims set claimed_at = now() - interval '13 hours' where batch_id = '${batches.c12}'`);
+  it('a member can approve and be given what others wrote, but never approves or sends back their own questions', async () => {
+    await admin(`insert into games.team (email, role) values ('gus@x.in', 'member') on conflict (email) do update set role = 'member'`);
+    const own = await sent('gus@x.in', [E(10, 'CBSE', 'Claim test from a member')]) as { batch_id: string; question_ids: string[] };
+    // a member is given batches too, but never their own
+    const got = await claim('gus@x.in', 'CBSE', 12, ['English'], 10);
+    expect(got.claimed).not.toContain(own.batch_id);
+    refused(await decide('gus@x.in', own.question_ids, 'approved'), /You can't approve or send back your own questions/);
+    refused(await decide('gus@x.in', own.question_ids, 'rejected', 'no'), /your own questions/);
+    // another member approves it
+    expect((await decide('ann@x.in', own.question_ids, 'approved')).error).toBeUndefined();
+  });
+
+  it('a hold is a lease the page keeps renewing; one that lapses (tab closed, person away) can be taken by someone else', async () => {
+    // renewing keeps it: still theirs a while after, and the hold's time moves on
+    await admin(`update games.claims set seen_at = now() - interval '14 minutes' where batch_id = '${batches.c12}'`);
+    expect(await value('hod2@x.in', 'select games.claims_keepalive()')).toContain(batches.c12);
+    expect((await admin(`select seen_at > now() - interval '1 minute' as fresh from games.claims where batch_id = '${batches.c12}'`))[0].fresh).toBe(true);
+    expect((await claim('hod@x.in', 'CBSE', 12, ['English'], 1)).claimed).toEqual([]); // still held by hod2
+    // after 15 minutes without a renewal it lapses: it is no longer theirs, and renewing does not bring it back
+    await admin(`update games.claims set seen_at = now() - interval '16 minutes' where batch_id = '${batches.c12}'`);
+    expect(await value('hod2@x.in', 'select games.claims_keepalive()')).not.toContain(batches.c12);
+    expect(await value('hod2@x.in', 'select games.claims_now()')).not.toContainEqual(expect.objectContaining({ batch_id: batches.c12 }));
     expect((await claim('hod@x.in', 'CBSE', 12, ['English'], 1)).claimed).toEqual([batches.c12]);
     refused(await decide('hod2@x.in', ['CBSE12ENG01T00Q001'], 'approved'), /was given to/);
     expect(await count('games.claims')).toBe(4);
+  });
+
+  it('giving holds back at once frees them for others, and only the caller\'s own', async () => {
+    const mine = (await value('hod@x.in', 'select games.claims_keepalive()')) as string[];
+    expect(mine.length).toBeGreaterThan(0);
+    expect(await value('hod@x.in', 'select games.release_claims()')).toBe(mine.length);
+    expect(await value('hod@x.in', 'select games.claims_keepalive()')).toEqual([]);
+    expect(await value('hod2@x.in', 'select games.claims_keepalive()')).not.toEqual([]); // hod2's are untouched
+    refused(await as('stranger@x.in', 'select games.release_claims()'), /Only people on the games team/);
+    refused(await as('stranger@x.in', 'select games.claims_keepalive()'), /Only people on the games team/);
   });
 });

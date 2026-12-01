@@ -11,8 +11,10 @@ export async function dismissPopups(page: Page) {
   }
 }
 
-/** A /games page in dummy mode, with the test build's preview panel out of the way. */
-export async function open(page: Page, path = '/games/write') {
+/** A /games page in dummy mode, with the test build's preview panel out of the way. `fresh`: as a first visit after the update (the popup and the tour show). */
+export async function open(page: Page, path = '/games/write', fresh = false) {
+  // the first-visit Details popup and tour on Approve questions stay out of the way, unless a test is about them (`fresh`)
+  if (!fresh) await page.addInitScript(() => { try { localStorage.setItem('games.detailsAsked', '1'); localStorage.setItem('games.approveTourSeen', '1'); } catch { /* none */ } });
   await page.goto(`${path}?dummy=1`);
   await page.addStyleTag({ content: '[aria-label^="Preview role toggle"] { display: none !important }' });
   await dismissPopups(page);
