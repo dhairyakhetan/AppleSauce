@@ -93,19 +93,26 @@ export function checkList(text: string, rows: Row[], list: ListChapter[]): { iss
         named ? `Change it to "Chapter ${named.chapter_no}: ${named.name}", its number on the list.` : `Change it to "Chapter ${chapter.chapter_no}: ${chapter.name}", its name on the list.`);
       blocked.add(r.line);
     }
-    if (isOpen(chapter)) {
+    // Topics the list gives that nobody has used are quietly replaced by the topics the file brings (the database does it on
+    // sending), so a topic that differs from them is no problem; the topics that do have questions stay. Handled like a chapter
+    // that takes topics of its own.
+    const clean = r.topic_no !== null && chapter.topics.some((t) => t.topic_no === r.topic_no && sameName(t.name, r.topic));
+    const eff: ListChapter = !isOpen(chapter) && !clean && chapter.topics.some((t) => t.questions === 0)
+      ? { ...chapter, open: true, topics: chapter.topics.filter((t) => t.questions !== 0) }
+      : chapter;
+    if (isOpen(eff)) {
       if (r.topic_no === null || !r.topic) continue; // no topic is fine here; a Topic line with no name is the formatter's
-      const w = written.get(chapter.chapter_id)!;
-      const next = Math.max(0, ...chapter.topics.map((t) => t.topic_no), ...w.nos) + 1;
-      const taken = chapter.topics.find((t) => t.topic_no === r.topic_no);
-      const known = chapter.topics.find((t) => sameName(t.name, r.topic));
+      const w = written.get(eff.chapter_id)!;
+      const next = Math.max(0, ...eff.topics.map((t) => t.topic_no), ...w.nos) + 1;
+      const taken = eff.topics.find((t) => t.topic_no === r.topic_no);
+      const known = eff.topics.find((t) => sameName(t.name, r.topic));
       const earlierName = w.byNo.get(r.topic_no);
       const earlierNo = w.byName.get(key(r.topic));
       if (known && known.topic_no !== r.topic_no) {
         // the name is already a topic of this chapter under another number ("Topic: Oxidation" when Oxidation is topic 3)
-        say(atTopic, `Chapter ${chapter.chapter_no} already has "${known.name}" as topic ${known.topic_no}.`, `Change it to ${quoteTopic(known)}, its number in this chapter.`);
+        say(atTopic, `Chapter ${eff.chapter_no} already has "${known.name}" as topic ${known.topic_no}.`, `Change it to ${quoteTopic(known)}, its number in this chapter.`);
       } else if (taken && !sameName(taken.name, r.topic)) {
-        say(atTopic, `Topic ${taken.topic_no} of chapter ${chapter.chapter_no} is already "${taken.name}".`,
+        say(atTopic, `Topic ${taken.topic_no} of chapter ${eff.chapter_no} is already "${taken.name}".`,
           `Change it to ${quoteTopic(taken)} if its questions belong there; otherwise number it ${next}: "Topic ${next}: ${r.topic}".`);
       } else if (!taken && earlierName !== undefined && !sameName(earlierName, r.topic)) {
         say(atTopic, `Topic ${r.topic_no} is "${earlierName}" earlier in the text.`, `Number it ${next} instead: "Topic ${next}: ${r.topic}".`);

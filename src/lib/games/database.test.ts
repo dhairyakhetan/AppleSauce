@@ -163,7 +163,7 @@ describe('installing it', () => {
     }
   }, 60_000);
 
-  it('the paste file brings a database installed before Get questions up to date, says ok six times, and can be run again', async () => {
+  it('the paste file brings a database installed before Get questions up to date, says ok seven times, and can be run again', async () => {
     const paste = readFileSync('supabase/games/PASTE_IN_SUPABASE_SQL_EDITOR_get_questions.sql', 'utf8');
     const [script, check] = paste.split('-- The check:');
     const old = await supabaseLike();
@@ -177,7 +177,7 @@ describe('installing it', () => {
       create function games.mark_sent_back_seen(ids text[] default null) returns void language sql as $$ select $$;
       create or replace function games.submit_batch(questions jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$ begin return jsonb_build_object('sent_back', 0); end $$;`);
     const rows = async () => (await old.query<Json>(check.slice(check.indexOf('select')))).rows.map((r) => `${r.what}: ${r.result}`);
-    const ok = ['tables: ok', 'functions: ok', 'closed to signed-out: ok', 'members can approve: ok', 'sent-back feature gone: ok', 'guards on approving: ok'];
+    const ok = ['tables: ok', 'functions: ok', 'closed to signed-out: ok', 'members can approve: ok', 'sent-back feature gone: ok', 'unused topics replaced: ok', 'guards on approving: ok'];
     await expect(rows()).rejects.toThrow(/does not exist/); // the check itself can't pass yet
     // and a database that ran the first version has the table, without the lease column
     await old.exec(`create table games.claims (batch_id text primary key references games.batches on delete cascade, reviewer text not null, claimed_at timestamptz not null default now())`);
@@ -287,12 +287,34 @@ describe('the fixed list and sending', () => {
   it('takes only chapters and topics on the list, under the list\'s names', async () => {
     refused(await send('ann@x.in', [Q('Off the list?', 'A', { chapter_id: 'CBSE10SCI07', chapter_no: 7 })]), /Chapter 7 \(CBSE, class 10, Science\) isn't on the list/);
     refused(await send('ann@x.in', [Q('Other name?', 'A', { chapter: 'Reactions' })]), /called "Chemical Reactions" on the list, not "Reactions"/);
-    refused(await send('ann@x.in', [Q('Topic 9?', 'A', { topic_no: 9, topic_id: 'CBSE10SCI01T09' })]), /no topic 9 on the list/);
-    refused(await send('ann@x.in', [Q('Wrong topic name?', 'A', { topic: 'Balancing' })]), /Topic 1 of chapter 1 is called "Equations" on the list, not "Balancing"/);
-    refused(await send('ann@x.in', [Q('No topic?', 'A', { topic_no: null, topic_id: null, topic: '' })]), /has no topic/);
     const r = await sent('ann@x.in', [Q('Case and spaces in the names?', 'Fine', { chapter: '  chemical   reactions ', topic: 'equations.' })]);
     expect((await admin('select chapter, topic from games.questions where question_id = $1', [r.question_ids[0]]))[0]).toEqual({ chapter: 'Chemical Reactions', topic: 'Equations' });
     expect((await send('ann@x.in', [Q('No topic where there are none?', 'Fine', { board: 'Maharashtra State Board', chapter_id: 'MH10SCI01', chapter: 'Gravitation', topic_no: null, topic_id: null, topic: '' })])).error).toBeUndefined();
+  });
+
+  it('topics nobody has used are quietly replaced by the topics a file brings; topics with questions are never touched', async () => {
+    await admin(`insert into games.chapters (chapter_id, board, class, subject, chapter_no, name) values
+      ('CBSE10SCI03', 'CBSE', 10, 'Science', 3, 'Metals and Non-metals'), ('CBSE10SCI04', 'CBSE', 10, 'Science', 4, 'Carbon')`);
+    await admin(`insert into games.topics (topic_id, chapter_id, topic_no, name) values ('CBSE10SCI03T01', 'CBSE10SCI03', 1, 'Reactivity'), ('CBSE10SCI03T02', 'CBSE10SCI03', 2, 'Alloys'),
+      ('CBSE10SCI04T01', 'CBSE10SCI04', 1, 'Bonds'), ('CBSE10SCI04T02', 'CBSE10SCI04', 2, 'Isomers')`);
+    const S3 = (q: string, x: object = {}) => Q(q, 'Fine', { chapter_id: 'CBSE10SCI03', chapter_no: 3, chapter: 'Metals and Non-metals', topic_id: null, ...x });
+    // none of Chapter 3's topics has a question: a file with other topics (or none) takes their place, with no error
+    const r = await sent('ann@x.in', [S3('Which metal is liquid at room temperature?', { topic_no: 5, topic: 'Physical properties' }), S3('Which gas do metals give with acids?', { topic_no: 6, topic: 'Reactions' })]);
+    expect(r.question_ids).toEqual(['CBSE10SCI03T05Q001', 'CBSE10SCI03T06Q001']);
+    expect(await admin(`select topic_no, name, from_list from games.topics where chapter_id = 'CBSE10SCI03' order by 1`)).toEqual([
+      { topic_no: 5, name: 'Physical properties', from_list: false }, { topic_no: 6, name: 'Reactions', from_list: false },
+    ]);
+    expect(await count(`games.list_log where action = 'topics' and detail like '%Chapter 3 (CBSE class 10 Science)%'`)).toBe(1);
+    // the team sees the new topics, each with its question count
+    const mine = (await value('ann@x.in', 'select games.catalog()')).find((c: Json) => c.chapter_id === 'CBSE10SCI03');
+    expect(mine.topics.map((t: Json) => [t.name, t.questions])).toEqual([['Physical properties', 1], ['Reactions', 1]]);
+    // one used topic and one unused: the used one stays, the unused one goes, and what was sent is added
+    expect((await sent('ann@x.in', [Q('Strong bond?', 'Covalent', { chapter_id: 'CBSE10SCI04', chapter_no: 4, chapter: 'Carbon', topic_no: 1, topic: 'Bonds', topic_id: null })])).sent).toBe(1);
+    const x = await sent('ann@x.in', [Q('Same formula, different structure?', 'Isomers', { chapter_id: 'CBSE10SCI04', chapter_no: 4, chapter: 'Carbon', topic_no: 7, topic: 'Compounds', topic_id: null })]);
+    expect(x.question_ids).toEqual(['CBSE10SCI04T07Q001']);
+    expect((await admin(`select topic_no, name from games.topics where chapter_id = 'CBSE10SCI04' order by 1`)).map((t) => `${t.topic_no} ${t.name}`)).toEqual(['1 Bonds', '7 Compounds']);
+    // a topic that has questions can't be renamed or renumbered by a question: that still says so
+    refused(await send('ann@x.in', [Q('Renamed?', 'A', { chapter_id: 'CBSE10SCI04', chapter_no: 4, chapter: 'Carbon', topic_no: 1, topic: 'Covalent bonds', topic_id: null })]), /Topic 1 of chapter 4 is called "Bonds"/);
   });
 
   it('a chapter the list gives no topics takes topics of its own: the first question under a new one adds it', async () => {
@@ -649,6 +671,8 @@ describe('the list of chapters, for admins (the Chapters page)', () => {
     d = setOpen(d, 'ICSE10PHY01', false);
     expect(await saved(toSave(G, loaded, d))).toBe(1);
     const pulley = P(1, 'Machines', 2, 'Pulleys', 'Simple machine made of a wheel and a rope', 'Pulley');
+    // a topic with a question in it is held to the list: a topic the list doesn't have is refused (an unused one would have been replaced)
+    expect((await send([P(1, 'Machines', 1, 'Levers', 'A rigid bar turning on a fixed point', 'Lever')])).error).toBeUndefined();
     refused(await send([pulley]), /no topic 2 on the list/);
     ({ loaded, d } = await opened());
     d = setOpen(d, 'ICSE10PHY01', true);

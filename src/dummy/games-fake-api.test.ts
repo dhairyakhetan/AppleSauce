@@ -59,6 +59,24 @@ describe('the dummy games database', () => {
     expect((await api.loadForHod()).questions.find((x) => x.id === rejected.id)?.status).toBe('rejected');
   });
 
+  it('topics with no questions are quietly replaced by the ones a file brings; topics with questions are kept and still held to', async () => {
+    const api = createFakeGamesApi(false, false);
+    const list = await api.loadCatalog();
+    // a chapter of the made-up list whose topics have no questions at all
+    const empty = list.find((c) => c.topics.length >= 2 && c.topics.every((t) => t.questions === 0))!;
+    expect(empty).toBeDefined();
+    const row = (topic_no: number, topic: string, question: string) => rows(`Board: ${empty.board}\nClass: ${empty.class}\nSubject: ${empty.subject}\nChapter ${empty.chapter_no}: ${empty.name}\nTopic ${topic_no}: ${topic}\n${q(question, 'Fine')}`);
+    const r = await api.sendBatch(row(9, 'Brand New Topic', 'A question under a topic the list does not have'));
+    expect(r.sent).toBe(1);
+    const after = (await api.loadCatalog()).find((c) => c.chapter_id === empty.chapter_id)!;
+    expect(after.topics.map((t) => [t.topic_no, t.name, t.questions])).toEqual([[9, 'Brand New Topic', 1]]); // the old ones are gone
+    // and a chapter whose topic has a question keeps it, and refuses a different name for it
+    const used = list.find((c) => c.topics.some((t) => (t.questions ?? 0) > 0))!;
+    const keep = used.topics.find((t) => (t.questions ?? 0) > 0)!;
+    const bad = rows(`Board: ${used.board}\nClass: ${used.class}\nSubject: ${used.subject}\nChapter ${used.chapter_no}: ${used.name}\nTopic ${keep.topic_no}: Something else entirely\n${q('A question for a renamed topic', 'Fine')}`);
+    await expect(api.sendBatch(bad)).rejects.toThrow(/is called/);
+  });
+
   it('keeps the other answers and the fill-in sentence', async () => {
     const api = createFakeGamesApi(false, false);
     await api.sendBatch(rows(`${HEAT}${q('Process by which heat moves through a solid', 'Conduction', 'Also: Thermal conduction\nFill: Heat moves through a solid by ___.\n')}`));

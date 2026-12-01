@@ -126,7 +126,8 @@ export interface Person { email: string; name: string | null; role: GamesRole; m
 
 // ---------------------------------------------------------------- the fixed list of chapters and topics
 
-export interface ListTopic { topic_id: string; topic_no: number; name: string }
+/** `questions`: how many the topic has, of any status (left out when not known). A topic with none is quietly replaced by the topics a file brings. */
+export interface ListTopic { topic_id: string; topic_no: number; name: string; questions?: number }
 /**
  * A chapter on the list, with its topics. `board` and `subject` are their names, as on the site's lists. `open`: the list
  * doesn't fix its topics, so its questions may go under topics of their own; `topics` are then the ones already used

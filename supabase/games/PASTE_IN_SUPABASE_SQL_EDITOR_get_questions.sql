@@ -1,6 +1,6 @@
 -- Get questions, and approving questions for every team member. Safe to run more than once.
 -- Paste this WHOLE file into the Supabase SQL editor of the project that has the games schema, and press Run.
--- It does five things:
+-- It does six things:
 --   1. Get questions: two tables (claims, claim_log) and five functions (claim_batches, claims_now, claim_stats,
 --      claims_keepalive, release_claims), so each reviewer is given a few batches and no batch is ever given to two people.
 --   2. A batch is held on a 15 minute lease that the page renews while the person is there and working. Close the tab or walk
@@ -11,6 +11,9 @@
 --   5. Rejected questions just stay rejected: the "questions sent back to the writer" feature is gone (its two functions, my_sent_back
 --      and mark_sent_back_seen, are dropped), and a rejected question that is sent again goes in as new. Existing rejected
 --      questions and their reasons are kept as they are. (The old, now unused `seen_at` column of games.questions is left in place.)
+--   6. Topics nobody has used are quietly replaced: when a question's topic is not one the chapter has, the chapter's topics that
+--      have no questions are deleted and the topics sent take their place (topics with questions stay). The list the pages read
+--      (catalog) now says how many questions each topic has.
 -- All or nothing: if anything fails, nothing is kept. Nothing outside the games schema is touched.
 -- Read the stats afterwards with:  select jsonb_pretty(games.claim_stats());
 -- To undo: drop table games.claim_log, games.claims; drop function games.claim_batches(text, int, text[], int),
@@ -23,6 +26,25 @@ begin;
 -- before that only HoDs and admins).
 create or replace function games.can_approve() returns boolean language sql stable security definer set search_path = ''
 as $$ select coalesce(games.team_role() in ('member', 'hod', 'admin'), false) $$;
+
+-- The list, for the team's pages: every chapter with its topics, in order, and how many questions each topic has. `open` is true for a
+-- chapter whose topics the list doesn't fix: its questions may go under topics of their own. (A topic with no questions is
+-- replaced by the topics a file brings, quietly: see submit_batch.)
+create or replace function games.catalog() returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if games.team_role() is null then raise exception 'Only people on the games team can see this.'; end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('chapter_id', c.chapter_id, 'board', c.board, 'class', c.class, 'subject', c.subject,
+                                        'chapter_no', c.chapter_no, 'name', c.name,
+                                        'open', not exists (select 1 from games.topics t where t.chapter_id = c.chapter_id and t.from_list),
+                                        'topics', coalesce((select jsonb_agg(jsonb_build_object('topic_id', t.topic_id, 'topic_no', t.topic_no, 'name', t.name,
+                                                                                         'questions', (select count(*) from games.questions q where q.chapter_id = c.chapter_id and q.topic_no = t.topic_no)) order by t.topic_no)
+                                                            from games.topics t where t.chapter_id = c.chapter_id), '[]'))
+                     order by c.board, c.class, c.subject, c.chapter_no)
+    from games.chapters c
+  ), '[]');
+end $$;
 
 -- Send: the signed-in person's questions, as one batch (the site sends 500 at a time). Each must be for a chapter and
 -- topic on the list (their names are taken from the list). A question may have up to 5 other answers and up to 5
@@ -94,6 +116,16 @@ begin
     fixed := exists (select 1 from games.topics t where t.chapter_id = cid and t.from_list);
     tp := null;
     tname := btrim(coalesce(q ->> 'topic', ''));
+    -- but topics nobody has used are not worth holding to: when a question's topic is not one the chapter has, the chapter's topics
+    -- that have no questions are quietly deleted and the topics sent take their place (topics with questions stay)
+    if fixed and (tno is null or not exists (select 1 from games.topics t where t.chapter_id = cid and t.topic_no = tno and games.norm(t.name) = games.norm(tname)))
+       and exists (select 1 from games.topics t where t.chapter_id = cid and not exists (select 1 from games.questions x where x.chapter_id = cid and x.topic_no = t.topic_no)) then
+      delete from games.topics t where t.chapter_id = cid and not exists (select 1 from games.questions x where x.chapter_id = cid and x.topic_no = t.topic_no);
+      perform games.list_note('topics', format('%s: topics with no questions replaced by the topics sent.', games.list_label(ch)));
+      -- the chapter now takes topics of its own (the ones with questions stay, no longer held to the list)
+      update games.topics t set from_list = false where t.chapter_id = cid;
+      fixed := false;
+    end if;
     if tno is not null then
       select * into tp from games.topics t where t.chapter_id = cid and t.topic_no = tno;
       if found then
@@ -426,11 +458,12 @@ drop index if exists games.questions_sent_back;
 
 commit;
 
--- The check: it should say ok in all six rows.
+-- The check: it should say ok in all seven rows.
 select 'tables' as what, case when to_regclass('games.claims') is not null and to_regclass('games.claim_log') is not null
     and exists (select 1 from information_schema.columns where table_schema = 'games' and table_name = 'claims' and column_name = 'seen_at') then 'ok' else 'MISSING' end as result
 union all select 'functions', case when (select count(*) from pg_proc where pronamespace = 'games'::regnamespace and proname in ('claim_batches', 'claims_now', 'claim_stats', 'claims_keepalive', 'release_claims', 'can_approve')) = 6 then 'ok' else 'MISSING' end
 union all select 'closed to signed-out', case when not has_function_privilege('anon', 'games.claim_batches(text, int, text[], int)', 'execute') and not has_table_privilege('anon', 'games.claims', 'select') then 'ok' else 'OPEN' end
 union all select 'members can approve', case when pg_get_functiondef('games.hod_questions()'::regprocedure) like '%can_approve%' then 'ok' else 'MISSING' end
 union all select 'sent-back feature gone', case when not exists (select 1 from pg_proc where pronamespace = 'games'::regnamespace and proname in ('my_sent_back', 'mark_sent_back_seen')) and pg_get_functiondef('games.submit_batch(jsonb)'::regprocedure) not like '%sent_back%' then 'ok' else 'STILL THERE' end
+union all select 'unused topics replaced', case when pg_get_functiondef('games.submit_batch(jsonb)'::regprocedure) like '%quietly deleted%' and pg_get_functiondef('games.catalog()'::regprocedure) like '%questions%' then 'ok' else 'MISSING' end
 union all select 'guards on approving', case when pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) like '%your own questions%' and pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) like '%given to%' then 'ok' else 'MISSING' end;

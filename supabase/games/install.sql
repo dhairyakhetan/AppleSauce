@@ -336,8 +336,9 @@ as $$
   from (select regexp_match(chapter_id, '^([A-Z]{2,5})[0-9]{2}([A-Z]{3})[0-9]{2}$') m) id
 $$;
 
--- The list, for the team's pages: every chapter with its topics, in order. `open` is true for a chapter whose topics the
--- list doesn't fix: its questions may go under topics of their own.
+-- The list, for the team's pages: every chapter with its topics, in order, and how many questions each topic has. `open` is true for a
+-- chapter whose topics the list doesn't fix: its questions may go under topics of their own. (A topic with no questions is
+-- replaced by the topics a file brings, quietly: see submit_batch.)
 create function games.catalog() returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
 begin
@@ -346,7 +347,8 @@ begin
     select jsonb_agg(jsonb_build_object('chapter_id', c.chapter_id, 'board', c.board, 'class', c.class, 'subject', c.subject,
                                         'chapter_no', c.chapter_no, 'name', c.name,
                                         'open', not exists (select 1 from games.topics t where t.chapter_id = c.chapter_id and t.from_list),
-                                        'topics', coalesce((select jsonb_agg(jsonb_build_object('topic_id', t.topic_id, 'topic_no', t.topic_no, 'name', t.name) order by t.topic_no)
+                                        'topics', coalesce((select jsonb_agg(jsonb_build_object('topic_id', t.topic_id, 'topic_no', t.topic_no, 'name', t.name,
+                                                                                         'questions', (select count(*) from games.questions q where q.chapter_id = c.chapter_id and q.topic_no = t.topic_no)) order by t.topic_no)
                                                             from games.topics t where t.chapter_id = c.chapter_id), '[]'))
                      order by c.board, c.class, c.subject, c.chapter_no)
     from games.chapters c
@@ -533,6 +535,16 @@ begin
     fixed := exists (select 1 from games.topics t where t.chapter_id = cid and t.from_list);
     tp := null;
     tname := btrim(coalesce(q ->> 'topic', ''));
+    -- but topics nobody has used are not worth holding to: when a question's topic is not one the chapter has, the chapter's topics
+    -- that have no questions are quietly deleted and the topics sent take their place (topics with questions stay)
+    if fixed and (tno is null or not exists (select 1 from games.topics t where t.chapter_id = cid and t.topic_no = tno and games.norm(t.name) = games.norm(tname)))
+       and exists (select 1 from games.topics t where t.chapter_id = cid and not exists (select 1 from games.questions x where x.chapter_id = cid and x.topic_no = t.topic_no)) then
+      delete from games.topics t where t.chapter_id = cid and not exists (select 1 from games.questions x where x.chapter_id = cid and x.topic_no = t.topic_no);
+      perform games.list_note('topics', format('%s: topics with no questions replaced by the topics sent.', games.list_label(ch)));
+      -- the chapter now takes topics of its own (the ones with questions stay, no longer held to the list)
+      update games.topics t set from_list = false where t.chapter_id = cid;
+      fixed := false;
+    end if;
     if tno is not null then
       select * into tp from games.topics t where t.chapter_id = cid and t.topic_no = tno;
       if found then

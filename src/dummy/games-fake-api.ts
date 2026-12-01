@@ -892,7 +892,7 @@ function add(s: State, rows: Row[], who: { email: string; name: string }, at = n
   const out = { ids: [] as string[], already: 0 };
   const seen = new Set<string>();
   for (const r0 of rows) {
-    const { problem, row: r } = onTheList(s.catalog, r0);
+    const { problem, row: r } = onTheList(s.catalog, r0, usedBy(s));
     if (problem) throw new Error(problem);
     const cid = r.chapter_id!;
     const key = `${cid}|${norm(r.question)}`;
@@ -923,10 +923,21 @@ function add(s: State, rows: Row[], who: { email: string; name: string }, at = n
  * the list gives it any; otherwise its questions may go under topics of their own, and a new one is added to the
  * chapter here (so check a batch against a copy of the list first).
  */
-function onTheList(catalog: ListChapter[], r: Row): { problem?: string; row: Row } {
+/** Whether a topic of a chapter has any question (of any status). */
+const usedBy = (s: State) => (chapterId: string, topicNo: number) => s.questions.some((q) => q.chapter_id === chapterId && (q.topic_no ?? 0) === topicNo);
+
+function onTheList(catalog: ListChapter[], r: Row, used: (chapterId: string, topicNo: number) => boolean): { problem?: string; row: Row } {
   const ch = catalog.find((c) => c.chapter_id === r.chapter_id);
   if (!ch) return { problem: `Chapter ${r.chapter_no} (${r.board}, class ${r.class}, ${r.subject}) isn't on the list of chapters.`, row: r };
   if (norm(ch.name) !== norm(r.chapter)) return { problem: `Chapter ${ch.chapter_no} is called "${ch.name}" on the list, not "${r.chapter}".`, row: r };
+  // topics nobody has used are quietly replaced by the topics sent (the ones with questions stay; the chapter then takes topics of its own)
+  if (!(ch.open ?? !ch.topics.length)) {
+    const matches = r.topic_no !== null && ch.topics.some((t) => t.topic_no === r.topic_no && norm(t.name) === norm(r.topic.trim()));
+    if (!matches && ch.topics.some((t) => !used(ch.chapter_id, t.topic_no))) {
+      ch.topics = ch.topics.filter((t) => used(ch.chapter_id, t.topic_no));
+      ch.open = true;
+    }
+  }
   const open = ch.open ?? !ch.topics.length;
   if (r.topic_no === null) {
     if (!open) return { problem: `A question in chapter ${ch.chapter_no} ("${ch.name}") has no topic. Put it under one of the chapter's topics.`, row: r };
@@ -1150,7 +1161,8 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
     async loadCatalog() {
       await wait(150);
       need('team');
-      return structuredClone(s.catalog);
+      // each topic with how many questions it has (of any status), as the database says
+      return structuredClone(s.catalog).map((c) => ({ ...c, topics: c.topics.map((t) => ({ ...t, questions: s.questions.filter((q) => q.chapter_id === c.chapter_id && (q.topic_no ?? 0) === t.topic_no).length })) }));
     },
 
     async sendBatch(rows) {
@@ -1164,7 +1176,7 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
         // included: they are checked against a copy of the list)
         const copy = structuredClone(s.catalog);
         for (const r of part) {
-          const why = codesProblem(r) ?? onTheList(copy, r).problem;
+          const why = codesProblem(r) ?? onTheList(copy, r, usedBy(s)).problem;
           if (why) throw new Error(why);
         }
         // and if one can't be numbered, nothing in the batch is kept
