@@ -250,7 +250,11 @@ describe('the skill: how the site works, the checker, saving files, sources and 
     expect(master).toMatch(/plain, short words\. No jargon/);
     expect(master).not.toMatch(/sql|hash|supabase|api key|https?:/i);
     expect(master).not.toMatch(/[–—]/);
-    expect(master.split(/\s+/).length).toBeLessThan(300); // token-lean
+    expect(master.split(/\s+/).length).toBeLessThan(450); // token-lean
+    // a subject's file is named (unverified) until it is checked, then given its code and checked again
+    expect(master).toContain('name it `questions/<subject code>(unverified).txt`');
+    expect(master).toContain('Never give it the final name before the checks are done.');
+    expect(master).toContain('Only now rename the file to its final name (`questions/CBSE06ENG.txt`) and run `node check.mjs questions` again. It must say OK.');
   });
 
   it('the prompt, the skill and the checker name the same commands and files', () => {

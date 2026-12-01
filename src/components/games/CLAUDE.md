@@ -264,6 +264,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   **Only the moderator** (the one admin the database marks `moderator`, found by `loadPeople()` in `pages/Games.tsx`; in dummy mode the
   made-up admin stands in) can drop files: for anyone else `DropOverlay` shows nothing and `takeFiles` returns at once (the drop is still
   caught, so the browser doesn't open the file). **No limit on how many files.** Each new file is turned away, quickest first, when: it
+  was named with "(unverified)" (`whyNot`: a file is named that while it is still being checked, and gets its code as its name only once the checks are done; the kit's prompt says so), it
   was sent from this browser unchanged (`sent-files.ts` keeps name to `fingerprint`, a short code of the text, after each send; sent
   questions only reach the site's list once approved, so the list can't say yet), it has no chapter or question or a name that isn't its
   chapters' code (`contentProblem`), the site already has all of it (`alreadyOnSite`), or a chapter in it is already in another attached

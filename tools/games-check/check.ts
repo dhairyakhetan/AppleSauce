@@ -15,7 +15,7 @@
  * checks against is src/dummy/games-sample-chapters.json (the list on 25 November 2026): a chapter the live site has
  * added since is reported as "not on the list" here even though the site would take it. Say so to the owner.
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { doubts, problemsByRow } from '../../src/lib/games/format';
 import { describe } from '../../src/lib/games/subject-files';
@@ -85,6 +85,8 @@ const showNotes = process.argv.includes('--notes');
 const clip = (t: string, n = 70) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 let failedFiles = 0;
 let failedQuestions = 0;
+/** Subjects whose file, under its final name, has nothing to fix: ticked in chapters_left.md right away. */
+const done: { id: string; chapters: number }[] = [];
 for (const path of files) {
   const name = basename(path);
   const text = readFileSync(path, 'utf8').replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
@@ -105,7 +107,20 @@ for (const path of files) {
   for (const x of general) out.push(`${name} line ${x.line}: ${x.fix ?? x.text}`);
   if (showNotes) for (const r of rows) { const d = [...(r.forced ? [`Sent with --force. The checker said: ${r.forced.join(' ')}`] : []), ...doubts(r, rows)]; if (d.length) out.push(`${name} line ${r.line} note for the HoD: ${d.join(' | ')}`); }
   if (all.length || a.warnings.length) failedFiles += 1;
+  else if (a.id && a.id === a.named) done.push({ id: a.id, chapters: a.chapterIds.length });
   if (out.length) console.log(out.join('\n'));
+}
+// Right after a clean check of a file under its final name: its subject's chapters are ticked in chapters_left.md (when it is
+// here), so the list is up to date the moment the subject is done. A file still named (unverified), or with anything to fix, ticks nothing.
+const LEFT = 'chapters_left.md';
+if (done.length && existsSync(LEFT)) {
+  let left = readFileSync(LEFT, 'utf8');
+  for (const d of done) {
+    let n = 0;
+    left = left.replace(new RegExp(`^- \\[ \\] (.*\\(code ${d.id}\\d\\d\\))`, 'gm'), (_m, rest: string) => { n += 1; return `- [x] ${rest}`; });
+    if (n) console.log(`Ticked ${d.id} in ${LEFT}: ${n} chapter(s) done.`);
+  }
+  writeFileSync(LEFT, left);
 }
 console.log(failedFiles ? `${failedQuestions} question(s) flagged in ${failedFiles} of ${files.length} file(s). The checker can be wrong: for each one, fix it if it is a real mistake; add --force to it if you are sure it is right and the checker is wrong (and tell the owner); ask the owner if unsure. Then run this again.` : `OK: ${files.length} file(s), nothing to fix.`);
 process.exit(failedFiles ? 1 : 0);

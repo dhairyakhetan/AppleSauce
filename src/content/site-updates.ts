@@ -66,6 +66,7 @@ export const SITE_UPDATES: SiteUpdate[] = [
       "Dropping 50 files used to freeze the page for about 40 seconds. Now it takes about 2 seconds, and 100 files about 3 seconds.",
       "Anyone who was not the moderator could drop files on Write questions. Now a drop does nothing for them.",
       "A file whose name did not match its chapters used to be loaded with a warning. Now it is left out with the name to use instead.",
+      "A file still named (unverified), which means it has not finished being checked, could be dropped. Now it is left out, with the name to give it once it is checked.",
     ],
   },
   {

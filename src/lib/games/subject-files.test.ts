@@ -47,6 +47,10 @@ describe('which files may be attached', () => {
     expect(whyNot({ name: 'CBSE06ENG01.txt', size: 900 })).toMatch(/its code/);
     expect(whyNot({ name: 'CBSE10CAP.txt', type: 'application/pdf', size: 900 })).toMatch(/plain text/);
     expect(whyNot({ name: 'CBSE10CAP.txt', size: 0 })).toMatch(/empty/);
+    // a file still being checked is named (unverified): left out until it has its code
+    expect(whyNot({ name: 'CBSE06ENG(unverified).txt', type: 'text/plain', size: 900 })).toBe('CBSE06ENG(unverified).txt: still marked (unverified), so it was left out. Finish checking it, rename it to CBSE06ENG.txt and drop it again.');
+    expect(whyNot({ name: 'cbse06eng (Unverified).txt', size: 900 })).toMatch(/rename it to cbse06eng\.txt/);
+    expect(whyNot({ name: 'notes[unverified].txt', size: 900 })).toMatch(/rename it to its code, such as CBSE06ENG\.txt/);
     expect(whyNot({ name: 'CBSE10CAP.txt', size: 5_000_000 })).toMatch(/too big/);
   });
 

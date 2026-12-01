@@ -62,6 +62,11 @@ export interface Attached {
 /** Whether a dropped file may be read: only plain .txt files named by a board, class and subject code such as CBSE06ENG.txt. */
 export function whyNot(f: { name: string; type?: string; size: number }): string | null {
   if (!/\.txt$/i.test(f.name)) return `${f.name}: only .txt files can be attached.`;
+  // a file still being checked carries "(unverified)" in its name; it is named by its code only once it is checked
+  if (/[(\[]\s*unverified\s*[)\]]/i.test(f.name)) {
+    const final = f.name.replace(/\s*[(\[]\s*unverified\s*[)\]]\s*/i, '');
+    return `${f.name}: still marked (unverified), so it was left out. Finish checking it, rename it ${namedId(final) ? `to ${final}` : 'to its code, such as CBSE06ENG.txt'} and drop it again.`;
+  }
   if (namedId(f.name) === null) return `${f.name}: name each file by its code, such as CBSE06ENG.txt (board, class, subject).`;
   if (f.type && f.type !== 'text/plain') return `${f.name}: only plain text (.txt) files can be attached.`;
   if (f.size > FILE_BYTES_MAX) return `${f.name}: this file is over ${FILE_BYTES_MAX / 1_000_000} MB, too big for one subject. Split it.`;

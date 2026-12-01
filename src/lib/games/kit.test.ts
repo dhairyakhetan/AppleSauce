@@ -50,7 +50,7 @@ describe('the kit', () => {
     expect(bad.text).toContain('CBSE10MMD.txt line 19 (CBSE10MMD01)');
     expect(bad.text).toContain('Give 3 wrong options on the Wrong: line (it has 2).');
     expect(bad.text).not.toContain('CBSE10CAP'); // only what failed is printed
-    expect(run('questions/CBSE10CAP.txt').text.trim()).toBe('OK: 1 file(s), nothing to fix.');
+    expect(run('questions/CBSE10CAP.txt').text.trim().split('\n').at(-1)).toBe('OK: 1 file(s), nothing to fix.');
   });
 
   it('fails what the site would not send even when it is only amber, a wrong file name, or a missing chapter', () => {
@@ -68,6 +68,30 @@ describe('the kit', () => {
     const put = (text: string) => { execFileSync('bash', ['-c', `cat > ${JSON.stringify(join(out, 'two', 'CBSE10CAP.txt'))}`], { input: text }); return run('two'); };
     expect(put(noFill).code).toBe(1);
     expect(put(noFill.replace(/(Q: Network that covers[^]*?Level: \w+\n)/, '$1--force\n')).code).toBe(0);
+  });
+
+  it('ticks a subject in chapters_left.md only after a clean check of the file under its final name, never while it is named (unverified) or has problems', () => {
+    const left = () => readFileSync(join(out, 'chapters_left.md'), 'utf8');
+    const cap = readFileSync('tools/games-check/samples/CBSE10CAP.txt', 'utf8');
+    const mine = (code: string) => (left().match(new RegExp(`^- \\[x\\] .*\\(code ${code}\\d\\d\\)`, 'gm')) ?? []).length;
+    mkdirSync(join(out, 'tick'), { recursive: true });
+    const put = (name: string, text: string) => { execFileSync('bash', ['-c', `cat > ${JSON.stringify(join(out, 'tick', name))}`], { input: text }); return run('tick'); };
+    // named (unverified): the checker says to rename it, and ticks nothing
+    execFileSync('bash', ['-c', `sed -i 's/^- \\[x\\] \\(.*(code CBSE10CAP[0-9][0-9])\\)$/- [ ] \\1/' ${JSON.stringify(join(out, 'chapters_left.md'))}`]);
+    expect(mine('CBSE10CAP')).toBe(0);
+    const marked = put('CBSE10CAP(unverified).txt', cap);
+    expect(marked.code).toBe(1);
+    expect(marked.text).toContain('name it CBSE10CAP.txt');
+    expect(mine('CBSE10CAP')).toBe(0);
+    execFileSync('rm', [join(out, 'tick', 'CBSE10CAP(unverified).txt')]);
+    // with a problem under its final name: nothing ticked either
+    expect(put('CBSE10CAP.txt', cap.replace(/Fill: .*\n/, '')).code).toBe(1);
+    expect(mine('CBSE10CAP')).toBe(0);
+    // clean, final name: ticked at once, and only that subject
+    const clean = put('CBSE10CAP.txt', cap);
+    expect(clean.code).toBe(0);
+    expect(clean.text).toContain('Ticked CBSE10CAP in chapters_left.md: 3 chapter(s) done.');
+    expect(mine('CBSE10CAP')).toBe(3);
   });
 
   it('the skill and prompt inside are the repository\'s own', () => {

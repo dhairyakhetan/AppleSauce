@@ -89,6 +89,16 @@ test('refuses names that are not a subject number', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Your files' })).toHaveCount(0);
 });
 
+test('a file still named (unverified) is turned away, and loads once it has its code as its name', async ({ page }) => {
+  await openPage(page);
+  await drop(page, [sample('CBSE10CAP.txt', 'CBSE10CAP(unverified).txt')]);
+  await expect(page.getByRole('alert')).toContainText('CBSE10CAP(unverified).txt: still marked (unverified)');
+  await expect(page.getByRole('alert')).toContainText('rename it to CBSE10CAP.txt');
+  await expect(page.getByRole('heading', { name: 'Your files' })).toHaveCount(0);
+  await drop(page, [sample('CBSE10CAP.txt')]);
+  await expect(page.getByRole('heading', { name: 'Your files' })).toBeVisible();
+});
+
 test('for anyone but the moderator a drop does nothing at all', async ({ page }) => {
   await openPage(page);
   await page.getByRole('button', { name: 'Member', exact: true }).click();
