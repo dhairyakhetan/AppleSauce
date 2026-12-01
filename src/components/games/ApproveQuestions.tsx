@@ -402,7 +402,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
       )}
 
       <Dialog open={detailsOpen} onOpenChange={(o) => { if (!o) wantGet.current = false; setDetailsOpen(o); }}>
-        <DialogContent className="max-w-lg rounded-2xl bg-muted">
+        <DialogContent className="max-w-lg rounded-2xl bg-muted md:max-w-3xl">
           <DialogTitle className="pr-8">Your details</DialogTitle>
           <DialogDescription>Get questions gives you batches of your board, at or below your grade, with your subjects first. Asked once and kept on this device.</DialogDescription>
           <DetailsPanel initial={details} busy={getting} saveLabel={wantGet.current ? 'Save and get questions' : 'Save details'}
@@ -446,8 +446,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
           </section>
         )) : (
           <Empty>
-            {holdBack ? <p>Nothing here yet. Press <b>Get questions</b> to be given a few batches to check.</p> : <p>Nothing is waiting.</p>}
-            <button type="button" className={btn('dark', 'mt-3')} onClick={refresh}>Check for new questions</button>
+            {holdBack ? <p>Nothing here yet. Press <b>Get questions</b> to be given a few batches to check.</p> : <p>Nothing is waiting. Press <b>Get questions</b> to look for more.</p>}
           </Empty>
         ))}
 
