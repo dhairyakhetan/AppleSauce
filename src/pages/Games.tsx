@@ -128,6 +128,17 @@ export function GamesPage({ api, dummy = false, banner, me }: {
     // the role is asked once per visit (and on "Try again"), not on every move between parts
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid, authLoading, api, dummy, attempt]);
+  /** Whether this person is the moderator (the one admin the database marks as such): the only one who can drop question files. */
+  const [moderator, setModerator] = useState(false);
+  useEffect(() => {
+    setModerator(false);
+    if (role.role !== 'admin') return;
+    if (dummy) { setModerator(true); return; } // dummy mode: the made-up admin stands in for the moderator
+    if (!email) return;
+    let current = true;
+    api.loadPeople().then((list) => { if (current) setModerator(list.some((p) => p.moderator && p.email === email.toLowerCase())); }, () => {});
+    return () => { current = false; };
+  }, [api, role.role, email, dummy]);
   /** On the team (their role), not on it (null), or signed in with a password, which doesn't prove the email. */
   const reauth = role.role === 'reauth';
   const r: GamesRole | null | undefined = role.role === 'reauth' ? null : role.role;
@@ -254,7 +265,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
   }
 
   const parts: Record<Part, () => ReactNode> = {
-    write: () => <WriteQuestions api={api} canApprove={r !== 'member'} alerts={shown} onSeen={seen} onDismiss={dismiss} onRetryAlerts={() => setAlertsTry((n) => n + 1)} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
+    write: () => <WriteQuestions api={api} canApprove={r !== 'member'} canAttach={moderator} alerts={shown} onSeen={seen} onDismiss={dismiss} onRetryAlerts={() => setAlertsTry((n) => n + 1)} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
     approve: () => <ApproveQuestions api={api} onWaiting={setWaiting} canDownload={r === 'admin'} />,
     play: () => <TryGames api={api} />,
     team: () => <Team api={api} me={email} />,

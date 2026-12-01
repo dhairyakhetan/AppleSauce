@@ -227,7 +227,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   type shows it, with "Only .txt files can be dropped" when every file has another type). A drop is read on the device (no server):
   only `.txt` files named by their code are taken (`CBSE06ENG.txt`: board, class to two digits and subject code, the start of every
   chapter's code, `CBSE06ENG01`; `subjectId`/`namedId`, so no two subjects share a name and a name must be a board, class 1 to 12 and
-  subject on the site), up to 10, each at most 2 MB; anything else, including a chapter's code, is refused with a reason. The dropped text becomes the Questions box's text as
+  subject on the site), any number of files, each at most 2 MB; anything else, including a chapter's code, is refused with a reason. The dropped text becomes the Questions box's text as
   written (`joinFiles`, with Undo) and, while files are here, `FilesPanel` replaces the Write, Check, preview and Send sections with: counts
   of files, subjects, chapters and questions; each file's board, class, subject, chapters against the list and each chapter's own code
   (`CBSE10CAP01`; every chapter of the list has a unique one, tested); its errors and notes; and "Send all N questions", which sends every
@@ -238,7 +238,14 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   (`alreadyOnSite`): per chapter, the approved count first (instant; a different count or none means new), and only a chapter with the
   same count is compared question by question; a file whose every chapter matches exactly is turned away ("already on the site"). Names
   and files turned away show their reason, hold a few seconds, then fade while the rest slides up and they remove themselves (`Fading`).
-  Warnings: a name that doesn't match the file's subject, a chapter of the list missing, two subjects in one
+  **Only the moderator** (the one admin the database marks `moderator`, found by `loadPeople()` in `pages/Games.tsx`; in dummy mode the
+  made-up admin stands in) can drop files: for anyone else `DropOverlay` shows nothing and `takeFiles` returns at once (the drop is still
+  caught, so the browser doesn't open the file). **No limit on how many files.** Each new file is turned away, quickest first, when: it
+  was sent from this browser unchanged (`sent-files.ts` keeps name to `fingerprint`, a short code of the text, after each send; sent
+  questions only reach the site's list once approved, so the list can't say yet), it has no chapter or question or a name that isn't its
+  chapters' code (`contentProblem`), the site already has all of it (`alreadyOnSite`), or a chapter in it is already in another attached
+  file (`chapterClash`). While files show, the Questions box's coloured copy is not drawn (`hidden` on `Editor`): React was slow
+  adding thousands of lines (about 41 s for 50 files of 300 questions, 1.7 s without it, measured in the dev build). Warnings: a chapter of the list missing, two subjects in one
   file, the same subject twice. Samples: `tools/games-check/samples/CBSE10CAP.txt` (clean: Class 10 Computer Applications, 3 chapters) and
   `CBSE10MMD.txt` (Class 10 Multimedia, 4 mistakes on purpose). Tests: `subject-files.test.ts`, `e2e/games/attach.e2e.ts`.
 - **"Undo" messages** (`offerUndo`) are closed by the page after 7 seconds: the toast's own timer stops while the pointer is over its strip

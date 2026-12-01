@@ -3,6 +3,33 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "games-files-any-number",
+    date: "2026-12-01",
+    title: "Games: drop as many question files as you like, quickly",
+    summary: "On Write questions the moderator can now drop any number of subject files at once. Files you have already sent or the site already has are left out straight away, and a big drop no longer freezes the page.",
+    area: "games",
+    audience: "team",
+    features: [
+      {
+        title: "Drop any number of files",
+        body: "There is no longer a limit of 10 files. Each file is checked as it comes in. One that has no chapter, has no questions, has a name that is not its chapters' code, repeats a chapter another file already holds, was sent before unchanged, or is already on the site is left out with a short reason. The rest are loaded.",
+        steps: [
+          "Open Write questions and drag your subject files over the page.",
+          "Drop them. The files that are good appear in the list, and each file left out says why.",
+          "Press Send all questions. Drop the same files again later and the ones already sent are skipped at once.",
+        ],
+        where: "Games, Write questions",
+        cta: { label: "Open Write questions", to: "/games/write" },
+        mockup: { kind: "list", title: "Your files", lines: ["CBSE06ENG.txt  3 chapters", "CBSE06MAT.txt  already sent", "CBSE06SCI.txt  4 chapters"], action: "Send all" },
+      },
+    ],
+    fixes: [
+      "Dropping 50 files used to freeze the page for about 40 seconds. Now it takes about 2 seconds, and 100 files about 3 seconds.",
+      "Anyone who was not the moderator could drop files on Write questions. Now a drop does nothing for them.",
+      "A file whose name did not match its chapters used to be loaded with a warning. Now it is left out with the name to use instead.",
+    ],
+  },
+  {
     id: "dark-mode-every-screen",
     date: "2026-12-01",
     title: "Dark mode now covers every screen",

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { chapterId, checkBoard, checkSubject } from './details';
 import { asText, format } from './format';
 import type { ListChapter } from './rows';
-import { alreadyOnSite, describe as read, describeAll, FILES_MAX, fixFilesPrompt, joinFiles, namedId, readDropped, siteOf, subjectId, whyNot } from './subject-files';
+import { alreadyOnSite, chapterClash, contentProblem, describe as read, describeAll, fingerprint, fixFilesPrompt, joinFiles, namedId, readDropped, siteOf, subjectId, whyNot } from './subject-files';
 import { SUBJECTS } from './details';
 
 const sample = JSON.parse(readFileSync('src/dummy/games-sample-chapters.json', 'utf8')) as { groups: { board: string; class: number; subject: string; chapters: [number, string][] }[] };
@@ -48,10 +48,9 @@ describe('which files may be attached', () => {
     expect(whyNot({ name: 'CBSE10CAP.txt', type: 'application/pdf', size: 900 })).toMatch(/plain text/);
     expect(whyNot({ name: 'CBSE10CAP.txt', size: 0 })).toMatch(/empty/);
     expect(whyNot({ name: 'CBSE10CAP.txt', size: 5_000_000 })).toMatch(/too big/);
-    expect(FILES_MAX).toBe(10);
   });
 
-  it('a drop adds the good files, says why for the others, and stops at 10', async () => {
+  it('a drop adds the good files and says why for the others, with no limit on how many', async () => {
     const f = (name: string, text: string) => ({ name, type: 'text/plain', size: text.length || 1, text: async () => text });
     const one = await readDropped([f('CBSE10CAP.txt', CAP), f('notes.txt', 'x'), f('9.pdf', 'x'), f('CBSE10CAP.txt', CAP)], []);
     expect(one.next.map((x) => x.name)).toEqual(['CBSE10CAP.txt']);
@@ -59,11 +58,37 @@ describe('which files may be attached', () => {
     expect(one.refused[2]).toMatch(/already attached/);
     const two = await readDropped([f('CBSE09CAP.txt', CAP.replace('Class: 10', 'Class: 9'))], one.next);
     expect(two.next).toHaveLength(2); // another class of the same subject has a name of its own
-    const many = await readDropped(Array.from({ length: 11 }, (_, i) => f(`CBSE${String(i + 1).padStart(2, '0')}CAP.txt`, `Chapter ${i + 1}: x`)), []);
-    expect(many.next).toHaveLength(10);
-    expect(many.refused).toEqual(['CBSE11CAP.txt: at most 10 files at once.']);
+    const many = await readDropped(Array.from({ length: 12 }, (_, i) => f(`CBSE${String(i + 1).padStart(2, '0')}CAP.txt`, `Chapter ${i + 1}: x`)), []);
+    expect(many.next).toHaveLength(12);
+    expect(many.refused).toEqual([]);
     expect((await readDropped([f('CBSE01CAP.txt', 'a\u0000b')], [])).refused[0]).toMatch(/doesn't look like a text file/);
     expect((await readDropped([f('notes.txt', 'x')], one.next)).next).toBe(one.next); // nothing added: the same list
+  });
+});
+
+describe('is it the right file, and one we already have', () => {
+  it('a fingerprint is the same for the same text however its line ends or edges are, and differs for any change', () => {
+    const t = CAP;
+    expect(fingerprint(t)).toBe(fingerprint(t));
+    expect(fingerprint(t)).toBe(fingerprint(`\ufeff${t.replace(/\n/g, '\r\n')}\n\n`));
+    expect(fingerprint(t)).not.toBe(fingerprint(t.replace('LAN', 'WAN')));
+    expect(fingerprint(t)).not.toBe(fingerprint(`${t}x`));
+    expect(fingerprint('a')).not.toBe(fingerprint('b'));
+  });
+
+  it('a file with no chapter, no question, or a name that is not its chapters\' code is turned away; a good one is not', () => {
+    expect(contentProblem(read('CBSE10CAP.txt', CAP, null))).toBeNull();
+    expect(contentProblem(read('CBSE10CAP.txt', 'Board: CBSE\nClass: 10\nSubject: Computer Applications\n', null))).toMatch(/no chapter found/);
+    expect(contentProblem(read('CBSE10CAP.txt', 'Board: CBSE\nClass: 10\nSubject: Computer Applications\nChapter 1: Networking\n', null))).toMatch(/no questions found/);
+    expect(contentProblem(read('CBSE09CAP.txt', CAP, null))).toBe('CBSE09CAP.txt: its chapters are CBSE10CAP01 and so on, so name it CBSE10CAP.txt.');
+  });
+
+  it('a chapter another attached file already holds is a clash; the same file replacing itself is not', () => {
+    const a = read('CBSE10CAP.txt', CAP, null);
+    const holders = new Map(a.chapterIds.map((id) => [id, 'CBSE10CAP.txt'] as [string, string]));
+    expect(chapterClash(a, holders)).toBeNull();
+    expect(chapterClash({ name: 'other.txt', chapterIds: a.chapterIds }, holders)).toEqual({ chapter: a.chapterIds[0], file: 'CBSE10CAP.txt' });
+    expect(chapterClash({ name: 'other.txt', chapterIds: ['CBSE10CAP99'] }, holders)).toBeNull();
   });
 });
 

@@ -76,7 +76,7 @@ test('questions with a problem are left out, and the page says how many', async 
   await expect(page.getByText('3 questions with problems were left out of the files you sent.')).toBeVisible();
 });
 
-test('refuses names that are not a subject number, and any file past the tenth', async ({ page }) => {
+test('refuses names that are not a subject number', async ({ page }) => {
   await openPage(page);
   await drop(page, [sample('CBSE10CAP.txt', 'CAP.txt')]);
   const rejected = page.getByRole('alert').filter({ hasText: 'CAP.txt: name each file by its code' });
@@ -87,6 +87,25 @@ test('refuses names that are not a subject number, and any file past the tenth',
   await expect(page.getByRole('alert')).toContainText("questions.txt: name each file by its code");
   await page.getByRole('button', { name: 'Remove all files' }).click();
   await expect(page.getByRole('heading', { name: 'Your files' })).toHaveCount(0);
+});
+
+test('for anyone but the moderator a drop does nothing at all', async ({ page }) => {
+  await openPage(page);
+  await page.getByRole('button', { name: 'Member', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Member', exact: true })).toBeVisible();
+  await drop(page, [sample('CBSE10CAP.txt')]);
+  await expect(page.getByText('Drop files here')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Your files' })).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('a file sent once is turned away at once when it is dropped again unchanged', async ({ page }) => {
+  await openPage(page);
+  await drop(page, [sample('CBSE10CAP.txt')]);
+  await page.getByRole('button', { name: /^Send all/ }).click();
+  await expect(page.getByRole('heading', { name: 'Your files' })).toHaveCount(0);
+  await drop(page, [sample('CBSE10CAP.txt')]);
+  await expect(page.getByRole('alert')).toContainText('CBSE10CAP.txt: already sent');
 });
 
 test('the Cleared message goes away by itself even with the pointer next to it', async ({ page }) => {

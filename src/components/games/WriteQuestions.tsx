@@ -8,7 +8,8 @@ import { usableIn } from '@/lib/games/engine';
 import { asText, doubts, EXAMPLE, format, lineLevels, missing, problemsByRow, visibleIssues, type Issue } from '@/lib/games/format';
 import { chatbotPrompt, fixPrompt } from '@/lib/games/prompt';
 import { tidyText } from '@/lib/games/tidy';
-import { alreadyOnSite, describe as describeFile, describeAll, fixFilesPrompt, joinFiles, readDropped, siteOf } from '@/lib/games/subject-files';
+import { alreadyOnSite, chapterClash, contentProblem, describe as describeFile, describeAll, fingerprint, fixFilesPrompt, joinFiles, readDropped, siteOf } from '@/lib/games/subject-files';
+import { readSentFiles, rememberSentFiles } from '@/lib/games/sent-files';
 import { sentTogether, type BankQuestion, type ListChapter, type ListTopic, type Row, type SentBack } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -68,10 +69,12 @@ export interface Alerts { list?: SentBack[]; error?: string }
 /** The fixed list of chapters, with their topics (no list while loading). */
 export interface Catalog { list?: ListChapter[]; error?: string }
 
-export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onRetryAlerts, onSent, catalog, onRetryCatalog }: {
+export function WriteQuestions({ api, canApprove, canAttach, alerts, onSeen, onDismiss, onRetryAlerts, onSent, catalog, onRetryCatalog }: {
   api: GamesApi;
   /** An HoD or admin, who can open Approve questions. */
   canApprove: boolean;
+  /** The moderator: the only person who can drop question files on the page. For anyone else a drop does nothing. */
+  canAttach: boolean;
   /** Questions sent back to this person (no list while loading). */
   alerts: Alerts;
   /** The sent-back list was opened: these are now seen. */
@@ -357,17 +360,29 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
   const refusals = useRef(0);
   const refuse = (texts: string[]) => setRefused((r) => [...r, ...texts.map((text) => ({ id: ++refusals.current, text }))]);
   const takeFiles = async (picked: File[]) => {
+    if (!canAttach) return; // only the moderator's drop does anything
     const { next, refused: no } = await readDropped(picked, files);
-    // a file with nothing new for the site is turned away: the chapters' counts are compared first (instant), and only
-    // chapters with the same count are compared question by question
+    // No limit on how many. Each new file is turned away, quickest checks first, if it was sent from here unchanged
+    // (one short code compared), has no chapter or question or a name that isn't its chapters' code, has nothing new for
+    // the site (the chapters' counts are compared first, and only chapters with the same count question by question),
+    // or holds a chapter another attached file already holds.
     const site = bankList ? siteOf(bankList) : null;
+    const sentBefore = readSentFiles();
     const keep = files.slice();
+    const holders = new Map<string, string>();
+    for (const a of fileInfo) for (const id of a.chapterIds) holders.set(id, a.name);
     for (const f of next) {
       if (files.includes(f)) continue; // already here
+      if (sentBefore[f.name] && sentBefore[f.name] === fingerprint(f.text)) { no.push(`${f.name}: already sent. It is exactly the file you sent before, so it was left out.`); continue; }
       const a = describeFile(f.name, f.text, catalog.list ?? null);
+      const bad = contentProblem(a);
+      if (bad) { no.push(bad); continue; }
       if (site && alreadyOnSite(a, site)) { no.push(`${f.name}: already on the site. Its ${plural(a.questions, 'question')} in ${plural(a.chapterIds.length, 'chapter')} are exactly what the site has, so it was left out.`); continue; }
+      const clash = chapterClash(a, holders);
+      if (clash) { no.push(`${f.name}: chapter ${clash.chapter} is already in ${clash.file}, so it was left out.`); continue; }
       const at = keep.findIndex((x) => x.name === f.name);
-      if (at >= 0) keep[at] = f; else keep.push(f);
+      if (at >= 0) { for (const [id, name] of holders) if (name === f.name) holders.delete(id); keep[at] = f; } else keep.push(f);
+      for (const id of a.chapterIds) holders.set(id, f.name);
     }
     if (no.length) refuse(no);
     if (keep.length !== files.length || keep.some((f, i) => f !== files[i])) { setFiles(keep); replaceAll(joinFiles(keep), `${plural(keep.length, 'file')} loaded`); }
@@ -382,6 +397,7 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
   const sendFiles = async () => {
     const skipped = broken.length;
     if (!(await send(sendable))) return; // a failed send keeps the files here, to try again
+    rememberSentFiles(files.map((f) => ({ name: f.name, code: fingerprint(f.text) }))); // the same file dropped again is turned away at once
     // sent: the files are removed and the page goes back to Write questions, with the result under Send for approval
     setFiles([]);
     setRefused([]);
@@ -609,7 +625,7 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
 
       <SentBackPanel panelRef={backPanel} alerts={alerts} open={backOpen} setOpen={setBackOpen} focus={backFocus} onSeen={onSeen} onDismiss={onDismiss} onRetry={onRetryAlerts} onFix={fix} />
 
-      <DropOverlay on onFiles={(f) => void takeFiles(f)} />
+      <DropOverlay on allowed={canAttach} onFiles={(f) => void takeFiles(f)} />
       {files.length > 0 ? (
         <FilesPanel className={SECTION} info={fileInfo} refused={refused} onGone={(id) => setRefused((r) => r.filter((x) => x.id !== id))}
           sending={sending} ready={ready} withErrors={broken.length} canSend={!!listCheck} copied={done === 'files'}
@@ -703,7 +719,7 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
 
           <div className="flex flex-col gap-1.5">
             <label htmlFor="q" className="text-[12px] font-semibold text-warm-secondary">Questions</label>
-            <Editor value={raw} readOnly={animating} onChange={(t) => { if (!t.trim()) keep.current = {}; setRaw(t); }} onPaste={(all) => { setBatch((b) => b + 1); if (all) { setExample(false); keep.current = {}; } }} onTyping={typedOn} issues={issues} boxRef={box} caret={caret} setCaret={moveCaret} onTopLine={followBox} autoFix={autoFix} />
+            <Editor value={raw} hidden={files.length > 0} readOnly={animating} onChange={(t) => { if (!t.trim()) keep.current = {}; setRaw(t); }} onPaste={(all) => { setBatch((b) => b + 1); if (all) { setExample(false); keep.current = {}; } }} onTyping={typedOn} issues={issues} boxRef={box} caret={caret} setCaret={moveCaret} onTopLine={followBox} autoFix={autoFix} />
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" ref={exampleBtn} className={btn('card')} onClick={() => (own.length ? setAskExample(true) : loadExample())}>Try an example</button>
@@ -1063,8 +1079,10 @@ function fixedLines(old: string, next: string): string[] {
   return out;
 }
 
-function Editor({ value, readOnly, onChange, onPaste, onTyping, issues, boxRef, caret, setCaret, onTopLine, autoFix }: {
+function Editor({ value, hidden, readOnly, onChange, onPaste, onTyping, issues, boxRef, caret, setCaret, onTopLine, autoFix }: {
   value: string;
+  /** The box is out of sight (question files are showing instead): its coloured copy isn't drawn, which for thousands of lines takes seconds. */
+  hidden?: boolean;
   /** A pick or topic button is typing its line in. */
   readOnly?: boolean;
   onChange: (v: string) => void;
@@ -1201,7 +1219,7 @@ function Editor({ value, readOnly, onChange, onPaste, onTyping, issues, boxRef, 
       <div className="games-editor">
         <div className="games-backdrop" ref={back} aria-hidden="true">
           <div className="games-backdrop-in">
-            {value.split('\n').map((l, i) => {
+            {(hidden ? [] : value.split('\n')).map((l, i) => {
               const level = levels.get(i + 1);
               const body = l.trim();
               const nl = i > 0 ? '\n' : '';

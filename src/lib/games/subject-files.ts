@@ -11,8 +11,6 @@ import { loose } from './engine/shared';
 import { format, problemsByRow } from './format';
 import type { ListChapter } from './rows';
 
-/** Most files at once. */
-export const FILES_MAX = 10;
 /** Biggest file (about 5,000 questions), so a wrong file can't freeze the page. */
 export const FILE_BYTES_MAX = 2_000_000;
 
@@ -170,7 +168,6 @@ export async function readDropped(
     const why = whyNot(f);
     if (why) { refused.push(why); continue; }
     const at = next.findIndex((x) => x.name === f.name);
-    if (at < 0 && next.length >= FILES_MAX) { refused.push(`${f.name}: at most ${FILES_MAX} files at once.`); continue; }
     const text = await f.text();
     if (text.includes('\u0000')) refused.push(`${f.name}: this doesn't look like a text file.`);
     else if (at >= 0 && next[at].text === text) refused.push(`${f.name}: already attached.`);
@@ -180,6 +177,40 @@ export async function readDropped(
   return { next: next.every((x, i) => x === current[i]) && next.length === current.length ? current : next, refused };
 }
 
+
+// ---------------------------------------------------------------- is it the right file, and is it one we already have
+
+/** A short code for a file's text, to tell at a glance whether it is the same text as one seen before (53 bits: a chance
+ * of a false match too small to matter). Reads the text once, so it is quick however many files there are. */
+export function fingerprint(rawText: string): string {
+  const text = cleanText(rawText).trim();
+  let h1 = 0xdeadbeef; let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${text.length.toString(36)}-${(4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)}`;
+}
+
+/** Why a file that read fine as text still can't be attached: no chapter or no question in it, or its name isn't the code of the chapters inside it. */
+export function contentProblem(a: Pick<Attached, 'name' | 'chapters' | 'questions' | 'id' | 'named'>): string | null {
+  if (!a.chapters.length) return `${a.name}: no chapter found. Each chapter starts with a line such as "Chapter 1: Name".`;
+  if (!a.questions) return `${a.name}: no questions found in it.`;
+  if (a.id && a.id !== a.named) return `${a.name}: its chapters are ${a.id}01 and so on, so name it ${a.id}.txt.`;
+  return null;
+}
+
+/** The first chapter of a file that another attached file already holds, with that file's name (`holders` maps chapter codes to file names). */
+export function chapterClash(a: Pick<Attached, 'name' | 'chapterIds'>, holders: Map<string, string>): { chapter: string; file: string } | null {
+  for (const chapter of a.chapterIds) {
+    const file = holders.get(chapter);
+    if (file && file !== a.name) return { chapter, file };
+  }
+  return null;
+}
 
 // ---------------------------------------------------------------- against what the site already has
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Copy, FileText, Paperclip, X } from 'lucide-react';
-import { FILES_MAX, type Attached } from '@/lib/games/subject-files';
+import { type Attached } from '@/lib/games/subject-files';
 import { cn } from '@/lib/utils';
 import { btn, plural } from './helpers';
 import { ActionIcon } from './shared';
@@ -21,14 +21,23 @@ function dragKind(e: DragEvent): 'ok' | 'no' | null {
   return items.length && items.every((i) => i.type && i.type !== 'text/plain') ? 'no' : 'ok';
 }
 
-/** The "Drop files here" cover. `on` is false when another part of the page is in front. */
-export function DropOverlay({ on, onFiles }: { on: boolean; onFiles: (files: File[]) => void }) {
+/**
+ * The "Drop files here" cover. `on` is false when another part of the page is in front. `allowed` is false for everyone
+ * but the moderator: a drop then does nothing at all (no cover, no files read), though it is still caught so the browser
+ * doesn't open the file in the tab.
+ */
+export function DropOverlay({ on, allowed, onFiles }: { on: boolean; allowed: boolean; onFiles: (files: File[]) => void }) {
   const [kind, setKind] = useState<'ok' | 'no' | null>(null);
   const depth = useRef(0);
   const latest = useRef(onFiles);
   latest.current = onFiles;
   useEffect(() => {
     if (!on) return;
+    if (!allowed) {
+      const quiet = (e: DragEvent) => { if (!dragKind(e)) return; e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'none'; };
+      addEventListener('dragenter', quiet); addEventListener('dragover', quiet); addEventListener('drop', quiet);
+      return () => { removeEventListener('dragenter', quiet); removeEventListener('dragover', quiet); removeEventListener('drop', quiet); };
+    }
     const enter = (e: DragEvent) => { const k = dragKind(e); if (!k) return; e.preventDefault(); depth.current += 1; setKind(k); };
     const over = (e: DragEvent) => { const k = dragKind(e); if (!k) return; e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = k === 'ok' ? 'copy' : 'none'; };
     const leave = (e: DragEvent) => { if (!dragKind(e)) return; depth.current = Math.max(0, depth.current - 1); if (!depth.current) setKind(null); };
@@ -41,7 +50,7 @@ export function DropOverlay({ on, onFiles }: { on: boolean; onFiles: (files: Fil
     };
     addEventListener('dragenter', enter); addEventListener('dragover', over); addEventListener('dragleave', leave); addEventListener('drop', drop);
     return () => { removeEventListener('dragenter', enter); removeEventListener('dragover', over); removeEventListener('dragleave', leave); removeEventListener('drop', drop); depth.current = 0; setKind(null); };
-  }, [on]);
+  }, [on, allowed]);
   if (!kind) return null;
   return (
     <div className="pointer-events-none fixed inset-0 z-[60] grid place-items-center bg-foreground/20 p-4 backdrop-blur-md" role="presentation" aria-hidden>
@@ -49,7 +58,7 @@ export function DropOverlay({ on, onFiles }: { on: boolean; onFiles: (files: Fil
         kind === 'ok' ? 'border-brand-blue' : 'border-destructive')}>
         <FileText className="size-12 text-foreground" aria-hidden />
         <p className="text-2xl font-bold text-foreground">{kind === 'ok' ? 'Drop files here' : 'Only .txt files can be dropped'}</p>
-        <p className="max-w-sm px-4 text-[15px] text-warm-prose">Up to {FILES_MAX} files, one subject each, named by its code, such as CBSE06ENG.txt.</p>
+        <p className="max-w-sm px-4 text-[15px] text-warm-prose">As many files as you like, one subject each, named by its code, such as CBSE06ENG.txt.</p>
       </div>
     </div>
   );
@@ -152,7 +161,7 @@ export function FilesPanel({ info, refused, onGone, className, sending, ready, w
         </button>
         <input ref={input} type="file" accept=".txt,text/plain" multiple className="sr-only" aria-label="Add files" id="attach"
           onChange={(e) => { onAdd([...(e.target.files ?? [])]); e.target.value = ''; }} />
-        <button type="button" className={btn('card')} onClick={() => input.current?.click()} disabled={info.length >= FILES_MAX}><Paperclip aria-hidden />Add files</button>
+        <button type="button" className={btn('card')} onClick={() => input.current?.click()}><Paperclip aria-hidden />Add files</button>
         {withErrors > 0 && <button type="button" className={btn('card')} onClick={onCopy}><ActionIcon done={copied}><Copy /></ActionIcon>Copy prompt to fix the errors</button>}
         <button type="button" className={btn('quiet')} onClick={onClear}>Remove all files</button>
       </div>
