@@ -29,7 +29,7 @@ test('the first time: the Details popup opens by itself, nothing shows until Get
   await expect(popup).toHaveCount(0);
 
   // dummy mode: none of the made-up waiting questions until Get questions
-  await expect(page.locator('section[aria-label^="Batch from"]')).toHaveCount(0);
+  await expect(page.locator('section[aria-label^="Batch:"]')).toHaveCount(0);
   await expect(page.getByText('Press Get questions to be given a few batches to check.')).toBeVisible();
 
   // the main button, in the middle of the page
@@ -39,7 +39,7 @@ test('the first time: the Details popup opens by itself, nothing shows until Get
   expect(Math.abs(box.x + box.width / 2 - view.width / 2)).toBeLessThan(view.width * 0.12);
   await get.click();
   await expect(page.getByRole('status').filter({ hasText: /You got \d+ batch/ })).toBeVisible();
-  await expect(page.locator('section[aria-label^="Batch from"]').first().getByText('Yours', { exact: true })).toBeVisible();
+  await expect(page.locator('section[aria-label^="Batch:"]').first().getByText('Yours', { exact: true })).toBeVisible();
 
   // the tour, once: each step points at a button; Skip or Got it closes it for good
   const tour = page.getByRole('dialog', { name: 'What each button does' });
@@ -54,7 +54,7 @@ test('the first time: the Details popup opens by itself, nothing shows until Get
   await expect(page.getByRole('button', { name: 'Get questions' })).toHaveCount(0);
   await expect(page.getByText(/Get questions comes back when/)).toBeVisible();
   await page.keyboard.press('Escape'); // the site's own "What's new" popup can open late over the page: close it if it did
-  await page.locator('section[aria-label^="Batch from"]').first().getByRole('button', { name: /^Approve all/ }).click();
+  await page.locator('section[aria-label^="Batch:"]').first().getByRole('button', { name: /^Approve all/ }).click();
   const anyway = page.getByRole('button', { name: 'Approve all anyway' });
   if (await anyway.waitFor({ timeout: 1500 }).then(() => true, () => false)) await anyway.click();
   await expect(page.getByRole('button', { name: 'Get questions' })).toBeVisible();

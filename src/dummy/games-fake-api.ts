@@ -1,4 +1,4 @@
-import { APPROVED_PAGE, BATCH_MAX, type GamesApi, type SaveResult, type SendResult } from '@/lib/games/api';
+import { APPROVED_PAGE, batchesOf, type GamesApi, type SaveResult, type SendResult } from '@/lib/games/api';
 import { ALL_BOARDS, chapterId, checkBoard, checkSubject, pad2, SUBJECTS, topicId } from '@/lib/games/details';
 import { sameName } from '@/lib/games/catalog';
 import { format } from '@/lib/games/format';
@@ -1173,8 +1173,7 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
       need('team');
       const ready = rows.filter((r) => r.chapter_id && r.chapter);
       const out: SendResult = { batchIds: [], sent: 0, already: 0 };
-      for (let i = 0; i < ready.length; i += BATCH_MAX) {
-        const part = ready.slice(i, i + BATCH_MAX);
+      for (const part of batchesOf(ready)) {
         // like the database, a batch with one bad question is refused whole, before anything is kept (new topics
         // included: they are checked against a copy of the list)
         const copy = structuredClone(s.catalog);

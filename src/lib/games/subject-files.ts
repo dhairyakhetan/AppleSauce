@@ -218,18 +218,15 @@ export function chapterClash(a: Pick<Attached, 'name' | 'chapterIds'>, holders: 
   return null;
 }
 
-const count = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
-
 /**
  * What a drop does with the files `readDropped` let through (`next`, after those already attached in `files`): each new one
- * is turned away, quickest check first, or kept. Turned away: the site already has questions for its subject (`site`: decided from
- * the file's name alone, so the file is never read); it was sent from this browser unchanged (`sentBefore`); it has no chapter or
+ * is turned away, quickest check first, or kept. Turned away: it was sent from this browser unchanged (`sentBefore`); it has no chapter or
  * question, or a name that isn't its chapters' code; or a chapter in it is already in another attached file. `one` describes a file (a cache, so no file is read twice).
  */
 export function vetFiles(
   files: { name: string; text: string }[],
   next: { name: string; text: string }[],
-  ctx: { site: Site | null; sentBefore: Record<string, string>; one: (f: { name: string; text: string }) => Attached },
+  ctx: { sentBefore: Record<string, string>; one: (f: { name: string; text: string }) => Attached },
 ): { keep: { name: string; text: string }[]; refused: string[] } {
   const refused: string[] = [];
   const keep = files.slice();
@@ -237,10 +234,6 @@ export function vetFiles(
   for (const f of files) for (const id of ctx.one(f).chapterIds) holders.set(id, f.name);
   for (const f of next) {
     if (files.includes(f)) continue; // already here
-    // the quickest: the name says the subject, and the site already has questions for it: the whole file is left out, unread
-    const code = namedId(f.name);
-    const have = code && ctx.site ? ctx.site.subjects.get(code.toUpperCase()) ?? 0 : 0;
-    if (have) { refused.push(`${f.name}: the site already has ${count(have, 'question')} for ${code!.toUpperCase()}, so the whole file was left out.`); continue; }
     if (ctx.sentBefore[f.name] && ctx.sentBefore[f.name] === fingerprint(f.text)) { refused.push(`${f.name}: already sent. It is exactly the file you sent before, so it was left out.`); continue; }
     const a = ctx.one(f);
     const bad = contentProblem(a);
@@ -256,18 +249,11 @@ export function vetFiles(
 
 // ---------------------------------------------------------------- against what the site already has
 
-/** What the site holds: how many approved questions each chapter has, and each subject (a chapter's code without its two digits, as in CBSE06ENG). */
-export interface Site { counts: Map<string, number>; subjects: Map<string, number> }
-export function siteOf(bank: { chapter_id: string | null }[]): Site {
+/** How many approved questions each chapter has on the site (null chapters are not counted). */
+export function chapterCounts(bank: { chapter_id: string | null }[]): Map<string, number> {
   const counts = new Map<string, number>();
-  const subjects = new Map<string, number>();
-  for (const q of bank) {
-    if (!q.chapter_id) continue;
-    counts.set(q.chapter_id, (counts.get(q.chapter_id) ?? 0) + 1);
-    const code = q.chapter_id.slice(0, -2);
-    subjects.set(code, (subjects.get(code) ?? 0) + 1);
-  }
-  return { counts, subjects };
+  for (const q of bank) if (q.chapter_id) counts.set(q.chapter_id, (counts.get(q.chapter_id) ?? 0) + 1);
+  return counts;
 }
 
 // ---------------------------------------------------------------- asking the AI to fix what was turned away

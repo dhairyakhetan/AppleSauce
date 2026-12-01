@@ -361,6 +361,16 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
     // theirs first, then the ones nobody holds, then the ones with others; newest first within each
     .sort((x, y) => { const rank = (id: string) => { const k = claimOf.get(id); return k?.mine ? 0 : k || isOwn(id) ? 2 : 1; }; return rank(x.b.id) - rank(y.b.id) || y.b.at.localeCompare(x.b.at); });
 
+  /** A batch is one chapter: its name and where it sits (older batches that mix chapters just say how many). */
+  const batchTitle = (qs: BankQuestion[]) => {
+    const key = (q: BankQuestion) => q.chapter_id ?? `${q.board}|${q.class}|${q.subject}|${q.chapter_no}|${q.chapter}`;
+    const q = qs[0];
+    const one = qs.every((x) => key(x) === key(q));
+    const title = !one ? `${new Set(qs.map(key)).size} chapters` : [q.chapter_no !== null && `Chapter ${q.chapter_no}`, q.chapter].filter(Boolean).join(': ') || 'No chapter';
+    const meta = one ? [q.board, q.class && `Class ${q.class}`, q.subject].filter(Boolean).join(' · ') : '';
+    return { title, meta, one };
+  };
+
   /** The first question of the first batch, for the tour to point at (when its buttons are there). */
   const firstRow = byBatch[0] && !blocked(byBatch[0].b.id) ? byBatch[0].qs[0]?.id : undefined;
 
@@ -420,12 +430,12 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
       {tour && <Tour steps={APPROVE_TOUR} label="What each button does" onClose={closeTour} />}
 
       <div ref={panel} role="tabpanel" id="games-approve-panel" aria-labelledby={`games-tab-${tab}`} className="flex flex-col gap-3">
-        {tab === 'pending' && (byBatch.length ? byBatch.map(({ b, qs }, bi) => (
-          <section key={b.id} aria-label={`Batch from ${b.by}`} className="animate-fade-slide-up flex flex-col gap-2 rounded-[24px] bg-muted p-4 sm:p-6">
+        {tab === 'pending' && (byBatch.length ? byBatch.map(({ b, qs }, bi) => { const t = batchTitle(qs); return (
+          <section key={b.id} aria-label={`Batch: ${t.title}`} className="animate-fade-slide-up flex flex-col gap-2 rounded-[24px] bg-muted p-4 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div data-tour={bi === 0 ? 'batch' : undefined}>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-[15px] font-bold text-foreground">{plural(qs.length, 'question')} from {b.by}</h2>
+                  <h2 className="text-[15px] font-bold text-foreground">{t.title}</h2>
                   {isOwn(b.id) && <span className="rounded-full bg-card px-2.5 py-0.5 text-[12px] font-bold text-warm-secondary">Yours: someone else checks it</span>}
                   {claimOf.get(b.id) && (
                     <span className={cn('rounded-full px-2.5 py-0.5 text-[12px] font-bold', claimOf.get(b.id)!.mine ? 'bg-brand text-brand-foreground' : 'bg-card text-warm-secondary')}>
@@ -436,8 +446,7 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
                     {copied === b.id ? <><Check aria-hidden /> Copied</> : <><Copy aria-hidden /> Copy batch</>}
                   </button>
                 </div>
-                {/* the email can't be changed by its owner, as the name can */}
-                <p className="text-[12px] text-warm-meta">{b.email ? `${b.email} · ` : ''}Sent {when(b.at)}</p>
+                <p className="text-[12px] text-warm-meta">{[t.meta, plural(qs.length, 'question'), `Sent ${when(b.at)}`].filter(Boolean).join(' · ')}</p>
               </div>
               {back?.where !== `batch:${b.id}` && !blocked(b.id) && (
                 <div className="flex flex-wrap gap-2" data-tour={bi === 0 ? 'all' : undefined}>
@@ -448,10 +457,10 @@ export function ApproveQuestions({ api, onWaiting, canDownload, catalog, me, hol
             </div>
             {whyBox(`batch:${b.id}`, qs.map((q) => q.id))}
             <div className="rounded-2xl bg-card p-3 sm:p-4">
-              <RowsTable rows={qs} keyOf={(q) => q.id} extra={blocked(b.id) ? undefined : rowActions} rowClass={rowClass} doubts={(q) => notesOf(q, qs)} onClearDoubts={(q) => clearNotes([q.id])} />
+              <RowsTable rows={qs} keyOf={(q) => q.id} extra={blocked(b.id) ? undefined : rowActions} rowClass={rowClass} doubts={(q) => notesOf(q, qs)} onClearDoubts={(q) => clearNotes([q.id])} oneChapter={t.one} />
             </div>
           </section>
-        )) : (
+        ); }) : (
           <Empty>
             {holdBack ? <p>Nothing here yet. Press <b>Get questions</b> to be given a few batches to check.</p> : <p>Nothing is waiting. Press <b>Get questions</b> to look for more.</p>}
           </Empty>

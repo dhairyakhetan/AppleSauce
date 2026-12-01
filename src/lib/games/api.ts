@@ -23,7 +23,7 @@ export interface GamesApi {
   myRole(): Promise<RoleCheck>;
   /** The fixed list of chapters and their topics: questions can only be written for these. */
   loadCatalog(): Promise<ListChapter[]>;
-  /** Sends questions to wait for an HoD: one batch per `BATCH_MAX`. */
+  /** Sends questions to wait for an HoD: one batch per chapter. */
   sendBatch(rows: Row[]): Promise<SendResult>;
   /** HoDs and admins: every question waiting or rejected, with its batch. */
   loadForHod(): Promise<Bank>;
@@ -69,6 +69,13 @@ export interface GamesApi {
 
 /** The most questions the database takes in one batch; more are sent as several batches, one after another. */
 export const BATCH_MAX = 500;
+
+/** One batch is one chapter: the rows grouped by chapter (a chapter over BATCH_MAX questions is cut into more batches). */
+export function batchesOf<T extends { chapter_id: string | null }>(rows: T[]): T[][] {
+  const by = new Map<string, T[]>();
+  for (const r of rows) by.set(r.chapter_id ?? '', [...(by.get(r.chapter_id ?? '') ?? []), r]);
+  return [...by.values()].flatMap((all) => Array.from({ length: Math.ceil(all.length / BATCH_MAX) }, (_, i) => all.slice(i * BATCH_MAX, (i + 1) * BATCH_MAX)));
+}
 /** Approved questions load this many at a time on the HoD desk. */
 export const APPROVED_PAGE = 200;
 
@@ -115,12 +122,12 @@ export const realGamesApi: GamesApi = {
   loadCatalog: () => ask<ListChapter[]>(db().rpc('catalog')),
 
   async sendBatch(rows) {
-    const ready = rows.filter((r) => r.chapter_id && r.chapter).map(toRecord);
+    const ready = rows.filter((r) => r.chapter_id && r.chapter);
     const out: SendResult = { batchIds: [], sent: 0, already: 0 };
-    for (let i = 0; i < ready.length; i += BATCH_MAX) {
+    for (const part of batchesOf(ready)) {
       let r: { batch_id: string | null; sent: number; already: number };
       try {
-        r = await ask(db().rpc('submit_batch', { questions: ready.slice(i, i + BATCH_MAX) }));
+        r = await ask(db().rpc('submit_batch', { questions: part.map(toRecord) }));
       } catch (e) {
         // more than one batch, and a later one failed: say that the earlier ones went through
         if (out.sent) throw new Error(`${(e as Error).message} The first ${out.sent} questions were sent before this; send again for the rest (those already sent are skipped).`);

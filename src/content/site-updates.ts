@@ -33,7 +33,7 @@ export const SITE_UPDATES: SiteUpdate[] = [
         ],
         where: "Games, Approve questions",
         cta: { label: "Open Approve questions", to: "/games" },
-        mockup: { kind: "list", title: "Waiting", lines: ["Batch from Meera  Yours", "Batch from Priya", "Batch from Rohan"], action: "Approve all" },
+        mockup: { kind: "list", title: "Waiting", lines: ["Chapter 3: Current Electricity  Yours", "Chapter 5: Changes Around Us: Physical and Chemical", "Chapter 2: Cell: The Building Block of Life"], action: "Approve all" },
       },
       {
         title: "See what each person has decided",
@@ -60,13 +60,13 @@ export const SITE_UPDATES: SiteUpdate[] = [
     id: "games-files-any-number",
     date: "2026-12-01",
     title: "Games: drop as many question files as you like, quickly",
-    summary: "On Write questions the moderator can now drop any number of subject files at once. Files you have already sent or the site already has are left out straight away, and a big drop no longer freezes the page.",
+    summary: "On Write questions the moderator can now drop any number of subject files at once. Files you have already sent are left out straight away, and questions the site already has are skipped, and a big drop no longer freezes the page.",
     area: "games",
     audience: "team",
     features: [
       {
         title: "Drop any number of files",
-        body: "There is no longer a limit of 10 files. Each file is checked as it comes in. One that has no chapter, has no questions, has a name that is not its chapters' code, repeats a chapter another file already holds, was sent before unchanged, or is already on the site is left out with a short reason. The rest are loaded.",
+        body: "There is no longer a limit of 10 files. Each file is checked as it comes in. One that has no chapter, has no questions, has a name that is not its chapters' code, repeats a chapter another file already holds, or was sent before unchanged is left out with a short reason. The rest are loaded.",
         steps: [
           "Open Write questions and drag your subject files over the page.",
           "Drop them. The files that are good appear in the list, and each file left out says why.",
@@ -86,7 +86,10 @@ export const SITE_UPDATES: SiteUpdate[] = [
       "Dropping two sets of files one right after the other could lose the first set. Now they are taken one after the other and none is lost.",
       "Dragging files over another part of the games site, such as Approve questions, put them on the hidden Write questions page. Now a drop only works on Write questions.",
       "Moving to another part of the games site with a lot of files dropped used to freeze the page for several seconds. Now the question appears at once and leaving takes under a second.",
-      "A file for a subject the site already has questions in is now left out straight away from its name, without being read, so a big drop of repeats is quick.",
+      "A file for a subject the site already has questions in used to be left out whole. Now it is merged: a question with the same answer as one on the site, or that asks nearly the same thing, is left out, and every other question is kept.",
+      "A big drop used to give no sign it was working. Now a Reading and checking your files card shows until the files are ready.",
+      "A send could put several chapters in one batch. Now each chapter is its own batch.",
+      "Approve questions used to show the name and email of the person who sent a batch. Now a batch is titled by its chapter, with its class, subject, number of questions and date.",
     ],
   },
   {

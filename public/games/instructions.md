@@ -35,10 +35,10 @@ Shikshaq is a Kolkata tuition marketplace. Its games team has a staff area at sh
 What else you need to know:
 
 - **The site has a fixed list of chapters.** Questions can only be written for a chapter on it, with the list's number and name, never "corrected". Each chapter has a code: the board's code, the class to two digits, the subject's code, the chapter number to two digits. CBSE06ENG01 is CBSE, Class 6, English (ENG), Chapter 1. Boards: CBSE, ICSE, ISC, NIOS, IB, IGCSE, CAIE (Cambridge), EDEX (Edexcel). Some subject codes: ENG English, MAT Mathematics, SCI Science, PHY Physics, CHE Chemistry, BIO Biology, SST Social Science, HIS History, GEO Geography, ECO Economics, CSC Computer Science, CAP Computer Applications, MMD Multimedia. The person's attachment gives the codes for the subject you are asked for; if it doesn't, ask.
-- **A subject is one file.** All the chapters of one subject of one board and class go in one file named by the first part of the chapter codes: CBSE06ENG.txt holds CBSE06ENG01, CBSE06ENG02 and so on. The site reads up to 10 such files at once.
+- **A subject is one file.** All the chapters of one subject of one board and class go in one file named by the first part of the chapter codes: CBSE06ENG.txt holds CBSE06ENG01, CBSE06ENG02 and so on. The site reads as many such files at once as are dropped.
 - **Topics.** A chapter on the list may have fixed topics (use only those) or none (you divide the chapter yourself, step 1).
-- **Limits.** At most 30 questions in a topic and 80 in a chapter. Up to 500 questions go in one batch; the site splits bigger sets itself.
-- **A question already on the site is not added twice.** The site skips repeats, and a file whose every chapter already has exactly these questions is turned away.
+- **Limits.** At most 30 questions in a topic and 80 in a chapter. One batch is one chapter: the site sends each chapter as its own batch.
+- **A question already on the site is not added twice.** When a chapter already has questions on the site, the site merges: a question whose answer is the same as one already there, or that asks nearly the same thing, is left out, and every other question is kept. Never rewrite a question to get around this.
 - **You never send anything.** You write and save files. A person drops them on the site, and the site sends what passes.
 
 ## How the checker flags questions

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Copy, FileText, Paperclip, X } from 'lucide-react';
+import { Copy, FileText, Loader2, Paperclip, X } from 'lucide-react';
 import { type Attached } from '@/lib/games/subject-files';
 import { cn } from '@/lib/utils';
 import { btn, plural } from './helpers';
@@ -94,9 +94,19 @@ export function Rejected({ items, onGone }: { items: { id: number; text: string 
 
 const shortIds = (ids: string[]) => (ids.length <= 4 ? ids.join(', ') : `${ids[0]} to ${ids[ids.length - 1]}`);
 
+/** Shown from the drop until the files are read and merged with what the site has, which can take a moment for a big drop. */
+export function Processing() {
+  return (
+    <div role="status" className="flex items-center gap-3 rounded-[24px] bg-muted px-5 py-4 text-[14px] text-foreground">
+      <Loader2 className="size-5 animate-spin motion-reduce:animate-none" aria-hidden />
+      <span><b>Reading and checking your files…</b> Questions the site already has are left out, the rest are kept.</span>
+    </div>
+  );
+}
+
 /** The dropped files, with what is in them and the button that sends everything. */
-export function FilesPanel({ info, refused, onGone, className, sending, ready, withErrors, canSend, copied, onAdd, onRemove, onClear, onCopy, onSend, children }: {
-  info: Attached[]; refused: { id: number; text: string }[]; onGone: (id: number) => void; className: string; copied: boolean;
+export function FilesPanel({ info, ignored, merging, refused, onGone, className, sending, ready, withErrors, canSend, copied, onAdd, onRemove, onClear, onCopy, onSend, children }: {
+  info: Attached[]; /** Per file: questions left out because the site has them. */ ignored: number[]; merging: boolean; refused: { id: number; text: string }[]; onGone: (id: number) => void; className: string; copied: boolean;
   sending: boolean; ready: number; withErrors: number; canSend: boolean;
   onAdd: (files: File[]) => void; onRemove: (i: number) => void; onClear: () => void; onCopy: () => void; onSend: () => void;
   /** What happened on the last send. */
@@ -106,6 +116,7 @@ export function FilesPanel({ info, refused, onGone, className, sending, ready, w
   const subjects = new Set(info.map((a) => a.key)).size;
   const chapters = new Set(info.flatMap((a) => a.chapterIds)).size;
   const questions = info.reduce((n, a) => n + a.questions, 0);
+  const left = ignored.reduce((n, k) => n + k, 0);
   const stat = (n: number, label: string, bad?: boolean) => (
     <div className="rounded-2xl bg-card px-4 py-3">
       <p className={cn('text-2xl font-bold tabular-nums', bad ? 'text-destructive' : 'text-foreground')}>{n}</p>
@@ -119,8 +130,9 @@ export function FilesPanel({ info, refused, onGone, className, sending, ready, w
         {stat(info.length, info.length === 1 ? 'file' : 'files')}
         {stat(subjects, subjects === 1 ? 'subject' : 'subjects')}
         {stat(chapters, chapters === 1 ? 'chapter' : 'chapters')}
-        {stat(questions, questions === 1 ? 'question' : 'questions')}
+        {stat(questions - left, questions - left === 1 ? 'new question' : 'new questions')}
       </div>
+      {left > 0 && <p className="text-[13px] text-warm-secondary">{plural(left, 'question')} left out: the site already has {left === 1 ? 'it or one like it' : 'them or ones like them'}.</p>}
 
       <ul className="flex flex-col gap-2">
         {info.map((a, i) => (
@@ -132,7 +144,7 @@ export function FilesPanel({ info, refused, onGone, className, sending, ready, w
               <p className="text-warm-prose">
                 {plural(a.chapters.length, 'chapter')}{a.onList ? ` of ${a.onList} on the list` : ''}
                 {a.chapterIds.length > 0 && <>: <span className="tabular-nums">{shortIds(a.chapterIds)}</span></>}
-                {' · '}{plural(a.questions, 'question')}
+                {' · '}{plural(a.questions, 'question')}{ignored[i] ? `, ${ignored[i]} already on the site` : ''}
               </p>
               <p className={cn('text-[13px]', a.errors ? 'text-destructive' : a.notes ? 'text-brand-deep' : 'text-success-subtle-text')}>
                 {a.errors || a.notes
@@ -156,8 +168,8 @@ export function FilesPanel({ info, refused, onGone, className, sending, ready, w
       )}
 
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={btn('brand')} disabled={!canSend || !ready || sending} onClick={onSend}>
-          {sending ? 'Sending…' : ready ? `Send all ${plural(ready, 'question')}` : 'Nothing to send'}
+        <button type="button" className={btn('brand')} disabled={!canSend || !ready || sending || merging} onClick={onSend}>
+          {sending ? 'Sending…' : merging ? 'Checking…' : ready ? `Send all ${plural(ready, 'question')}` : 'Nothing to send'}
         </button>
         <input ref={input} type="file" accept=".txt,text/plain" multiple className="sr-only" aria-label="Add files" id="attach"
           onChange={(e) => { onAdd([...(e.target.files ?? [])]); e.target.value = ''; }} />

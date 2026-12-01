@@ -49,6 +49,13 @@ describe('the dummy games database', () => {
     expect(waiting.map((x) => x.id)).toEqual(['CBSE07SCI04T02Q010']); // 8 approved and 1 sent back before it
   });
 
+  it('one batch is one chapter: a send of two chapters makes two batches', async () => {
+    const api = createFakeGamesApi(false, false);
+    const r = await api.sendBatch([...rows(`${HEAT}${q('Why is a vacuum flask double walled?', 'To stop heat moving')}`), ...rows(`Board: CBSE\nClass: 7\nSubject: Science\nChapter 2: Nutrition in Animals\nTopic 1: Digestion in Humans${q('Organ where digestion ends', 'Small intestine')}`)]);
+    expect(r.sent).toBe(2);
+    expect(r.batchIds).toHaveLength(2);
+  });
+
   it('a rejected question just stays rejected, and the same question sent again goes in as new', async () => {
     const api = createFakeGamesApi(false, false);
     const rejected = (await api.loadForHod()).questions.find((x) => x.status === 'rejected' && x.chapter_id === 'CBSE07SCI04' && x.topic_no === 2)!;

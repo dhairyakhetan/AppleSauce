@@ -8,12 +8,13 @@ import { usableIn } from '@/lib/games/engine';
 import { asText, doubts, EXAMPLE, format, lineLevels, missing, problemsByRow, visibleIssues, type Issue } from '@/lib/games/format';
 import { chatbotPrompt, fixPrompt } from '@/lib/games/prompt';
 import { tidyText } from '@/lib/games/tidy';
-import { type Attached, describe as describeFile, describeAll, fingerprint, fixFilesPrompt, joinFiles, readDropped, siteOf, vetFiles } from '@/lib/games/subject-files';
+import { type Attached, describe as describeFile, describeAll, fingerprint, fixFilesPrompt, joinFiles, readDropped, chapterCounts, vetFiles } from '@/lib/games/subject-files';
 import { readSentFiles, rememberSentFiles } from '@/lib/games/sent-files';
 import { type BankQuestion, type ListChapter, type ListTopic, type Row } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { DropOverlay, FilesPanel, Rejected } from './AttachFiles';
+import { DropOverlay, FilesPanel, Processing, Rejected } from './AttachFiles';
+import { ignoredRows } from '@/lib/games/merge';
 import { GamePreview } from './GamePreview';
 import { Guide } from './Guide';
 import { btn, chip, copyText, day, FIELD, GAME_NAMES, lineKind, LINKISH, offerUndo, plural, useLatch } from './helpers';
@@ -149,7 +150,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
   const boxTimer = useRef(0);
   /** How many approved questions each chapter has (shown in the Chapter dropdown); null until loaded, or if it can't be. */
   const [bankList, setBankList] = useState<BankQuestion[] | null>(null);
-  const inBank = useMemo(() => (bankList ? siteOf(bankList).counts : null), [bankList]);
+  const inBank = useMemo(() => (bankList ? chapterCounts(bankList) : null), [bankList]);
   /** Counted again after each send (an HoD may have approved some since). */
   const [bankTry, setBankTry] = useState(0);
   useEffect(() => {
@@ -300,8 +301,12 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
 
   /** The questions that can be sent as they are (not the example's), and those that need fixing first. Nothing can be
    * sent until the list has loaded. */
+  /** Question files dropped on the page (see below). */
+  const [files, setFiles] = useState<{ name: string; text: string }[]>([]);
   const examples = rows.filter(fromExample).length;
-  const mine = rows.map((r, i) => ({ r, i })).filter(({ r }) => !fromExample(r));
+  // with files attached: a question the site already has (same answer, or one like it) is ignored, so it is neither sent nor counted as broken
+  const merged = useMemo(() => (files.length && bankList ? ignoredRows(rows, bankList) : new Map<Row, string>()), [rows, bankList, files.length]);
+  const mine = rows.map((r, i) => ({ r, i })).filter(({ r }) => !fromExample(r) && !merged.has(r));
   const sendable = listCheck ? mine.filter(({ r, i }) => !status(r, i)).map(({ r }) => r) : [];
   const broken = mine.filter(({ r, i }) => status(r, i));
   const stray = problems.general.filter((x) => x.level === 'error');
@@ -309,7 +314,6 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
   const stoppedSays = useLatch(stopped ? { broken: broken.length, mine: mine.length, stray: stray.length, ready } : null);
   /** Question files dropped on the page: their text is the Questions box's text (as written), and while any are here the
    * page shows them instead of the writing and checking sections. */
-  const [files, setFiles] = useState<{ name: string; text: string }[]>([]);
   // the text lives only on this page: closing or reloading it with questions not yet sent asks first
   const unsaved = files.length > 0 || (own.length > 0 && raw !== kept);
   useEffect(() => {
@@ -358,18 +362,25 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
     return a;
   };
   useEffect(() => { for (const k of [...described.current.keys()]) if (!files.some((f) => f.name === k)) described.current.delete(k); }, [files]);
+  /** True from a drop until its files are read, merged with the site's questions and drawn. */
+  const [processing, setProcessing] = useState(false);
   const takeNow = async (picked: File[]) => {
+    setProcessing(true);
+    await new Promise((r) => setTimeout(r, 30)); // lets the loading card paint before the heavy work starts
     const current = filesRef.current;
     const { next, refused: no } = await readDropped(picked, current);
-    const { keep, refused: more } = vetFiles(current, next, { site: live.current.bank ? siteOf(live.current.bank) : null, sentBefore: readSentFiles(), one });
+    const { keep, refused: more } = vetFiles(current, next, { sentBefore: readSentFiles(), one });
     if (no.length || more.length) refuse([...no, ...more]);
     if (keep.length !== current.length || keep.some((f, i) => f !== current[i])) { filesRef.current = keep; setFiles(keep); replaceAll(joinFiles(keep), `${plural(keep.length, 'file')} loaded`); }
+    else setProcessing(false);
   };
+  // the card goes once the new text is drawn and merged (the checks run on the deferred text, a moment after the files arrive)
+  useEffect(() => { if (processing && files.length && text === settledText) setProcessing(false); }, [processing, files.length, text, settledText, merged]);
   /** Drops are taken one after the other: two at once (or "Add files" over a drop) would each start from the same list and the first would be lost. */
   const dropQueue = useRef<Promise<unknown>>(Promise.resolve());
   const takeFiles = (picked: File[]) => {
     if (!canAttach) return; // only the moderator's drop does anything
-    dropQueue.current = dropQueue.current.then(() => takeNow(picked)).catch(() => undefined);
+    dropQueue.current = dropQueue.current.then(() => takeNow(picked)).catch(() => setProcessing(false));
   };
   useEffect(() => { onFilesChange(files.length); }, [files.length, onFilesChange]);
   const discarded = useRef(discard);
@@ -391,6 +402,8 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
     replaceAll(next.length ? joinFiles(next) : '', next.length ? 'File removed' : 'Files removed');
   };
   const fileInfo = useMemo(() => describeAll(files, catalog.list ?? null, one), [files, catalog.list]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Per file: how many of its questions are ignored because the site has them. */
+  const ignoredIn = useMemo(() => fileInfo.map((a) => [...merged.keys()].filter((r) => r.chapter_id && a.chapterIds.includes(r.chapter_id)).length), [fileInfo, merged]);
   /** Dropped files are sent whole: every question without an error goes, the rest stay as written for the box. */
   const sendFiles = async () => {
     const skipped = broken.length;
@@ -615,8 +628,9 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
     <div className="flex flex-col gap-4">
 
       <DropOverlay on={active} allowed={canAttach} onFiles={(f) => takeFiles(f)} />
+      {processing && <Processing />}
       {files.length > 0 ? (
-        <FilesPanel className={SECTION} info={fileInfo} refused={refused} onGone={(id) => setRefused((r) => r.filter((x) => x.id !== id))}
+        <FilesPanel className={SECTION} info={fileInfo} ignored={ignoredIn} merging={processing} refused={refused} onGone={(id) => setRefused((r) => r.filter((x) => x.id !== id))}
           sending={sending} ready={ready} withErrors={broken.length} canSend={!!listCheck} copied={done === 'files'}
           onAdd={(f) => takeFiles(f)} onRemove={dropFile} onSend={() => void sendFiles()}
           onClear={() => { setFiles([]); replaceAll('', 'Files removed'); setSent(null); }}

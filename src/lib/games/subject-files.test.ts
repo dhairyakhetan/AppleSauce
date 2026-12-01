@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { chapterId, checkBoard, checkSubject } from './details';
 import { asText, format } from './format';
 import type { ListChapter } from './rows';
-import { chapterClash, contentProblem, describe as read, describeAll, fingerprint, fixFilesPrompt, vetFiles, joinFiles, namedId, readDropped, siteOf, subjectId, whyNot } from './subject-files';
+import { chapterClash, contentProblem, describe as read, describeAll, fingerprint, fixFilesPrompt, vetFiles, joinFiles, namedId, readDropped, chapterCounts, subjectId, whyNot } from './subject-files';
 import { SUBJECTS } from './details';
 
 const sample = JSON.parse(readFileSync('src/dummy/games-sample-chapters.json', 'utf8')) as { groups: { board: string; class: number; subject: string; chapters: [number, string][] }[] };
@@ -99,7 +99,7 @@ describe('is it the right file, and one we already have', () => {
 describe('what a drop does with the files it lets through', () => {
   const file = (name: string, text: string) => ({ name, text });
   const one = (f: { name: string; text: string }) => read(f.name, f.text, null);
-  const none = { site: null, sentBefore: {}, one };
+  const none = { sentBefore: {}, one };
 
   it('keeps a good file, and turns each bad one away with its reason, quickest check first', () => {
     const good = file('CBSE10CAP.txt', CAP);
@@ -111,18 +111,6 @@ describe('what a drop does with the files it lets through', () => {
     // no chapter, and a name that isn't its chapters' code
     expect(vetFiles([], [file('CBSE10MMD.txt', 'Board: CBSE\nClass: 10\nSubject: Multimedia\n')], none).refused[0]).toMatch(/no chapter found/);
     expect(vetFiles([], [file('CBSE09CAP.txt', CAP)], none).refused[0]).toMatch(/name it CBSE10CAP\.txt/);
-  });
-
-  it('a subject the site already has questions for is turned away from its name alone, without reading the file', () => {
-    const site = siteOf([{ chapter_id: 'CBSE10CAP02' }, { chapter_id: 'CBSE10CAP02' }]);
-    let described = 0;
-    const counted = (f: { name: string; text: string }) => { described += 1; return one(f); };
-    const r = vetFiles([], [file('CBSE10CAP.txt', CAP), file('cbse10cap.txt', CAP)], { ...none, site, one: counted });
-    expect(r.keep).toEqual([]);
-    expect(r.refused).toEqual(['CBSE10CAP.txt: the site already has 2 questions for CBSE10CAP, so the whole file was left out.', 'cbse10cap.txt: the site already has 2 questions for CBSE10CAP, so the whole file was left out.']);
-    expect(described).toBe(0);
-    // another subject is not affected
-    expect(vetFiles([], [file('CBSE10MMD.txt', CAP.replace('Computer Applications', 'Multimedia'))], { ...none, site }).refused.join(' ')).not.toMatch(/already has/);
   });
 
   it('the same name replaces, so a changed file is no clash with itself', () => {
@@ -200,10 +188,9 @@ describe('putting the files in the box', () => {
 });
 
 describe('what the site holds', () => {
-  it('counts approved questions by chapter and by subject', () => {
-    const site = siteOf([{ chapter_id: 'CBSE10CAP01' }, { chapter_id: 'CBSE10CAP01' }, { chapter_id: 'CBSE10CAP03' }, { chapter_id: 'ICSE09BIO02' }, { chapter_id: null }]);
-    expect([...site.counts]).toEqual([['CBSE10CAP01', 2], ['CBSE10CAP03', 1], ['ICSE09BIO02', 1]]);
-    expect([...site.subjects]).toEqual([['CBSE10CAP', 3], ['ICSE09BIO', 1]]);
+  it('counts approved questions by chapter', () => {
+    const counts = chapterCounts([{ chapter_id: 'CBSE10CAP01' }, { chapter_id: 'CBSE10CAP01' }, { chapter_id: 'CBSE10CAP03' }, { chapter_id: 'ICSE09BIO02' }, { chapter_id: null }]);
+    expect([...counts]).toEqual([['CBSE10CAP01', 2], ['CBSE10CAP03', 1], ['ICSE09BIO02', 1]]);
   });
 });
 
@@ -237,17 +224,5 @@ describe('the same file again', () => {
     expect(two.next.map((x) => x.name)).toEqual(['CBSE10CAP.txt', 'CBSE10MMD.txt']);
     expect(two.next[1].text).toBe(fixed);
     expect(two.refused).toEqual([]);
-  });
-});
-
-describe('with the dummy site\'s own approved questions', () => {
-  it('a file for a subject the site has approved questions in is turned away from its name', async () => {
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
-    const { createFakeGamesApi } = await import('../../dummy/games-fake-api');
-    const bank = await createFakeGamesApi(false, false).loadQuestionBank();
-    const code = bank[0].chapter_id!.slice(0, -2);
-    const r = vetFiles([], [{ name: `${code}.txt`, text: 'unused' }], { site: siteOf(bank), sentBefore: {}, one: () => { throw new Error('read'); } });
-    expect(r.keep).toEqual([]);
-    expect(r.refused[0]).toMatch(new RegExp(`^${code}\\.txt: the site already has \\d+ questions? for ${code}`));
   });
 });

@@ -21,7 +21,7 @@ async function sendAndApprove(page: Page) {
   await page.locator('form button[type=submit]').click();
   await expect(page.getByText(/Sent \d+ questions? for approval/).first()).toBeVisible();
   await page.getByRole('link', { name: 'Approve questions' }).first().click();
-  const batch = page.locator('section[aria-label^="Batch from"]').filter({ hasText: 'Becomes hotter' });
+  const batch = page.locator('section[aria-label^="Batch:"]').filter({ hasText: 'Becomes hotter' });
   await expect(batch).toBeVisible();
   return batch;
 }
