@@ -15,7 +15,8 @@ import { TOPIC_QUESTIONS_MAX, type AdminList, type Bank, type BankQuestion, type
 /** The dummy "you". Which role you have is switched from the dummy banner. */
 export const DUMMY_ME = { email: 'you@example.com', name: 'You (dummy)' };
 
-interface FakeQuestion extends BankQuestion { teacherEmail: string; reviewedBy: string | null }
+/** `demo`: one of the made-up starting questions. They never hold a topic: a file's own topics take its place (see `usedBy`). */
+interface FakeQuestion extends BankQuestion { teacherEmail: string; reviewedBy: string | null; demo?: boolean }
 interface State { team: Person[]; batches: Batch[]; questions: FakeQuestion[]; catalog: ListChapter[]; log: ListChange[] }
 
 const MODERATOR = { email: 'asha.rao@example.com', name: 'Asha Rao' };
@@ -863,6 +864,7 @@ function seed(sample: boolean): State {
     const ids = add(s, format(textOf(text)).rows, who, sentAt).ids;
     for (const q of s.questions) {
       if (!ids.includes(q.id)) continue;
+      q.demo = true;
       q.status = status;
       q.reviewedAt = reviewedAt;
       q.reviewedBy = status === 'pending' ? null : HOD.email;
@@ -924,7 +926,8 @@ function add(s: State, rows: Row[], who: { email: string; name: string }, at = n
  * chapter here (so check a batch against a copy of the list first).
  */
 /** Whether a topic of a chapter has any question (of any status). */
-const usedBy = (s: State) => (chapterId: string, topicNo: number) => s.questions.some((q) => q.chapter_id === chapterId && (q.topic_no ?? 0) === topicNo);
+/** Whether a topic of a chapter has a question of someone's own (the made-up starting questions don't count: the real site has no topics on these chapters, so they must not keep the demo's). */
+const usedBy = (s: State) => (chapterId: string, topicNo: number) => s.questions.some((q) => !q.demo && q.chapter_id === chapterId && (q.topic_no ?? 0) === topicNo);
 
 function onTheList(catalog: ListChapter[], r: Row, used: (chapterId: string, topicNo: number) => boolean): { problem?: string; row: Row } {
   const ch = catalog.find((c) => c.chapter_id === r.chapter_id);
@@ -980,7 +983,7 @@ function codesProblem(r: Row): string | null {
   return null;
 }
 
-const strip = ({ teacherEmail: _t, reviewedBy: _r, ...q }: FakeQuestion): BankQuestion => q;
+const strip = ({ teacherEmail: _t, reviewedBy: _r, demo: _d, ...q }: FakeQuestion): BankQuestion => q;
 const byChapterOrder = (a: BankQuestion, b: BankQuestion) =>
   (a.class ?? 0) - (b.class ?? 0) || a.subject.localeCompare(b.subject) || (a.chapter_no ?? 0) - (b.chapter_no ?? 0)
   || (a.topic_no ?? 0) - (b.topic_no ?? 0) || a.question_no - b.question_no || a.id.localeCompare(b.id);
@@ -1162,7 +1165,7 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
       await wait(150);
       need('team');
       // each topic with how many questions it has (of any status), as the database says
-      return structuredClone(s.catalog).map((c) => ({ ...c, topics: c.topics.map((t) => ({ ...t, questions: s.questions.filter((q) => q.chapter_id === c.chapter_id && (q.topic_no ?? 0) === t.topic_no).length })) }));
+      return structuredClone(s.catalog).map((c) => ({ ...c, topics: c.topics.map((t) => ({ ...t, questions: s.questions.filter((q) => !q.demo && q.chapter_id === c.chapter_id && (q.topic_no ?? 0) === t.topic_no).length })) }));
     },
 
     async sendBatch(rows) {

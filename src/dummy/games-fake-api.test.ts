@@ -70,11 +70,30 @@ describe('the dummy games database', () => {
     expect(r.sent).toBe(1);
     const after = (await api.loadCatalog()).find((c) => c.chapter_id === empty.chapter_id)!;
     expect(after.topics.map((t) => [t.topic_no, t.name, t.questions])).toEqual([[9, 'Brand New Topic', 1]]); // the old ones are gone
-    // and a chapter whose topic has a question keeps it, and refuses a different name for it
-    const used = list.find((c) => c.topics.some((t) => (t.questions ?? 0) > 0))!;
-    const keep = used.topics.find((t) => (t.questions ?? 0) > 0)!;
-    const bad = rows(`Board: ${used.board}\nClass: ${used.class}\nSubject: ${used.subject}\nChapter ${used.chapter_no}: ${used.name}\nTopic ${keep.topic_no}: Something else entirely\n${q('A question for a renamed topic', 'Fine')}`);
+    // and a chapter whose topic has a question of someone's own keeps it, and refuses a different name for it
+    const other = list.find((c) => c.chapter_id !== empty.chapter_id && c.topics.length >= 1)!;
+    const first = other.topics[0];
+    const head = `Board: ${other.board}\nClass: ${other.class}\nSubject: ${other.subject}\nChapter ${other.chapter_no}: ${other.name}\n`;
+    expect((await api.sendBatch(rows(`${head}Topic ${first.topic_no}: ${first.name}\n${q('A question under the list topic', 'Fine')}`))).sent).toBe(1);
+    const bad = rows(`${head}Topic ${first.topic_no}: Something else entirely\n${q('A question for a renamed topic', 'Fine')}`);
     await expect(api.sendBatch(bad)).rejects.toThrow(/is called/);
+  });
+
+  it('dummy mode: the made-up topics on real chapters never block a file\'s own topics (no "On the list, topic 2 ... is called")', async () => {
+    const api = createFakeGamesApi(false, true);
+    const list = await api.loadCatalog();
+    // the chapters whose files were turned away: the demo's topics sit on them, but none holds a question of anyone's own
+    for (const id of ['CBSE06MAT02', 'CBSE06SST03', 'CBSE07SCI05', 'CBSE07SCI07', 'CBSE08SST04']) {
+      const ch = list.find((c) => c.chapter_id === id)!;
+      expect(ch.topics.length, id).toBeGreaterThan(0);
+      expect(ch.topics.every((t) => t.questions === 0), id).toBe(true);
+      const text = `Board: ${ch.board}\nClass: ${ch.class}\nSubject: ${ch.subject}\nChapter ${ch.chapter_no}: ${ch.name}\nTopic 1: My First Topic\n${q('First question of my own', 'Fine')}\nTopic 2: My Second Topic\n${q('Second question of my own', 'Fine')}\nTopic 3: My Third Topic\n${q('Third question of my own', 'Fine')}\nTopic 4: My Fourth Topic\n${q('Fourth question of my own', 'Fine')}`;
+      const parsed = format(text).rows;
+      expect(checkList(text, parsed, list).issues, id).toEqual([]);
+      expect((await api.sendBatch(parsed)).sent, id).toBe(4);
+      const after = (await api.loadCatalog()).find((c) => c.chapter_id === id)!;
+      expect(after.topics.map((t) => t.name), id).toEqual(['My First Topic', 'My Second Topic', 'My Third Topic', 'My Fourth Topic']); // the demo's topics are gone
+    }
   });
 
   it('keeps the other answers and the fill-in sentence', async () => {
@@ -86,9 +105,12 @@ describe('the dummy games database', () => {
 
   it('refuses the whole send when a question is off the list of chapters and topics', async () => {
     const api = createFakeGamesApi(false, false);
+    // every topic of Heat gets a question of someone's own (the made-up starting questions don't hold topics), so the list holds
+    const three = `Board: CBSE\nClass: 7\nSubject: Science\nChapter 4: Heat\nTopic 1: Hot and Cold${q('Unit of temperature', 'Kelvin')}\nTopic 2: Transfer of Heat${q('Heat through a solid', 'Conduction')}\nTopic 3: Sea and Land Breezes${q('Wind by day', 'Sea breeze')}`;
+    expect((await api.sendBatch(rows(three))).sent).toBe(3);
     const before = (await api.loadForHod()).questions.length;
     const off = rows(`Board: CBSE\nClass: 7\nSubject: Science\nChapter 4: Heat\nTopic 9: Weather${q('Wind from the sea by day', 'Sea breeze')}`);
-    await expect(api.sendBatch([...rows(`${HEAT}${q('Heat flowing through a solid', 'Conduction')}`), ...off])).rejects.toThrow(/topic 9/i);
+    await expect(api.sendBatch([...rows(`${HEAT}${q('Heat flowing through a solid again', 'Conduction')}`), ...off])).rejects.toThrow(/topic 9/i);
     expect((await api.loadForHod()).questions).toHaveLength(before);
     expect((await api.loadCatalog()).find((c) => c.chapter_id === 'CBSE07SCI04')?.topics.map((t) => t.topic_no)).toEqual([1, 2, 3]);
   });
