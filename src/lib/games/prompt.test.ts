@@ -235,8 +235,10 @@ describe('the skill: how the site works, the checker, saving files, sources and 
 
   it('the master prompt sends the AI to the skill and the checker in its own folder, to a folder called questions, never to send, and says --force only after an error', () => {
     expect(master).toContain('Read `instructions.md` fully, down to "End of instructions"');
-    expect(master).toContain('node check.mjs --chapters [board] [class] "[subject]"');
+    
     expect(master).toContain('node check.mjs questions');
+    expect(master).toContain('Take the chapters from `chapters_left.md`');
+    expect(master).toContain('change `[ ]` to `[x]` on EVERY chapter of that subject, and save it');
     expect(master).toContain('It prints only the questions it flagged, each with its reason, and is very fast.');
     expect(master).toContain('The checker can be wrong. Judge each flagged question yourself.');
     expect(master).toContain('add a line `--force` inside that question and tell me which and why');

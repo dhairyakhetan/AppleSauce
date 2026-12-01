@@ -17,7 +17,7 @@ describe('the kit', () => {
   const run = (...args: string[]) => { try { return { code: 0, text: execFileSync('node', ['check.mjs', ...args], { cwd: out, stdio: 'pipe' }).toString() }; } catch (e) { return { code: (e as { status: number }).status, text: String((e as { stdout: Buffer }).stdout) }; } };
 
   it('has its files at the top level (no folder around them) and an empty questions folder', () => {
-    expect(listing.sort()).toEqual(['CLAUDE.md', 'check.mjs', 'instructions.md', 'master_prompt.md', 'questions/']);
+    expect(listing.sort()).toEqual(['CLAUDE.md', 'chapters_left.md', 'check.mjs', 'instructions.md', 'master_prompt.md', 'questions/']);
   }, 60_000);
 
   it('the checker inside lists a subject\'s chapters and the file name, with nothing else installed', () => {
@@ -25,6 +25,17 @@ describe('the kit', () => {
     expect(r.code).toBe(0);
     expect(r.text).toContain('Save as questions/CBSE06ENG.txt');
     expect(r.text).toContain('Chapter 1: A Bottle of Dew   (code CBSE06ENG01)');
+  });
+
+  it('has the list of chapters left, CBSE first, every chapter unmarked, the same list the checker uses', () => {
+    const left = readFileSync(join(out, 'chapters_left.md'), 'utf8');
+    const boards = [...left.matchAll(/^## (\w+)$/gm)].map((m) => m[1]);
+    expect(boards[0]).toBe('CBSE');
+    expect(left).toContain('#### English   (save as questions/CBSE06ENG.txt)\n\n- [ ] Chapter 1: A Bottle of Dew   (code CBSE06ENG01)');
+    expect(left).not.toMatch(/^- \[x\]/m);
+    expect(left).not.toMatch(/[–—]/);
+    const sample = JSON.parse(readFileSync('src/dummy/games-sample-chapters.json', 'utf8')) as { groups: { chapters: unknown[] }[] };
+    expect(left.match(/^- \[ \] /gm)!.length).toBe(sample.groups.reduce((n, g) => n + g.chapters.length, 0));
   });
 
   it('fails a file with a mistake, and passes a clean one, in the kit\'s own folder', () => {

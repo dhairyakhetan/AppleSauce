@@ -8,6 +8,7 @@
  *   npx tsx tools/games-check/check.ts questions/CBSE06ENG.txt
  *   npx tsx tools/games-check/check.ts --subjects CBSE 6                what the list has for a board and class
  *   npx tsx tools/games-check/check.ts --chapters CBSE 6 English        the chapters, their codes and the file name to save as
+ *   npx tsx tools/games-check/check.ts --checklist                      every chapter on the list as a tick list, CBSE first (the kit's chapters_left.md)
  *
  * It lists, per file: the chapters it found against the site's list, each question with an error and what to change,
  * and the notes an HoD would be shown. Exit code 0 when no file has an error, 1 otherwise. The list of chapters it
@@ -23,6 +24,32 @@ import { format } from '../../src/lib/games/format';
 import { loadList } from './list';
 
 const [first, board, cls, ...subject] = process.argv.slice(2);
+if (first === '--checklist') {
+  const list = loadList();
+  const boardRank = (b: string) => { const i = ['CBSE', 'ICSE', 'ISC'].indexOf(b); return i < 0 ? 99 : i; };
+  const groups = new Map<string, typeof list>();
+  for (const c of list) { const k = `${c.board}|${c.class}|${c.subject}`; groups.set(k, [...(groups.get(k) ?? []), c]); }
+  const keys = [...groups.keys()].sort((a, b) => {
+    const [ba, ca] = a.split('|'); const [bb, cb] = b.split('|');
+    return boardRank(ba) - boardRank(bb) || ba.localeCompare(bb) || Number(ca) - Number(cb);
+  }); // stable: subjects keep the list's own order inside a class
+  const out = ['# Chapters left', '',
+    'Every chapter on the site\'s list, CBSE first. `[ ]` is still to write, `[x]` is done.',
+    'Take a subject\'s chapters from here. When a subject\'s file is written and `node check.mjs questions` says OK, mark ALL its chapters `[x]` and save this file.',
+    ''];
+  let lastBoard = '', lastClass = '';
+  for (const k of keys) {
+    const chapters = groups.get(k)!.sort((a, b) => a.chapter_no - b.chapter_no);
+    const { board: b, class: n, subject: s } = chapters[0];
+    if (b !== lastBoard) { out.push(`## ${b}`, ''); lastBoard = b; lastClass = ''; }
+    if (String(n) !== lastClass) { out.push(`### ${b} Class ${n}`, ''); lastClass = String(n); }
+    out.push(`#### ${s}   (save as questions/${chapters[0].chapter_id.slice(0, -2)}.txt)`, '');
+    for (const c of chapters) out.push(`- [ ] Chapter ${c.chapter_no}: ${c.name}   (code ${c.chapter_id})`);
+    out.push('');
+  }
+  console.log(out.join('\n').trimEnd());
+  process.exit(0);
+}
 if (first === '--subjects' || first === '--chapters') {
   const list = loadList();
   const inClass = list.filter((c) => c.board.toLowerCase() === (board ?? '').toLowerCase() && String(c.class) === cls);
@@ -41,7 +68,7 @@ if (first === '--subjects' || first === '--chapters') {
   process.exit(0);
 }
 const target = first;
-if (!target) { console.error('Usage: node check.mjs <folder or .txt file>   (or --subjects <board> <class>, --chapters <board> <class> <subject>)'); process.exit(2); }
+if (!target) { console.error('Usage: node check.mjs <folder or .txt file>   (or --subjects <board> <class>, --chapters <board> <class> <subject>, --checklist)'); process.exit(2); }
 const files = statSync(target).isDirectory()
   ? readdirSync(target).filter((f) => /\.txt$/i.test(f)).sort().map((f) => join(target, f))
   : [target];
