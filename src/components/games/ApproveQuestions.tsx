@@ -6,6 +6,7 @@ import { setStatus, toCSV, toJSON, type Bank, type BankQuestion, type Batch, typ
 import { boardsOf, gradesOf, readDetails, saveDetails, subjectsOf } from '@/lib/games/reviewer-details';
 import { DetailsPanel } from './GetQuestions';
 import { APPROVE_TOUR, Tour } from './Tour';
+import { Confetti } from './Confetti';
 import { cn } from '@/lib/utils';
 import { btn, chip, copyText, download, FIELD, offerUndo, plural, useEnter, useLatch, when } from './helpers';
 import { Empty, Loading, LoadFailed, Morph, Reveal, RowsTable, SlidingPill } from './shared';
@@ -61,11 +62,14 @@ const TOUR_SEEN = 'games.approveTourSeen';
 const DETAILS_ASKED = 'games.detailsAsked';
 const flag = (key: string) => { try { return !!localStorage.getItem(key); } catch { return false; } };
 const setFlag = (key: string) => { try { localStorage.setItem(key, '1'); } catch { /* private window: asked again next visit */ } };
-/** Dummy mode gives the person the made-up batches on opening, without waiting for details (these stand in until they save some). */
-const DUMMY_DETAILS: ReviewerDetails = { board: 'CBSE', grade: 12, subjects: [] };
+/** After this many batches checked in one session (this browser tab), and every this many more, a small celebration asks whether to go on. */
+const MILESTONE = 10;
+const CHECKED = 'games.batchesChecked';
+const readChecked = () => { try { return Number(sessionStorage.getItem(CHECKED)) || 0; } catch { return 0; } };
+const writeChecked = (n: number) => { try { sessionStorage.setItem(CHECKED, String(Math.max(0, n))); } catch { /* private window: counted for this page only */ } };
 
-/** `canDownload`: admins can download a chapter's approved questions. `autoGet`: dummy mode, where the batches are given on opening. */
-export function ApproveQuestions({ api, canDownload, catalog, autoGet = false }: { api: GamesApi; canDownload: boolean; autoGet?: boolean;
+/** `canDownload`: admins can download a chapter's approved questions. */
+export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi; canDownload: boolean;
   /** The fixed list of chapters, for the boards, grades and subjects in "Your details" (without it, what the questions here have). */
   catalog?: ListChapter[] }) {
   /** The page's copy: the person's waiting questions, and the approved and rejected pages loaded so far. */
@@ -97,6 +101,15 @@ export function ApproveQuestions({ api, canDownload, catalog, autoGet = false }:
   const [didSome, setDidSome] = useState(false);
   /** Get questions was pressed before there were details: it goes on once they are saved. */
   const wantGet = useRef(false);
+  /** Their own class has no more batches and they said yes to going on: they are given the classes below it too (never above), until they close the page. */
+  const [lower, setLower] = useState(false);
+  /** Their own class is finished: asking whether to go on with the classes below (the details it was asked for). */
+  const [finished, setFinished] = useState<ReviewerDetails | null>(null);
+  /** Batches checked this session; at every MILESTONE a celebration asks whether to go on (`celebrate` is the number it says). */
+  const checked = useRef(readChecked());
+  const [celebrate, setCelebrate] = useState<number | null>(null);
+  const shownFinished = useLatch(finished);
+  const shownCelebrate = useLatch(celebrate);
   useEffect(() => {
     if (!gotNote) return;
     const t = window.setTimeout(() => setGotNote(''), 8000);
@@ -199,19 +212,20 @@ export function ApproveQuestions({ api, canDownload, catalog, autoGet = false }:
   };
 
   const selectTab = (t: Status) => { setTab(t); setBack(null); };
-  const runClaim = (d: ReviewerDetails) => {
+  const runClaim = (d: ReviewerDetails, below = lower) => {
     setGetting(true);
     setGotNote('');
     setTimedOut(false);
     setSaveError('');
-    api.claimBatches(d, 3).then((r) => {
+    api.claimBatches(d, 3, below).then((r) => {
       selectTab('pending');
       if (r.claimed.length && !flag(TOUR_SEEN)) tourWanted.current = true;
       load();
-      // batches given: they are on the page, which says so; only when nothing was given does a note say why
-      setGotNote(r.claimed.length
-        ? ''
-        : r.holding.length ? `You still have ${plural(r.holding.length, 'batch', 'batches')} to check. Get questions comes back when ${r.holding.length === 1 ? 'it is' : 'they are'} all decided.` : 'No waiting batch fits your details right now. Try again later, or change your details.');
+      if (r.claimed.length) return; // given: they are on the page, which says so
+      if (r.holding.length) { setGotNote(`You still have ${plural(r.holding.length, 'batch', 'batches')} to check. Get questions comes back when ${r.holding.length === 1 ? 'it is' : 'they are'} all decided.`); return; }
+      // nothing for them: their own class is finished (asks whether to go on with the classes below), or so is everything below it
+      if (!below) setFinished(d);
+      else setGotNote('There are no more questions for your board, up to your class, right now. Try again later.');
     }, (e: Error) => {
       setSaveError(/claim_batches|does not exist|schema cache/i.test(e.message) ? "Get questions isn't set up on the database yet. Ask the moderator to run its SQL file." : e.message);
     }).finally(() => setGetting(false));
@@ -220,13 +234,6 @@ export function ApproveQuestions({ api, canDownload, catalog, autoGet = false }:
     if (details) runClaim(details);
     else { wantGet.current = true; setDetailsOpen(true); }
   };
-  // dummy mode: the made-up batches are given on opening, once, so there is something to look at at once
-  const autoDone = useRef(false);
-  useEffect(() => {
-    if (!autoGet || autoDone.current || !bank) return;
-    autoDone.current = true;
-    if (!bank.questions.some((q) => q.status === 'pending')) runClaim(details ?? DUMMY_DETAILS);
-  }, [autoGet, bank]); // eslint-disable-line react-hooks/exhaustive-deps
   const saveMine = (d: ReviewerDetails) => {
     saveDetails(d);
     setDetails(d);
@@ -258,6 +265,15 @@ export function ApproveQuestions({ api, canDownload, catalog, autoGet = false }:
     setSaveError('');
     setLeaving(new Set(ids));
     if (status !== 'pending') setDidSome(true);
+    // batches this decision finishes (nothing in them left waiting): counted for the session, with a celebration at every MILESTONE
+    const touched = [...new Set(old.filter((q) => q.status === 'pending').map((q) => q.batch))];
+    const finishedNow = status === 'pending' ? 0 : touched.filter((b) => !before.questions.some((q) => q.batch === b && q.status === 'pending' && !ids.includes(q.id))).length;
+    if (finishedNow) {
+      const was = checked.current;
+      checked.current = was + finishedNow;
+      writeChecked(checked.current);
+      if (Math.floor(checked.current / MILESTONE) > Math.floor(was / MILESTONE)) window.setTimeout(() => setCelebrate(checked.current), 600);
+    }
     setTimeout(() => {
       setBank((b) => setStatus(b ?? before, ids, status, note, new Date().toISOString()));
       setLeaving(new Set());
@@ -281,6 +297,7 @@ export function ApproveQuestions({ api, canDownload, catalog, autoGet = false }:
     const did = status === 'approved' ? 'approved' : status === 'rejected' ? 'rejected' : 'moved to waiting';
     const undo = () => {
       setBank(before);
+      if (finishedNow) { checked.current = Math.max(0, checked.current - finishedNow); writeChecked(checked.current); }
       // put each question back as it was (rejected questions keep their own reason), one group after another
       const groups = new Map<string, BankQuestion[]>();
       for (const q of old) groups.set(`${q.status}\u0000${q.note}`, [...(groups.get(`${q.status}\u0000${q.note}`) ?? []), q]);
@@ -410,6 +427,32 @@ export function ApproveQuestions({ api, canDownload, catalog, autoGet = false }:
         </DialogContent>
       </Dialog>
       {tour && <Tour steps={APPROVE_TOUR} label="What each button does" onClose={closeTour} />}
+
+      {/* their own class is finished: go on with the classes below it, or leave it there */}
+      <Dialog open={!!finished} onOpenChange={(o) => { if (!o) setFinished(null); }}>
+        <DialogContent className="max-w-md rounded-2xl bg-card">
+          <DialogTitle className="pr-8">The questions for {shownFinished?.board} Class {shownFinished?.grade} are finished</DialogTitle>
+          <DialogDescription>Do you want to continue checking? You would be given questions from the classes below yours. You are never given questions from a class above yours.</DialogDescription>
+          <div className="flex flex-col gap-2 sm:flex-row-reverse">
+            <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => { const d = finished; setFinished(null); if (d) { setLower(true); runClaim(d, true); } }}>Yes, continue</button>
+            <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => setFinished(null)}>No, leave</button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* every MILESTONE batches in a session */}
+      {celebrate !== null && <Confetti />}
+      <Dialog open={celebrate !== null} onOpenChange={(o) => { if (!o) setCelebrate(null); }}>
+        <DialogContent className="max-w-md rounded-2xl bg-card text-center">
+          <DialogTitle className="pr-0 text-xl">You've checked {shownCelebrate} batches in one session!!</DialogTitle>
+          <DialogDescription>Would you like to continue?</DialogDescription>
+          <div className="flex flex-col gap-2 sm:flex-row-reverse">
+            <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => { setCelebrate(null); if (!holding) getQuestions(); }}>Yes, continue</button>
+            <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')}
+              onClick={() => { setCelebrate(null); void api.releaseClaims().catch(() => {}).finally(() => { setTimedOut(false); load(); }); }}>Leave</button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <div ref={panel} role="tabpanel" id="games-approve-panel" aria-labelledby={`games-tab-${tab}`} className="flex flex-col gap-4">
         {tab === 'pending' && (

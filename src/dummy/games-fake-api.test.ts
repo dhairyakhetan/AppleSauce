@@ -236,6 +236,26 @@ describe('the dummy games database', () => {
     expect((await api.loadMine()).questions).toEqual([]);
   });
 
+  it('Get questions gives a person their own class first; the classes below only when asked, and never one above', async () => {
+    const api = createFakeGamesApi(false, true);
+    api.setRole('admin');
+    const classOf = (id: string) => api.all().questions.find((q) => q.batch === id)!.class;
+    // CBSE class 9: its own class only (the made-up class 9 batch), not the lower ones
+    const own = await api.claimBatches({ board: 'CBSE', grade: 9, subjects: [] });
+    expect(own.claimed.map(classOf)).toEqual([9]);
+    await api.releaseClaims();
+    // class 7: never one above (the made-up ones are of classes 7 to 9)
+    expect((await api.claimBatches({ board: 'CBSE', grade: 7, subjects: [] }, 3, true)).claimed.every((id) => classOf(id) <= 7)).toBe(true);
+    await api.releaseClaims();
+    // class 9 with the classes below: 9 first, then lower ones, never 10 or more
+    const below = await api.claimBatches({ board: 'CBSE', grade: 9, subjects: [] }, 3, true);
+    const classes = below.claimed.map(classOf);
+    expect(classes[0]).toBe(9);
+    expect(classes.length).toBeGreaterThan(1);
+    expect(classes).toEqual([...classes].sort((a, b) => b - a));
+    expect(Math.max(...classes)).toBe(9);
+  });
+
   it('a hold is a 15 minute lease: renewed while the page keeps asking, gone when it lapses, and given back at once on request', async () => {
     const api = createFakeGamesApi(false, true);
     api.setRole('admin');

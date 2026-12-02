@@ -243,7 +243,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
 
   const parts: Record<Part, () => ReactNode> = {
     write: () => <WriteQuestions api={api} canAttach={moderator} active={here === 'write'} onFilesChange={setFileCount} discard={discard} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
-    approve: () => <ApproveQuestions api={api} canDownload={r === 'admin'} catalog={catalog.list} autoGet={dummy} />,
+    approve: () => <ApproveQuestions api={api} canDownload={r === 'admin'} catalog={catalog.list} />,
     play: () => <TryGames api={api} />,
     team: () => <Team api={api} me={email} canManage={r === 'admin'} />,
     chapters: () => <Chapters api={api} onChanged={() => setCatalogTry((n) => n + 1)} />,

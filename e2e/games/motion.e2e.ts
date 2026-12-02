@@ -73,13 +73,20 @@ const press = (label: string, within = 'document') =>
   `const b = [...${within}.querySelectorAll('button')].find((x) => x.textContent.trim().startsWith(${JSON.stringify(label)})); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); b.click();`;
 
 test('approving a batch slides the batches below it up, instead of a jump', async ({ page }) => {
-  // dummy mode gives the person the made-up batches on opening (oldest first: the cell chapter, then the one on changes)
-  await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'CBSE', grade: 12, subjects: [] })));
-  await writePage(page);
+  // two batches of the person's own, sent from Write questions (in dummy mode what you send is held by you, so both are waiting)
+  const box = await writePage(page);
+  const send = async (head: string, text: string) => {
+    await box.fill(`${head}\n\nQ: ${text}\nA: True\nLevel: easy`);
+    await page.locator('form button[type=submit]').click();
+    await expect(page.getByText(/Sent \d+ questions? for approval/).first()).toBeVisible();
+  };
+  await send('Board: CBSE\nClass: 7\nSubject: Science\nChapter 7: Heat Transfer in Nature\nTopic 1: Hot and Cold', 'Metals conduct heat well');
+  await send('Board: CBSE\nClass: 7\nSubject: Science\nChapter 3: Electricity: Circuits and their Components\nTopic 1: Circuits', 'Wires carry current in a circuit');
   await page.getByRole('link', { name: 'Approve questions' }).first().click();
-  await expect(page.locator('section[aria-label="Batch: Chapter 5: Changes Around Us: Physical and Chemical"]')).toBeVisible();
+  const first = 'section[aria-label^="Batch: Chapter 7"]';
+  const second = 'section[aria-label^="Batch: Chapter 3"]';
+  await expect(page.locator(second)).toBeVisible();
   await page.waitForTimeout(500);
-  const tops = await framesOf(page, 'section[aria-label="Batch: Chapter 5: Changes Around Us: Physical and Chemical"]',
-    press('Approve all', 'document.querySelector(\'section[aria-label="Batch: Chapter 2: Cell: The Building Block of Life"]\')'));
+  const tops = await framesOf(page, second, press('Approve all', `document.querySelector(${JSON.stringify(first)})`));
   smooth(tops, 400);
 });

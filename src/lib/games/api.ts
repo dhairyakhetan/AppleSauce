@@ -31,8 +31,8 @@ export interface GamesApi {
   /** Approve, reject (with a reason) or move back to waiting; only questions they were given or decided themselves. */
   saveStatus(ids: string[], status: Status, reason?: string): Promise<SaveResult>;
   /** Get questions. Gives the person a few batches (up to `want`, counting any they still hold) that fit their
-   * details; no batch ever goes to two people. */
-  claimBatches(details: ReviewerDetails, want?: number): Promise<ClaimResult>;
+   * details, of their own class (`lower`: and the classes below it, never one above); no batch ever goes to two people. */
+  claimBatches(details: ReviewerDetails, want?: number, lower?: boolean): Promise<ClaimResult>;
   /** Renews the person's holds (a 15 minute lease, asked every couple of minutes while the page is open and in use) and
    * gives back the batches still held: one that lapsed is gone, and the person fetches again. */
   keepClaims(): Promise<string[]>;
@@ -137,7 +137,7 @@ export const realGamesApi: GamesApi = {
   loadDecided: async (status, after) =>
     toBank(await ask<DbQuestion[]>(db().rpc('my_decided', { p_status: status, before_at: after?.reviewedAt ?? null, before_id: after?.id ?? null, take: APPROVED_PAGE }))),
   saveStatus: (ids, status, reason = '') => ask<SaveResult>(db().rpc('hod_set_status', { ids, new_status: status, reason })),
-  claimBatches: (d, want = 3) => ask<ClaimResult>(db().rpc('claim_batches', { p_board: d.board, p_grade: d.grade, p_subjects: d.subjects, p_want: want })),
+  claimBatches: (d, want = 3, lower = false) => ask<ClaimResult>(db().rpc('claim_batches', { p_board: d.board, p_grade: d.grade, p_subjects: d.subjects, p_want: want, p_lower: lower })),
   keepClaims: () => ask<string[]>(db().rpc('claims_keepalive')),
   releaseClaims: async () => { await ask<number>(db().rpc('release_claims')); },
 

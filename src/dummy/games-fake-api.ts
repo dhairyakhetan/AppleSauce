@@ -1252,7 +1252,7 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
       return out;
     },
 
-    async claimBatches(d: ReviewerDetails, want = 3): Promise<ClaimResult> {
+    async claimBatches(d: ReviewerDetails, want = 3, lower = false): Promise<ClaimResult> {
       await wait(300);
       need('hod');
       const me = DUMMY_ME.email;
@@ -1271,7 +1271,7 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
         const fits = s.batches
           .filter((b) => !s.questions.some((q) => q.batch === b.id && q.teacherEmail === me) && !fresh(b.id))
           .map((b) => ({ b, qs: waitingIn(b.id) }))
-          .filter(({ qs }) => qs.length && qs.every((q) => q.board.toLowerCase() === d.board.trim().toLowerCase() && q.class <= d.grade))
+          .filter(({ qs }) => qs.length && qs.every((q) => q.board.toLowerCase() === d.board.trim().toLowerCase() && (lower ? q.class <= d.grade : q.class === d.grade)))
           .sort((x, y) => liked(y.qs) - liked(x.qs)
             || Math.max(...y.qs.map((q) => q.class)) - Math.max(...x.qs.map((q) => q.class)) || x.b.at.localeCompare(y.b.at))
           .slice(0, n - have);

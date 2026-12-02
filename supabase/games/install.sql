@@ -1156,12 +1156,13 @@ create table games.claim_log (
 );
 create index claim_log_reviewer on games.claim_log (reviewer, claimed_at desc);
 
--- Gives the signed-in HoD or admin a few batches (up to p_want, 3 by default), and only when none of the batches they hold has a
+-- Gives the signed-in team member a few batches (up to p_want, 3 at most), and only when none of the batches they hold has a
 -- question still waiting (they get more when what they were given is all decided), whose every
--- waiting question is of their board and at or below their grade, never their own batch. The more of a batch's waiting questions are in
+-- waiting question is of their board and exactly their class (with p_lower, which the page sends once they have said yes to going on
+-- when their class is finished: their class and the ones below it; never one above), never their own batch. The more of a batch's waiting questions are in
 -- one of their subjects, the earlier it comes (all of a subject before a few), then the highest grade, then the oldest. Two people pressing the button together are served one
 -- after the other (the lock), so a batch can never go to both. Returns the batches just given and all they hold.
-create function games.claim_batches(p_board text, p_grade int, p_subjects text[] default '{}', p_want int default 3) returns jsonb
+create function games.claim_batches(p_board text, p_grade int, p_subjects text[] default '{}', p_want int default 3, p_lower boolean default false) returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -1187,7 +1188,9 @@ begin
       left join games.claims c on c.batch_id = b.batch_id
       where b.teacher_email <> me and (c.batch_id is null or c.seen_at <= now() - interval '15 minutes')
       group by b.batch_id, b.sent_at
-      having bool_and(lower(q.board) = lower(btrim(p_board))) and bool_and(q.class <= p_grade)
+      having bool_and(lower(q.board) = lower(btrim(p_board)))
+         -- the person's own class; only when they have asked to go on (p_lower) the classes below it too, and never one above
+         and bool_and(case when coalesce(p_lower, false) then q.class <= p_grade else q.class = p_grade end)
       order by (count(*) filter (where q.subject = any(subs)))::numeric / count(*) desc, max(q.class) desc, b.sent_at, b.batch_id
       limit want - have
     ), took as (
@@ -1295,7 +1298,7 @@ grant execute on function games.my_role(), games.catalog(), games.submit_batch(j
   games.bank(), games.my_waiting(), games.my_decided(text, timestamptz, text, int),
   games.hod_set_status(text[], text, text), games.admin_people(), games.admin_set_role(text, text), games.admin_remove(text),
   games.admin_list(), games.admin_save_chapters(jsonb), games.admin_topic_questions(text, int),
-  games.claim_batches(text, int, text[], int), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity() to authenticated;
+  games.claim_batches(text, int, text[], int, boolean), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity() to authenticated;
 
 -- ---------------------------------------------------------------- the moderator
 

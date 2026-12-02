@@ -169,7 +169,8 @@ describe('installing it', () => {
     const old = await supabaseLike();
     await old.exec(installable());
     // as it was before: none of the new tables or functions, and the approving functions HoDs and admins only
-    await old.exec(`drop table games.claim_log, games.claims; drop function games.claim_batches(text, int, text[], int), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.can_approve(), games.my_waiting(), games.my_decided(text, timestamptz, text, int);`);
+    await old.exec(`drop table games.claim_log, games.claims; drop function games.claim_batches(text, int, text[], int, boolean), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.can_approve(), games.my_waiting(), games.my_decided(text, timestamptz, text, int);`);
+    await old.exec(`create function games.claim_batches(p_board text, p_grade int, p_subjects text[] default '{}', p_want int default 3) returns jsonb language sql as $$ select '{}'::jsonb $$;`); // the four-argument one of before
     await old.exec(`create function games.is_hod() returns boolean language sql stable security definer set search_path = '' as $$ select coalesce(games.team_role() in ('hod', 'admin'), false) $$;
       create function games.hod_questions() returns jsonb language plpgsql stable security definer set search_path = '' as $$ begin if not games.is_hod() then raise exception 'Only HoDs and admins can approve questions.'; end if; return '[]'; end $$;
       create function games.hod_approved(before_at timestamptz default null, before_id text default null, take int default 200) returns jsonb language sql as $$ select '[]'::jsonb $$;
@@ -737,8 +738,9 @@ describe('Get questions: giving batches to reviewers', () => {
   const E = (cls: number, board: string, text: string, no = 1) => Q(text, 'Answer', {
     chapter_id: `${board === 'CBSE' ? 'CBSE' : 'ICSE'}${String(cls).padStart(2, '0')}ENG01`, topic_id: null, topic_no: null, topic: '', board, class: cls, subject: 'English', chapter_no: no, chapter: 'Prose',
   });
-  const claim = (email: string, board: string, grade: number, subjects: string[] = [], want = 3) =>
-    value(email, 'select games.claim_batches($1, $2, $3::text[], $4)', [board, grade, subjects, want]) as Promise<{ claimed: string[]; holding: string[] }>;
+  /** `lower`: the classes below the person's own too (what the page asks for once they have said yes to going on); without it, only their own class. */
+  const claim = (email: string, board: string, grade: number, subjects: string[] = [], want = 3, lower = true) =>
+    value(email, 'select games.claim_batches($1, $2, $3::text[], $4, $5)', [board, grade, subjects, want, lower]) as Promise<{ claimed: string[]; holding: string[] }>;
   let batches: Record<string, string>;
   /** A batch of more than one chapter, as an older version of the site could send: submit_batch refuses one now, so the rows are joined by hand. */
   const legacyMixed = async (who: string, qs: unknown[]) => {
@@ -880,6 +882,30 @@ describe('Get questions: giving batches to reviewers', () => {
     await admin(`delete from games.claims where batch_id = '${allEnglish}'`);
     // Mathematics first for someone who picks it: the mixed batch has more of it
     expect((await claim('dee@x.in', 'CBSE', 7, ['Mathematics'], 1)).claimed).toEqual([mixed]);
+  });
+
+  it('gives a person their own class first; the classes below it only once they ask, and never one above', async () => {
+    await admin(`insert into games.team (email, role) values ('oli@x.in', 'member') on conflict (email) do update set role = 'member'`);
+    const made: string[] = [];
+    made.push((await sent('ann@x.in', [E(8, 'CBSE', 'Own class eight')]) as { batch_id: string }).batch_id);
+    made.push((await sent('ben@x.in', [E(10, 'CBSE', 'Own class ten')]) as { batch_id: string }).batch_id);
+    made.push((await sent('dan@x.in', [E(12, 'CBSE', 'Own class twelve')]) as { batch_id: string }).batch_id);
+    const free = async (who: string) => { await admin('delete from games.claims where reviewer = $1', [who]); };
+    // class 10 only: just the class 10 batch (the others are of class 8 and 12)
+    const own = await claim('oli@x.in', 'CBSE', 10, [], 3, false);
+    expect(own.claimed.filter((id) => made.includes(id))).toEqual([made[1]]);
+    expect(own.claimed).not.toContain(made[2]);
+    await free('oli@x.in');
+    // nothing left of their own class: nothing is given, so the page asks whether to go on; going on gives the classes below, still never above
+    await admin('delete from games.batches where batch_id = $1', [made[1]]);
+    const none = await claim('oli@x.in', 'CBSE', 10, [], 3, false);
+    expect(none.claimed.filter((id) => made.includes(id))).toEqual([]);
+    expect(none.claimed.every((id) => !id || ![made[2]].includes(id))).toBe(true);
+    const below = await claim('oli@x.in', 'CBSE', 10, [], 3, true);
+    expect(below.claimed).toContain(made[0]);
+    expect(below.claimed).not.toContain(made[2]);
+    await free('oli@x.in');
+    await admin('delete from games.batches where batch_id = any($1)', [made]);
   });
 
   it('gives at most three batches, however many are asked for', async () => {
