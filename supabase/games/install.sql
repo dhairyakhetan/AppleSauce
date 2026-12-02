@@ -1157,20 +1157,24 @@ create table games.claim_log (
 create index claim_log_reviewer on games.claim_log (reviewer, claimed_at desc);
 
 -- Gives the signed-in team member a few batches (up to p_want, 3 at most), and only when none of the batches they hold has a
--- question still waiting (they get more when what they were given is all decided), whose every
--- waiting question is of their board and exactly their class (with p_lower, which the page sends once they have said yes to going on
--- when their class is finished: their class and the ones below it; never one above), never their own batch. The more of a batch's waiting questions are in
--- one of their subjects, the earlier it comes (all of a subject before a few), then the highest grade, then the oldest. Two people pressing the button together are served one
--- after the other (the lock), so a batch can never go to both. Returns the batches just given and all they hold.
-create function games.claim_batches(p_board text, p_grade int, p_subjects text[] default '{}', p_want int default 3, p_lower boolean default false) returns jsonb
+-- question still waiting (they get more when what they were given is all decided). A batch is one chapter, and is given only when
+-- every question in it is of p_board and of p_grade or below (never above), and never to the person who sent it. The more of a batch's
+-- waiting questions are in one of the person's subjects, the earlier it comes (all of a subject before a few), then the highest class,
+-- then the oldest; with p_other (the page sends it once the person has said yes to another board) the lowest class comes first, going
+-- up to theirs. Two people pressing the button together are served one after the other (the lock), so a batch can never go to both.
+-- Returns the batches just given, all they hold and, when there is nothing for them and they hold nothing, the other board that has
+-- batches for them (`next_board`, a name only) so the page can offer it.
+create function games.claim_batches(p_board text, p_grade int, p_subjects text[] default '{}', p_want int default 3, p_other boolean default false) returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
   me text := games.proven_email();
   want int := least(greatest(coalesce(p_want, 3), 1), 3); -- a few at a time, never more
   subs text[] := coalesce(p_subjects, '{}');
+  other boolean := coalesce(p_other, false);
   have int;
   got text[] := '{}';
+  nxt text;
 begin
   if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
   if p_grade is null or p_grade not between 1 and 12 then raise exception 'Pick your grade first.'; end if;
@@ -1188,10 +1192,9 @@ begin
       left join games.claims c on c.batch_id = b.batch_id
       where b.teacher_email <> me and (c.batch_id is null or c.seen_at <= now() - interval '15 minutes')
       group by b.batch_id, b.sent_at
-      having bool_and(lower(q.board) = lower(btrim(p_board)))
-         -- the person's own class; only when they have asked to go on (p_lower) the classes below it too, and never one above
-         and bool_and(case when coalesce(p_lower, false) then q.class <= p_grade else q.class = p_grade end)
-      order by (count(*) filter (where q.subject = any(subs)))::numeric / count(*) desc, max(q.class) desc, b.sent_at, b.batch_id
+      having bool_and(lower(q.board) = lower(btrim(p_board))) and bool_and(q.class <= p_grade)
+      order by case when other then 0 else (count(*) filter (where q.subject = any(subs)))::numeric / count(*) end desc,
+               case when other then -max(q.class) else max(q.class) end desc, b.sent_at, b.batch_id
       limit want - have
     ), took as (
       insert into games.claims (batch_id, reviewer) select f.batch_id, me from free f
@@ -1204,11 +1207,23 @@ begin
       returning 1
     )
     select coalesce(array_agg(t.batch_id), '{}') into got from took t;
+    -- nothing for them on this board: which other board has batches (up to their class) for them, the one with the most
+    if cardinality(got) = 0 then
+      select f.board into nxt from (
+        select min(q.board) board, b.batch_id
+        from games.batches b
+        join games.questions q on q.batch_id = b.batch_id and q.status = 'pending'
+        left join games.claims c on c.batch_id = b.batch_id
+        where b.teacher_email <> me and (c.batch_id is null or c.seen_at <= now() - interval '15 minutes')
+        group by b.batch_id
+        having count(distinct lower(q.board)) = 1 and bool_and(q.class <= p_grade) and bool_and(lower(q.board) <> lower(btrim(p_board)))
+      ) f group by f.board order by count(*) desc, f.board limit 1;
+    end if;
   end if;
   return jsonb_build_object('claimed', to_jsonb(got), 'holding', coalesce((
     select jsonb_agg(c.batch_id order by c.claimed_at, c.batch_id) from games.claims c
     where c.reviewer = me and c.seen_at > now() - interval '15 minutes'
-      and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending')), '[]'));
+      and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending')), '[]'), 'next_board', to_jsonb(nxt));
 end $$;
 
 -- Keeps the caller's holds while the page is open and they are working: renews each one that has not lapsed and returns

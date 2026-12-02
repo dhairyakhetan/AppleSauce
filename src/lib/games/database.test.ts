@@ -738,9 +738,9 @@ describe('Get questions: giving batches to reviewers', () => {
   const E = (cls: number, board: string, text: string, no = 1) => Q(text, 'Answer', {
     chapter_id: `${board === 'CBSE' ? 'CBSE' : 'ICSE'}${String(cls).padStart(2, '0')}ENG01`, topic_id: null, topic_no: null, topic: '', board, class: cls, subject: 'English', chapter_no: no, chapter: 'Prose',
   });
-  /** `lower`: the classes below the person's own too (what the page asks for once they have said yes to going on); without it, only their own class. */
-  const claim = (email: string, board: string, grade: number, subjects: string[] = [], want = 3, lower = true) =>
-    value(email, 'select games.claim_batches($1, $2, $3::text[], $4, $5)', [board, grade, subjects, want, lower]) as Promise<{ claimed: string[]; holding: string[] }>;
+  /** `other`: another board than their own, which the page asks for once they have said yes to it (lowest class first, up to their own). */
+  const claim = (email: string, board: string, grade: number, subjects: string[] = [], want = 3, other = false) =>
+    value(email, 'select games.claim_batches($1, $2, $3::text[], $4, $5)', [board, grade, subjects, want, other]) as Promise<{ claimed: string[]; holding: string[]; next_board: string | null }>;
   let batches: Record<string, string>;
   /** A batch of more than one chapter, as an older version of the site could send: submit_batch refuses one now, so the rows are joined by hand. */
   const legacyMixed = async (who: string, qs: unknown[]) => {
@@ -884,28 +884,35 @@ describe('Get questions: giving batches to reviewers', () => {
     expect((await claim('dee@x.in', 'CBSE', 7, ['Mathematics'], 1)).claimed).toEqual([mixed]);
   });
 
-  it('gives a person their own class first; the classes below it only once they ask, and never one above', async () => {
+  it('gives a person all of their board up to their class; another board is offered when theirs runs out, lowest class first, never above', async () => {
     await admin(`insert into games.team (email, role) values ('oli@x.in', 'member') on conflict (email) do update set role = 'member'`);
-    const made: string[] = [];
-    made.push((await sent('ann@x.in', [E(8, 'CBSE', 'Own class eight')]) as { batch_id: string }).batch_id);
-    made.push((await sent('ben@x.in', [E(10, 'CBSE', 'Own class ten')]) as { batch_id: string }).batch_id);
-    made.push((await sent('dan@x.in', [E(12, 'CBSE', 'Own class twelve')]) as { batch_id: string }).batch_id);
-    const free = async (who: string) => { await admin('delete from games.claims where reviewer = $1', [who]); };
-    // class 10 only: just the class 10 batch (the others are of class 8 and 12)
-    const own = await claim('oli@x.in', 'CBSE', 10, [], 3, false);
-    expect(own.claimed.filter((id) => made.includes(id))).toEqual([made[1]]);
-    expect(own.claimed).not.toContain(made[2]);
+    await admin(`insert into games.chapters (chapter_id, board, class, subject, chapter_no, name) values
+      ('ICSE08ENG01', 'ICSE', 8, 'English', 1, 'Prose'), ('ICSE09ENG01', 'ICSE', 9, 'English', 1, 'Prose'), ('ICSE12ENG01', 'ICSE', 12, 'English', 1, 'Prose') on conflict do nothing`);
+    const I = (cls: number, text: string) => Q(text, 'Answer', { chapter_id: `ICSE${String(cls).padStart(2, '0')}ENG01`, topic_id: null, topic_no: null, topic: '', board: 'ICSE', class: cls, subject: 'English', chapter_no: 1, chapter: 'Prose' });
+    const made: Record<string, string> = {};
+    made.i12 = (await sent('ann@x.in', [I(12, 'Other board twelve')]) as { batch_id: string }).batch_id;
+    made.i9 = (await sent('ben@x.in', [I(9, 'Other board nine')]) as { batch_id: string }).batch_id;
+    made.i8 = (await sent('dan@x.in', [I(8, 'Other board eight')]) as { batch_id: string }).batch_id;
+    const free = (who: string) => admin('delete from games.claims where reviewer = $1', [who]);
+    // their own board: everything up to their class (never class 12 for a class 10 student)
+    const own = await claim('oli@x.in', 'ICSE', 10, [], 3);
+    expect(own.claimed).toEqual(expect.arrayContaining([made.i9, made.i8]));
+    expect(own.claimed).not.toContain(made.i12);
     await free('oli@x.in');
-    // nothing left of their own class: nothing is given, so the page asks whether to go on; going on gives the classes below, still never above
-    await admin('delete from games.batches where batch_id = $1', [made[1]]);
-    const none = await claim('oli@x.in', 'CBSE', 10, [], 3, false);
-    expect(none.claimed.filter((id) => made.includes(id))).toEqual([]);
-    expect(none.claimed.every((id) => !id || ![made[2]].includes(id))).toBe(true);
-    const below = await claim('oli@x.in', 'CBSE', 10, [], 3, true);
-    expect(below.claimed).toContain(made[0]);
-    expect(below.claimed).not.toContain(made[2]);
+    // a board with nothing for them: nothing is given, and the board that has something is named (not the one asked for)
+    const none = await claim('oli@x.in', 'Nowhere Board', 10);
+    expect(none.claimed).toEqual([]);
+    expect(none.holding).toEqual([]);
+    expect(['CBSE', 'ICSE']).toContain(none.next_board);
+    // another board once they say yes: the lowest class first, going up to theirs
+    const other = await claim('oli@x.in', 'ICSE', 10, [], 3, true);
+    expect(other.claimed.slice(0, 2)).toEqual([made.i8, made.i9]);
+    expect(other.claimed).not.toContain(made.i12);
     await free('oli@x.in');
-    await admin('delete from games.batches where batch_id = any($1)', [made]);
+    // when something is given or held, no other board is offered
+    expect((await claim('oli@x.in', 'ICSE', 10, [], 1)).next_board).toBeNull();
+    await free('oli@x.in');
+    await admin('delete from games.batches where batch_id = any($1)', [Object.values(made)]);
   });
 
   it('gives at most three batches, however many are asked for', async () => {

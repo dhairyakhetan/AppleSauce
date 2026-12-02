@@ -1,32 +1,32 @@
 import { expect, test, type Page } from '@playwright/test';
 import { open } from './helpers';
 
-/* Approve questions: a reviewer sees only their own, and only on their own ask. The Details popup opens by itself the first time and is
-   kept in the browser; nothing is given until Get questions is pressed (in dummy mode too), and pressing it with no details asks for them;
-   they are given their own class first, and when that is finished asked whether to go on with the classes below it (never above); and
-   every ten batches in a session a small celebration asks whether to go on. The first batches bring a tour of what each button does. */
+/* Approve questions: a reviewer sees only their own, and only on their own ask (dummy mode too). The Details popup opens by itself the
+   first time and is kept in the browser; Get questions gives their board, their class and the ones below it (never above); when their board
+   is finished it offers another board; and every ten batches in a session (it ends after an hour of nothing checked) a small celebration
+   asks whether to go on. The first batches bring a tour of what each button does. */
 
 const pick = async (page: Page, id: string, option: string) => {
   await page.locator(id).click();
   await page.getByRole('option', { name: option, exact: true }).first().click();
 };
-
-/** Approves every batch on the page, one after the other (the flagged-questions box may ask first). */
-async function approveEverything(page: Page) {
-  const batches = page.locator('section[aria-label^="Batch:"]');
-  while (await batches.count()) {
-    const before = await batches.count();
-    await batches.first().getByRole('button', { name: /^Approve all/ }).click();
-    const anyway = page.getByRole('button', { name: 'Approve all anyway' });
-    if (await anyway.waitFor({ timeout: 1200 }).then(() => true, () => false)) await anyway.click();
-    await expect(batches).toHaveCount(before - 1);
-  }
-}
 const batches = (page: Page) => page.locator('section[aria-label^="Batch:"]');
+/** Approves the first batch on the page (the flagged-questions box may ask first) and waits for it to go. */
+async function approveFirst(page: Page) {
+  const before = await batches(page).count();
+  await batches(page).first().getByRole('button', { name: /^Approve all/ }).click();
+  const anyway = page.getByRole('button', { name: 'Approve all anyway' });
+  if (await anyway.waitFor({ timeout: 1200 }).then(() => true, () => false)) await anyway.click();
+  await expect(batches(page)).toHaveCount(before - 1);
+}
+/** Approves every batch on the page, one after the other. */
+async function approveEverything(page: Page) {
+  while (await batches(page).count()) await approveFirst(page);
+}
 /** The site's own "What's new" popup can open late over the page: close it if it did. */
 const dismissLate = async (page: Page) => { if (await page.getByRole('dialog').first().waitFor({ timeout: 2500 }).then(() => true, () => false)) await page.keyboard.press('Escape'); };
 
-test('the first time: the Details popup opens by itself, nothing is given until Get questions, then a tour; own class first, then the classes below on a yes', async ({ page }) => {
+test('the first time: the Details popup opens by itself, nothing is given until Get questions, then a tour; their board first, another board on a yes', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page, '/games', true);
   const popup = page.getByRole('dialog', { name: 'Your details' });
@@ -35,10 +35,10 @@ test('the first time: the Details popup opens by itself, nothing is given until 
   // asks for what is missing
   await popup.getByRole('button', { name: 'Save details' }).click();
   await expect(popup.getByRole('alert')).toHaveText('Pick your board.');
-  await pick(page, '#details-board', 'CBSE');
+  await pick(page, '#details-board', 'ISC');
   await popup.getByRole('button', { name: 'Save details' }).click();
   await expect(popup.getByRole('alert')).toHaveText('Pick your class.');
-  await pick(page, '#details-grade', 'Class 9');
+  await pick(page, '#details-grade', 'Class 12');
   await popup.getByRole('button', { name: 'Save details' }).click();
   await expect(popup).toHaveCount(0);
 
@@ -53,7 +53,7 @@ test('the first time: the Details popup opens by itself, nothing is given until 
   const view = page.viewportSize()!;
   expect(Math.abs(box.x + box.width / 2 - view.width / 2)).toBeLessThan(view.width * 0.12);
   await get.click();
-  await expect(batches(page)).toHaveCount(1); // their own class (9) first: not a lower one
+  await expect(batches(page)).toHaveCount(1); // ISC, class 12 or below
 
   // the tour, once: each step points at a button; Skip closes it for good
   const tour = page.getByRole('dialog', { name: 'What each button does' });
@@ -71,22 +71,22 @@ test('the first time: the Details popup opens by itself, nothing is given until 
   await approveEverything(page);
   await expect(page.getByRole('heading', { name: /All checked/ })).toBeVisible();
 
-  // their own class is finished: asked whether to go on; No leaves it there, and asking again asks again
+  // their board is finished: another board that has questions for them is offered; No leaves it there, and asking again asks again
   await page.getByRole('button', { name: 'Get questions' }).click();
-  const finished = page.getByRole('dialog', { name: 'The questions for CBSE Class 9 are finished' });
+  const finished = page.getByRole('dialog', { name: 'The questions for ISC Class 12 and below are finished.' });
   await expect(finished).toBeVisible();
-  await expect(finished).toContainText('never given questions from a class above yours');
+  await expect(finished).toContainText('Would you like to check CBSE Class 12 and below?');
   await finished.getByRole('button', { name: 'No, leave' }).click();
   await expect(finished).toHaveCount(0);
   await expect(batches(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Get questions' }).click();
   await expect(finished).toBeVisible();
-  // Yes: the classes below (class 7 here), and the next press says there is nothing more, with no further question
+  // Yes: that board's batches, and when they are done the next press says there is nothing more, with no further question
   await finished.getByRole('button', { name: 'Yes, continue' }).click();
-  await expect(batches(page)).toHaveCount(1);
+  await expect(batches(page).first()).toBeVisible();
   await approveEverything(page);
   await page.getByRole('button', { name: 'Get questions' }).click();
-  await expect(page.getByText(/no more questions for your board, up to your class/)).toBeVisible();
+  await expect(page.getByText(/no more questions for CBSE Class 12 and below/)).toBeVisible();
   await expect(finished).toHaveCount(0);
 
   // what they approved is theirs alone, under Approved
@@ -103,6 +103,15 @@ test('the first time: the Details popup opens by itself, nothing is given until 
   await expect(popup).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(popup).toHaveCount(0);
+});
+
+test('a class 9 student gets all of their board in class 9 and below, never above', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'CBSE', grade: 9, subjects: [] })));
+  await open(page, '/games');
+  await page.getByRole('button', { name: 'Get questions' }).click();
+  await expect(batches(page)).toHaveCount(2); // the class 9 and the class 7 batch of CBSE; the ISC class 12 one is never shown
+  await expect(page.locator('body')).not.toContainText('Class 12');
 });
 
 test('pressing Get questions before there are details asks for them in the popup, then goes on', async ({ page }) => {
@@ -132,44 +141,51 @@ test('a person sees only what they approved and rejected themselves, never the w
   await expect(page.locator('body')).not.toContainText(/\d+ (questions? )?waiting/i);
 });
 
+/** Nine batches already checked in this browser's session, and the details of a class 9 CBSE student (two batches to check). */
+const nineChecked = (at = 'Date.now()') => (page: Page) => page.addInitScript(`
+  localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'CBSE', grade: 9, subjects: [] }));
+  localStorage.setItem('games.batchesChecked', JSON.stringify({ n: 9, at: ${at} }));`);
+
 test('after ten batches in a session: confetti and "You\'ve checked 10 batches in one session!!", then continue or leave', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.addInitScript(() => {
-    localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'CBSE', grade: 9, subjects: [] }));
-    sessionStorage.setItem('games.batchesChecked', '9');
-  });
+  await nineChecked()(page);
   await open(page, '/games');
   await page.getByRole('button', { name: 'Get questions' }).click();
-  await expect(batches(page)).toHaveCount(1);
-  await approveEverything(page);
+  await expect(batches(page)).toHaveCount(2);
+  await approveFirst(page); // the tenth
   const hooray = page.getByRole('dialog', { name: /You've checked 10 batches in one session!!/ });
   await expect(hooray).toBeVisible();
   await expect(hooray).toContainText('Would you like to continue?');
   await expect(page.getByTestId('confetti')).toBeVisible();
-  // continue: given the next batches (their own class is finished, so it asks about the classes below first)
   await hooray.getByRole('button', { name: 'Yes, continue' }).click();
-  await expect(page.getByRole('dialog', { name: /are finished/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Yes, continue' }).click();
-  await expect(batches(page)).toHaveCount(1);
-  // and a ten that is finished again later asks again; nothing before that does
-  await approveEverything(page);
-  await expect(page.getByRole('dialog', { name: /in one session/ })).toHaveCount(0);
+  await expect(hooray).toHaveCount(0);
+  await expect(batches(page)).toHaveCount(1); // the other batch they hold is still theirs
+  await approveFirst(page);
+  await expect(page.getByRole('dialog', { name: /in one session/ })).toHaveCount(0); // nothing again until the twentieth
 });
 
 test('Leave after ten batches gives back what is still held and goes to the empty page', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.addInitScript(() => {
-    localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'CBSE', grade: 9, subjects: [] }));
-    sessionStorage.setItem('games.batchesChecked', '9');
-  });
+  await nineChecked()(page);
   await open(page, '/games');
   await page.getByRole('button', { name: 'Get questions' }).click();
-  await expect(batches(page)).toHaveCount(1);
-  await approveEverything(page);
+  await expect(batches(page)).toHaveCount(2);
+  await approveFirst(page);
   const hooray = page.getByRole('dialog', { name: /in one session/ });
   await expect(hooray).toBeVisible();
   await hooray.getByRole('button', { name: 'Leave' }).click();
   await expect(hooray).toHaveCount(0);
   await expect(batches(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Get questions' })).toBeVisible();
+});
+
+test('a session ends after an hour with nothing checked: the count starts again', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await nineChecked('Date.now() - 2 * 60 * 60 * 1000')(page);
+  await open(page, '/games');
+  await page.getByRole('button', { name: 'Get questions' }).click();
+  await expect(batches(page)).toHaveCount(2);
+  await approveFirst(page);
+  await page.waitForTimeout(1200);
+  await expect(page.getByRole('dialog', { name: /in one session/ })).toHaveCount(0);
 });

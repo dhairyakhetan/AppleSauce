@@ -62,11 +62,18 @@ const TOUR_SEEN = 'games.approveTourSeen';
 const DETAILS_ASKED = 'games.detailsAsked';
 const flag = (key: string) => { try { return !!localStorage.getItem(key); } catch { return false; } };
 const setFlag = (key: string) => { try { localStorage.setItem(key, '1'); } catch { /* private window: asked again next visit */ } };
-/** After this many batches checked in one session (this browser tab), and every this many more, a small celebration asks whether to go on. */
+/** After this many batches checked in one session, and every this many more, a small celebration asks whether to go on. A session is
+ * kept in this browser and ends after an hour with nothing checked (the count then starts again at 0). */
 const MILESTONE = 10;
 const CHECKED = 'games.batchesChecked';
-const readChecked = () => { try { return Number(sessionStorage.getItem(CHECKED)) || 0; } catch { return 0; } };
-const writeChecked = (n: number) => { try { sessionStorage.setItem(CHECKED, String(Math.max(0, n))); } catch { /* private window: counted for this page only */ } };
+const SESSION_MS = 60 * 60_000;
+const readChecked = () => {
+  try {
+    const v = JSON.parse(localStorage.getItem(CHECKED) ?? 'null') as { n?: number; at?: number } | null;
+    return v && typeof v.n === 'number' && typeof v.at === 'number' && Date.now() - v.at < SESSION_MS ? v.n : 0;
+  } catch { return 0; }
+};
+const writeChecked = (n: number) => { try { localStorage.setItem(CHECKED, JSON.stringify({ n: Math.max(0, n), at: Date.now() })); } catch { /* private window: counted for this page only */ } };
 
 /** `canDownload`: admins can download a chapter's approved questions. */
 export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi; canDownload: boolean;
@@ -101,10 +108,10 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
   const [didSome, setDidSome] = useState(false);
   /** Get questions was pressed before there were details: it goes on once they are saved. */
   const wantGet = useRef(false);
-  /** Their own class has no more batches and they said yes to going on: they are given the classes below it too (never above), until they close the page. */
-  const [lower, setLower] = useState(false);
-  /** Their own class is finished: asking whether to go on with the classes below (the details it was asked for). */
-  const [finished, setFinished] = useState<ReviewerDetails | null>(null);
+  /** Their board has nothing more (up to their class) and they said yes to another board: it is tried after their own each time, until they close the page. */
+  const [asBoard, setAsBoard] = useState<string | null>(null);
+  /** Their board is finished: asking whether to check another board that has questions for them (which one finished, which is offered, and their details). */
+  const [finished, setFinished] = useState<{ board: string; next: string; d: ReviewerDetails } | null>(null);
   /** Batches checked this session; at every MILESTONE a celebration asks whether to go on (`celebrate` is the number it says). */
   const checked = useRef(readChecked());
   const [celebrate, setCelebrate] = useState<number | null>(null);
@@ -212,23 +219,27 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
   };
 
   const selectTab = (t: Status) => { setTab(t); setBack(null); };
-  const runClaim = (d: ReviewerDetails, below = lower) => {
+  /** Asks for batches: their own board first (their class and below, never above); `pick`, a board they just said yes to, instead. */
+  const runClaim = (d: ReviewerDetails, pick?: string) => {
     setGetting(true);
     setGotNote('');
     setTimedOut(false);
     setSaveError('');
-    api.claimBatches(d, 3, below).then((r) => {
-      selectTab('pending');
-      if (r.claimed.length && !flag(TOUR_SEEN)) tourWanted.current = true;
-      load();
-      if (r.claimed.length) return; // given: they are on the page, which says so
-      if (r.holding.length) { setGotNote(`You still have ${plural(r.holding.length, 'batch', 'batches')} to check. Get questions comes back when ${r.holding.length === 1 ? 'it is' : 'they are'} all decided.`); return; }
-      // nothing for them: their own class is finished (asks whether to go on with the classes below), or so is everything below it
-      if (!below) setFinished(d);
-      else setGotNote('There are no more questions for your board, up to your class, right now. Try again later.');
-    }, (e: Error) => {
-      setSaveError(/claim_batches|does not exist|schema cache/i.test(e.message) ? "Get questions isn't set up on the database yet. Ask the moderator to run its SQL file." : e.message);
-    }).finally(() => setGetting(false));
+    const ask = (board: string, other: boolean) => api.claimBatches({ ...d, board }, 3, other).then((r) => ({ r, board }));
+    const nothing = (x: { r: { claimed: string[]; holding: string[] } }) => !x.r.claimed.length && !x.r.holding.length;
+    (pick ? ask(pick, true) : ask(d.board, false).then((x) => (nothing(x) && asBoard ? ask(asBoard, true) : x)))
+      .then(({ r, board }) => {
+        selectTab('pending');
+        if (r.claimed.length && !flag(TOUR_SEEN)) tourWanted.current = true;
+        load();
+        if (r.claimed.length) return; // given: they are on the page, which says so
+        if (r.holding.length) { setGotNote(`You still have ${plural(r.holding.length, 'batch', 'batches')} to check. Get questions comes back when ${r.holding.length === 1 ? 'it is' : 'they are'} all decided.`); return; }
+        // nothing for them on this board: another board that has questions for them is offered, or it is said that there are none
+        if (r.nextBoard) setFinished({ board, next: r.nextBoard, d });
+        else setGotNote(`There are no more questions for ${board} Class ${d.grade} and below right now. Try again later.`);
+      }, (e: Error) => {
+        setSaveError(/claim_batches|does not exist|schema cache/i.test(e.message) ? "Get questions isn't set up on the database yet. Ask the moderator to run its SQL file." : e.message);
+      }).finally(() => setGetting(false));
   };
   const getQuestions = () => {
     if (details) runClaim(details);
@@ -268,8 +279,9 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
     // batches this decision finishes (nothing in them left waiting): counted for the session, with a celebration at every MILESTONE
     const touched = [...new Set(old.filter((q) => q.status === 'pending').map((q) => q.batch))];
     const finishedNow = status === 'pending' ? 0 : touched.filter((b) => !before.questions.some((q) => q.batch === b && q.status === 'pending' && !ids.includes(q.id))).length;
+    if (status !== 'pending') writeChecked(readChecked()); // any decision is activity: the session goes on for another hour
     if (finishedNow) {
-      const was = checked.current;
+      const was = readChecked(); // an hour with nothing checked has started it again from 0
       checked.current = was + finishedNow;
       writeChecked(checked.current);
       if (Math.floor(checked.current / MILESTONE) > Math.floor(was / MILESTONE)) window.setTimeout(() => setCelebrate(checked.current), 600);
@@ -297,7 +309,7 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
     const did = status === 'approved' ? 'approved' : status === 'rejected' ? 'rejected' : 'moved to waiting';
     const undo = () => {
       setBank(before);
-      if (finishedNow) { checked.current = Math.max(0, checked.current - finishedNow); writeChecked(checked.current); }
+      if (finishedNow) { checked.current = Math.max(0, readChecked() - finishedNow); writeChecked(checked.current); }
       // put each question back as it was (rejected questions keep their own reason), one group after another
       const groups = new Map<string, BankQuestion[]>();
       for (const q of old) groups.set(`${q.status}\u0000${q.note}`, [...(groups.get(`${q.status}\u0000${q.note}`) ?? []), q]);
@@ -431,10 +443,10 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
       {/* their own class is finished: go on with the classes below it, or leave it there */}
       <Dialog open={!!finished} onOpenChange={(o) => { if (!o) setFinished(null); }}>
         <DialogContent className="max-w-md rounded-2xl bg-card">
-          <DialogTitle className="pr-8">The questions for {shownFinished?.board} Class {shownFinished?.grade} are finished</DialogTitle>
-          <DialogDescription>Do you want to continue checking? You would be given questions from the classes below yours. You are never given questions from a class above yours.</DialogDescription>
+          <DialogTitle className="pr-8">The questions for {shownFinished?.board} Class {shownFinished?.d.grade} and below are finished.</DialogTitle>
+          <DialogDescription>Would you like to check {shownFinished?.next} Class {shownFinished?.d.grade} and below? You start with its lowest classes and are never given a class above yours.</DialogDescription>
           <div className="flex flex-col gap-2 sm:flex-row-reverse">
-            <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => { const d = finished; setFinished(null); if (d) { setLower(true); runClaim(d, true); } }}>Yes, continue</button>
+            <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => { const f = finished; setFinished(null); if (f) { setAsBoard(f.next); runClaim(f.d, f.next); } }}>Yes, continue</button>
             <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => setFinished(null)}>No, leave</button>
           </div>
         </DialogContent>

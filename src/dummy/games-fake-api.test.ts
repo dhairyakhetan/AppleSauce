@@ -236,24 +236,32 @@ describe('the dummy games database', () => {
     expect((await api.loadMine()).questions).toEqual([]);
   });
 
-  it('Get questions gives a person their own class first; the classes below only when asked, and never one above', async () => {
+  it('Get questions gives a person their board up to their class, never above; another board is offered when theirs runs out, lowest class first', async () => {
     const api = createFakeGamesApi(false, true);
     api.setRole('admin');
     const classOf = (id: string) => api.all().questions.find((q) => q.batch === id)!.class;
-    // CBSE class 9: its own class only (the made-up class 9 batch), not the lower ones
+    // CBSE class 9: every class 9 and below batch of the board, the highest class first
     const own = await api.claimBatches({ board: 'CBSE', grade: 9, subjects: [] });
-    expect(own.claimed.map(classOf)).toEqual([9]);
-    await api.releaseClaims();
-    // class 7: never one above (the made-up ones are of classes 7 to 9)
-    expect((await api.claimBatches({ board: 'CBSE', grade: 7, subjects: [] }, 3, true)).claimed.every((id) => classOf(id) <= 7)).toBe(true);
-    await api.releaseClaims();
-    // class 9 with the classes below: 9 first, then lower ones, never 10 or more
-    const below = await api.claimBatches({ board: 'CBSE', grade: 9, subjects: [] }, 3, true);
-    const classes = below.claimed.map(classOf);
-    expect(classes[0]).toBe(9);
+    const classes = own.claimed.map(classOf);
     expect(classes.length).toBeGreaterThan(1);
     expect(classes).toEqual([...classes].sort((a, b) => b - a));
     expect(Math.max(...classes)).toBe(9);
+    expect(own.nextBoard).toBeNull();
+    await api.releaseClaims();
+    // class 7: never one above it
+    expect((await api.claimBatches({ board: 'CBSE', grade: 7, subjects: [] })).claimed.every((id) => classOf(id) <= 7)).toBe(true);
+    await api.releaseClaims();
+    // ISC class 12 has its one batch; when that is done another board is offered (CBSE), not ISC again
+    const isc = await api.claimBatches({ board: 'ISC', grade: 12, subjects: [] });
+    expect(isc.claimed).toHaveLength(1);
+    await api.saveStatus(api.all().questions.filter((q) => q.batch === isc.claimed[0]).map((q) => q.id), 'approved');
+    const next = await api.claimBatches({ board: 'ISC', grade: 12, subjects: [] });
+    expect(next.claimed).toEqual([]);
+    expect(next.nextBoard).toBe('CBSE');
+    // yes to CBSE: its lowest class first, going up, never above class 12
+    const other = await api.claimBatches({ board: 'CBSE', grade: 12, subjects: [] }, 3, true);
+    const up = other.claimed.map(classOf);
+    expect(up).toEqual([...up].sort((a, b) => a - b));
   });
 
   it('a hold is a 15 minute lease: renewed while the page keeps asking, gone when it lapses, and given back at once on request', async () => {

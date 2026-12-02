@@ -1252,7 +1252,7 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
       return out;
     },
 
-    async claimBatches(d: ReviewerDetails, want = 3, lower = false): Promise<ClaimResult> {
+    async claimBatches(d: ReviewerDetails, want = 3, other = false): Promise<ClaimResult> {
       await wait(300);
       need('hod');
       const me = DUMMY_ME.email;
@@ -1264,20 +1264,31 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
       const mine = () => [...claims.entries()].filter(([id, c]) => c.reviewer === me && fresh(id) && waitingIn(id).length).map(([id]) => id);
       const have = mine().length;
       const claimed: string[] = [];
+      let nextBoard: string | null = null;
       if (have === 0) { // only when everything they were given is decided
         const subs = d.subjects;
         /** The share of a batch's waiting questions in one of the person's subjects (the database ranks the same way). */
         const liked = (qs: BankQuestion[]) => qs.filter((q) => subs.includes(q.subject)).length / qs.length;
-        const fits = s.batches
+        const board = d.board.trim().toLowerCase();
+        const free = s.batches
           .filter((b) => !s.questions.some((q) => q.batch === b.id && q.teacherEmail === me) && !fresh(b.id))
           .map((b) => ({ b, qs: waitingIn(b.id) }))
-          .filter(({ qs }) => qs.length && qs.every((q) => q.board.toLowerCase() === d.board.trim().toLowerCase() && (lower ? q.class <= d.grade : q.class === d.grade)))
-          .sort((x, y) => liked(y.qs) - liked(x.qs)
-            || Math.max(...y.qs.map((q) => q.class)) - Math.max(...x.qs.map((q) => q.class)) || x.b.at.localeCompare(y.b.at))
+          .filter(({ qs }) => qs.length && qs.every((q) => q.class <= d.grade)); // never a class above theirs
+        const top = (qs: BankQuestion[]) => Math.max(...qs.map((q) => q.class));
+        // their board, their class and the ones below: the subjects they like first, then the highest class (another board: the lowest class first)
+        const fits = free
+          .filter(({ qs }) => qs.every((q) => q.board.toLowerCase() === board))
+          .sort((x, y) => (other ? 0 : liked(y.qs) - liked(x.qs)) || (other ? top(x.qs) - top(y.qs) : top(y.qs) - top(x.qs)) || x.b.at.localeCompare(y.b.at))
           .slice(0, n - have);
         for (const { b } of fits) { claims.set(b.id, { reviewer: me, at: Date.now() }); claimed.push(b.id); }
+        if (!fits.length) {
+          // nothing on this board: the other board with the most batches for them is offered
+          const tally = new Map<string, number>();
+          for (const { qs } of free) { const bd = qs[0].board; if (qs.every((q) => q.board === bd) && bd.toLowerCase() !== board) tally.set(bd, (tally.get(bd) ?? 0) + 1); }
+          nextBoard = [...tally].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
+        }
       }
-      return { claimed, holding: mine().sort() };
+      return { claimed, holding: mine().sort(), nextBoard: claimed.length ? null : nextBoard };
     },
 
     async keepClaims(): Promise<string[]> {

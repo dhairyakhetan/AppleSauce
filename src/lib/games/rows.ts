@@ -85,8 +85,9 @@ export type Status = 'pending' | 'approved' | 'rejected';
 export interface Batch { id: string; at: string }
 /** What a reviewer tells Get questions about themselves (kept in this browser): board, grade, and subjects they'd like first. */
 export interface ReviewerDetails { board: string; grade: number; subjects: string[] }
-/** What Get questions gives back: the batches just given, and all the batches the person holds. */
-export interface ClaimResult { claimed: string[]; holding: string[] }
+/** What Get questions gives back: the batches just given, all the batches the person holds, and (when there is nothing for them and they
+ * hold nothing) the name of another board that has batches for them. */
+export interface ClaimResult { claimed: string[]; holding: string[]; nextBoard: string | null }
 /** A question in the bank. `id` is its question ID, such as CBSE10SCI01T02Q003 (chapter, topic 02, question 003). */
 export interface BankQuestion extends Row { id: string; batch: string; status: Status; note: string; reviewedAt: string | null }
 export interface Bank { batches: Batch[]; questions: BankQuestion[] }

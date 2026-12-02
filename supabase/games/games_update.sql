@@ -14,7 +14,7 @@
 --      dropped), and a rejected question that is sent again goes in as new. Existing rejected questions and their reasons are kept.
 --   6. Topics nobody has used are quietly replaced when a file brings its own; the list the pages read (catalog) says how many questions each topic has.
 --   7. The Team page shows HoDs and admins what each person has approved and rejected, in the last 7 days and all time (team_activity).
---   8. Removing someone from the team gives their held batches back at once; a hold is renewed for at most 3 hours; Get questions gives at most 3 batches, of the person's own class (the classes below it only once they say yes to going on, never one above).
+--   8. Removing someone from the team gives their held batches back at once; a hold is renewed for at most 3 hours; Get questions gives at most 3 batches, of the person's board and their class or below (never above); once their board is finished it can offer another board, lowest class first.
 --   9. Safer: a person decides only waiting questions in a batch they were given (or their own earlier decisions); a sign-in's name never replaces
 --      a name the team has; a question already sent is skipped before any topic is touched; saving chapters waits for a send in progress.
 -- All or nothing: if anything fails, nothing is kept. Nothing outside the games schema is touched.
@@ -598,24 +598,29 @@ create index if not exists claim_log_reviewer on games.claim_log (reviewer, clai
 -- a database that ran the first version of this file has the table without the lease column
 alter table games.claims add column if not exists seen_at timestamptz not null default now();
 
--- Get questions now takes a fifth argument (p_lower), so the four-argument one goes.
+-- Get questions takes a fifth argument (p_other) and tells which other board has questions: the older versions go.
 drop function if exists games.claim_batches(text, int, text[], int);
+drop function if exists games.claim_batches(text, int, text[], int, boolean);
 
 -- Gives the signed-in team member a few batches (up to p_want, 3 at most), and only when none of the batches they hold has a
--- question still waiting (they get more when what they were given is all decided), whose every
--- waiting question is of their board and exactly their class (with p_lower, which the page sends once they have said yes to going on
--- when their class is finished: their class and the ones below it; never one above), never their own batch. The more of a batch's waiting questions are in
--- one of their subjects, the earlier it comes (all of a subject before a few), then the highest grade, then the oldest. Two people pressing the button together are served one
--- after the other (the lock), so a batch can never go to both. Returns the batches just given and all they hold.
-create or replace function games.claim_batches(p_board text, p_grade int, p_subjects text[] default '{}', p_want int default 3, p_lower boolean default false) returns jsonb
+-- question still waiting (they get more when what they were given is all decided). A batch is one chapter, and is given only when
+-- every question in it is of p_board and of p_grade or below (never above), and never to the person who sent it. The more of a batch's
+-- waiting questions are in one of the person's subjects, the earlier it comes (all of a subject before a few), then the highest class,
+-- then the oldest; with p_other (the page sends it once the person has said yes to another board) the lowest class comes first, going
+-- up to theirs. Two people pressing the button together are served one after the other (the lock), so a batch can never go to both.
+-- Returns the batches just given, all they hold and, when there is nothing for them and they hold nothing, the other board that has
+-- batches for them (`next_board`, a name only) so the page can offer it.
+create or replace function games.claim_batches(p_board text, p_grade int, p_subjects text[] default '{}', p_want int default 3, p_other boolean default false) returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
   me text := games.proven_email();
   want int := least(greatest(coalesce(p_want, 3), 1), 3); -- a few at a time, never more
   subs text[] := coalesce(p_subjects, '{}');
+  other boolean := coalesce(p_other, false);
   have int;
   got text[] := '{}';
+  nxt text;
 begin
   if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
   if p_grade is null or p_grade not between 1 and 12 then raise exception 'Pick your grade first.'; end if;
@@ -633,10 +638,9 @@ begin
       left join games.claims c on c.batch_id = b.batch_id
       where b.teacher_email <> me and (c.batch_id is null or c.seen_at <= now() - interval '15 minutes')
       group by b.batch_id, b.sent_at
-      having bool_and(lower(q.board) = lower(btrim(p_board)))
-         -- the person's own class; only when they have asked to go on (p_lower) the classes below it too, and never one above
-         and bool_and(case when coalesce(p_lower, false) then q.class <= p_grade else q.class = p_grade end)
-      order by (count(*) filter (where q.subject = any(subs)))::numeric / count(*) desc, max(q.class) desc, b.sent_at, b.batch_id
+      having bool_and(lower(q.board) = lower(btrim(p_board))) and bool_and(q.class <= p_grade)
+      order by case when other then 0 else (count(*) filter (where q.subject = any(subs)))::numeric / count(*) end desc,
+               case when other then -max(q.class) else max(q.class) end desc, b.sent_at, b.batch_id
       limit want - have
     ), took as (
       insert into games.claims (batch_id, reviewer) select f.batch_id, me from free f
@@ -649,11 +653,23 @@ begin
       returning 1
     )
     select coalesce(array_agg(t.batch_id), '{}') into got from took t;
+    -- nothing for them on this board: which other board has batches (up to their class) for them, the one with the most
+    if cardinality(got) = 0 then
+      select f.board into nxt from (
+        select min(q.board) board, b.batch_id
+        from games.batches b
+        join games.questions q on q.batch_id = b.batch_id and q.status = 'pending'
+        left join games.claims c on c.batch_id = b.batch_id
+        where b.teacher_email <> me and (c.batch_id is null or c.seen_at <= now() - interval '15 minutes')
+        group by b.batch_id
+        having count(distinct lower(q.board)) = 1 and bool_and(q.class <= p_grade) and bool_and(lower(q.board) <> lower(btrim(p_board)))
+      ) f group by f.board order by count(*) desc, f.board limit 1;
+    end if;
   end if;
   return jsonb_build_object('claimed', to_jsonb(got), 'holding', coalesce((
     select jsonb_agg(c.batch_id order by c.claimed_at, c.batch_id) from games.claims c
     where c.reviewer = me and c.seen_at > now() - interval '15 minutes'
-      and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending')), '[]'));
+      and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending')), '[]'), 'next_board', to_jsonb(nxt));
 end $$;
 
 -- Keeps the caller's holds while the page is open and they are working: renews each one that has not lapsed and returns
@@ -755,6 +771,6 @@ union all select 'closed to signed-out', case when not exists (select 1 from pg_
 union all select 'members can approve', case when pg_get_functiondef('games.my_waiting()'::regprocedure) like '%can_approve%' and pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) like '%can_approve%' then 'ok' else 'MISSING' end
 union all select 'sent-back feature gone', case when not exists (select 1 from pg_proc where pronamespace = 'games'::regnamespace and proname in ('my_sent_back', 'mark_sent_back_seen')) and pg_get_functiondef('games.submit_batch(jsonb)'::regprocedure) not like '%sent_back%' then 'ok' else 'STILL THERE' end
 union all select 'unused topics replaced', case when pg_get_functiondef('games.submit_batch(jsonb)'::regprocedure) like '%quietly deleted%' and pg_get_functiondef('games.catalog()'::regprocedure) like '%questions%' then 'ok' else 'MISSING' end
-union all select 'guards on approving', case when pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) like '%your own questions%' and pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) like '%not in a batch you were given%' and pg_get_functiondef('games.claim_batches(text, int, text[], int, boolean)'::regprocedure) not like '%, 10)%' and pg_get_functiondef('games.claim_batches(text, int, text[], int, boolean)'::regprocedure) like '%p_lower%' then 'ok' else 'MISSING' end
+union all select 'guards on approving', case when pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) like '%your own questions%' and pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) like '%not in a batch you were given%' and pg_get_functiondef('games.claim_batches(text, int, text[], int, boolean)'::regprocedure) not like '%, 10)%' and pg_get_functiondef('games.claim_batches(text, int, text[], int, boolean)'::regprocedure) like '%p_other%' and pg_get_functiondef('games.claim_batches(text, int, text[], int, boolean)'::regprocedure) like '%next_board%' then 'ok' else 'MISSING' end
 union all select 'one batch is one chapter', case when pg_get_functiondef('games.submit_batch(jsonb)'::regprocedure) like '%A batch is one chapter%' then 'ok' else 'MISSING' end
 union all select 'whole pile no longer shown', case when not exists (select 1 from pg_proc where pronamespace = 'games'::regnamespace and proname in ('waiting_count', 'hod_questions', 'hod_approved', 'bank_count', 'claims_now')) then 'ok' else 'STILL THERE' end;
