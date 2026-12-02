@@ -148,13 +148,8 @@ export function GamesPage({ api, dummy = false, banner, me }: {
     return () => { current = false; };
   }, [api, r, catalogTry]);
 
-  // the number waiting, on the Approve link (HoDs and admins)
-  const [waiting, setWaiting] = useState(0);
-  const recount = useCallback(() => { if (r) api.waitingCount().then(setWaiting, () => {}); }, [api, r]);
-  useEffect(recount, [recount]);
-
-  // a send can add topics to a chapter whose topics are open, and changes the count waiting
-  const sent = useCallback(() => { recount(); setCatalogTry((n) => n + 1); }, [recount]);
+  // a send can add topics to a chapter whose topics are open
+  const sent = useCallback(() => { setCatalogTry((n) => n + 1); }, []);
 
   /*
    * Question files dropped on Write questions live only there. Leaving it (a tab, or any link that goes elsewhere) asks first, and the
@@ -248,7 +243,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
 
   const parts: Record<Part, () => ReactNode> = {
     write: () => <WriteQuestions api={api} canAttach={moderator} active={here === 'write'} onFilesChange={setFileCount} discard={discard} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
-    approve: () => <ApproveQuestions api={api} onWaiting={setWaiting} canDownload={r === 'admin'} catalog={catalog.list} me={{ email, member: r === 'member' }} holdBack={dummy} />,
+    approve: () => <ApproveQuestions api={api} canDownload={r === 'admin'} catalog={catalog.list} autoGet={dummy} />,
     play: () => <TryGames api={api} />,
     team: () => <Team api={api} me={email} canManage={r === 'admin'} />,
     chapters: () => <Chapters api={api} onChanged={() => setCatalogTry((n) => n + 1)} />,
@@ -261,18 +256,11 @@ export function GamesPage({ api, dummy = false, banner, me }: {
         <nav aria-label="Games team" className="relative flex max-w-full flex-wrap items-center gap-1 rounded-[20px] bg-muted p-1 sm:rounded-full">
           {here && <SlidingPill active={here} className="bg-card shadow-sm" />}
           {GAMES_PARTS.filter((x) => x.may(r)).map((x) => {
-            const count = x.key === 'approve' ? waiting : 0;
             return (
               <Link key={x.key} to={x.path} aria-current={x.key === here ? 'page' : undefined} data-pill={x.key}
                 className={cn('relative z-[1] flex h-10 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
                   x.key === here ? 'text-foreground' : 'text-warm-secondary hover:text-foreground')}>
                 {x.label}
-                {count > 0 && (
-                  <>
-                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-[11px] font-bold tabular-nums text-brand-foreground" aria-hidden="true">{count}</span>
-                    <span className="sr-only">{`${count} waiting`}</span>
-                  </>
-                )}
               </Link>
             );
           })}

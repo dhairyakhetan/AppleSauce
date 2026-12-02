@@ -3,7 +3,7 @@ import { ALL_BOARDS, chapterId, checkBoard, checkSubject, pad2, SUBJECTS, topicI
 import { sameName } from '@/lib/games/catalog';
 import { format } from '@/lib/games/format';
 import SAMPLE_JSON from './games-sample-chapters.json?raw';
-import { TOPIC_QUESTIONS_MAX, type AdminList, type Bank, type BankQuestion, type Batch, type Claim, type ClaimResult, type ListChange, type ListChapter, type ListSave, type Person, type RoleCheck, type ReviewerDetails, type TeamActivity, type Row, type SavedChapter, type Status } from '@/lib/games/rows';
+import { TOPIC_QUESTIONS_MAX, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type ListChange, type ListChapter, type ListSave, type Person, type RoleCheck, type ReviewerDetails, type TeamActivity, type Row, type SavedChapter, type Status } from '@/lib/games/rows';
 
 /* The games pages in dummy mode (D75): an in-memory stand-in for the `games` schema, with no sign-in. It keeps the
    same rules as the database: who may do what, duplicates skipped, questions numbered within their topic and never
@@ -860,20 +860,20 @@ function seed(sample: boolean): State {
     catalog: structuredClone(list),
     log: [{ at: hoursAgo(24 * 30), by: MODERATOR.name, action: 'add', detail: `Added ${list.length} chapters and ${list.reduce((n, c) => n + c.topics.length, 0)} topics.` }],
   };
-  const put = (text: string, who: { email: string; name: string }, sentAt: string, status: Status, reviewedAt: string | null, note = '') => {
+  const put = (text: string, who: { email: string; name: string }, sentAt: string, status: Status, reviewedAt: string | null, note = '', by = HOD.email) => {
     const ids = add(s, format(textOf(text)).rows, who, sentAt).ids;
     for (const q of s.questions) {
       if (!ids.includes(q.id)) continue;
       q.demo = true;
       q.status = status;
       q.reviewedAt = reviewedAt;
-      q.reviewedBy = status === 'pending' ? null : HOD.email;
+      q.reviewedBy = status === 'pending' ? null : by;
       q.note = status === 'rejected' ? note : '';
     }
   };
-  put(APPROVED_HEAT, ROHAN, hoursAgo(24 * 9), 'approved', hoursAgo(24 * 8));
+  put(APPROVED_HEAT, ROHAN, hoursAgo(24 * 9), 'approved', hoursAgo(24 * 8), '', DUMMY_ME.email);
   put(APPROVED_LANDFORMS, PRIYA, hoursAgo(24 * 7), 'approved', hoursAgo(24 * 6));
-  put(APPROVED_TRADE, ROHAN, hoursAgo(24 * 5), 'approved', hoursAgo(24 * 4));
+  put(APPROVED_TRADE, ROHAN, hoursAgo(24 * 5), 'approved', hoursAgo(24 * 4), '', DUMMY_ME.email);
   put(APPROVED_GEOMETRY, PRIYA, hoursAgo(24 * 4), 'approved', hoursAgo(24 * 3));
   put(REJECTED_HEAT, DUMMY_ME, hoursAgo(30), 'rejected', hoursAgo(20));
   const [wrongWay, landBreeze] = s.questions.filter((q) => q.status === 'rejected');
@@ -882,7 +882,7 @@ function seed(sample: boolean): State {
   put(WAITING_CELL, ROHAN, hoursAgo(3), 'pending', null);
   put(WAITING_FLAME, PRIYA, hoursAgo(1), 'pending', null);
   put(WAITING_PHYSICS, MEERA, hoursAgo(0.5), 'pending', null);
-  put(REJECTED_REACTIONS, DUMMY_ME, hoursAgo(8), 'rejected', hoursAgo(6), NOTE_GAPS);
+  put(REJECTED_REACTIONS, DUMMY_ME, hoursAgo(8), 'rejected', hoursAgo(6), NOTE_GAPS, DUMMY_ME.email);
   return s;
 }
 
@@ -890,7 +890,7 @@ function seed(sample: boolean): State {
 function add(s: State, rows: Row[], who: { email: string; name: string }, at = new Date().toISOString()) {
   const day = indiaDay(at);
   const seq = s.batches.filter((b) => b.id.startsWith(`B${day}-`)).length + 1;
-  const batch: Batch = { id: `B${day}-${pad2(seq)}`, by: who.name, email: who.email, at };
+  const batch: Batch = { id: `B${day}-${pad2(seq)}`, at };
   const out = { ids: [] as string[], already: 0 };
   const seen = new Set<string>();
   for (const r0 of rows) {
@@ -995,6 +995,8 @@ export type FakeGamesApi = GamesApi & {
   noneApproved(): void;
   /** Makes every hold look as if it had not been renewed for `ms`: the lease lapses (Get questions' timeout). */
   ageClaims(ms: number): void;
+  /** Test hook: every question in every state, as the database holds them (the pages only ever see a person's own). */
+  all(): Bank;
   /** Which role the dummy "you" has; null takes you off the team; 'reauth' is signed in with a password. */
   setRole(role: RoleCheck): void;
   role(): RoleCheck;
@@ -1138,7 +1140,8 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
     questions: qs.map(strip),
   });
   const approved = () => s.questions.filter((q) => q.status === 'approved');
-  const waiting = () => s.questions.filter((q) => q.status === 'pending').length;
+  /** Whether Get questions gave the person this batch and the hold has not lapsed. */
+  const heldByMe = (id: string) => { const c = claims.get(id); return !!c && c.reviewer === DUMMY_ME.email && Date.now() - c.at < HOLD_MS; };
 
   return {
     reset() { s = seed(sample); claims = new Map(); password = false; },
@@ -1192,41 +1195,42 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
           s.catalog = kept.catalog;
           throw e;
         }
-        if (r.batchId) out.batchIds.push(r.batchId);
+        // dummy only: what the person sends is held by them at once, so the whole loop (write, send, approve) can be tried alone.
+        // The database never gives anyone their own batch.
+        if (r.batchId) { out.batchIds.push(r.batchId); claims.set(r.batchId, { reviewer: DUMMY_ME.email, at: Date.now() }); }
         out.sent += r.ids.length;
         out.already += r.already;
       }
       return out;
     },
 
-    async loadForHod() {
+    async loadMine() {
       await wait();
-      need('hod');
-      return bankOf(s.questions.filter((q) => q.status !== 'approved'));
+      need('team');
+      return bankOf(s.questions.filter((q) => q.status === 'pending' && heldByMe(q.batch)));
     },
 
-    async loadApproved(after) {
+    async loadDecided(status, after) {
       await wait();
-      need('hod');
-      const newest = approved().sort((a, b) => (b.reviewedAt ?? '').localeCompare(a.reviewedAt ?? '') || b.id.localeCompare(a.id));
+      need('team');
+      const newest = s.questions.filter((q) => q.status === status && q.reviewedBy === DUMMY_ME.email)
+        .sort((a, b) => (b.reviewedAt ?? '').localeCompare(a.reviewedAt ?? '') || b.id.localeCompare(a.id));
       const from = after ? newest.findIndex((q) => q.id === after.id) + 1 : 0;
       return bankOf(newest.slice(from, from + APPROVED_PAGE));
     },
 
-    async approvedCount() {
-      await wait(100);
-      need('team');
-      return approved().length;
-    },
-
     async saveStatus(ids, status, reason = '') {
       await wait(300);
-      need('hod');
+      need('team');
       const why = reason.trim();
       if (status === 'rejected' && !why) throw new Error('Say why the question is being rejected.');
       const pick = s.questions.filter((q) => ids.includes(q.id));
       // a member never approves or sends back their own questions
       if (roleOf() === 'member' && pick.some((q) => q.teacherEmail === DUMMY_ME.email)) throw new Error("You can't approve or reject your own questions. Someone else checks them.");
+      // only what they were given, or decided themselves (an admin can step in anywhere), as the database says
+      if (roleOf() !== 'admin' && pick.some((q) => q.reviewedBy !== DUMMY_ME.email && claims.get(q.batch)?.reviewer !== DUMMY_ME.email)) {
+        throw new Error('Some of these questions are not in a batch you were given. Press Get questions.');
+      }
       // a rejected question stays rejected while the same question (sent again) is waiting or approved
       const skipped = status === 'rejected' ? [] : pick.filter((t) => t.status === 'rejected' && (
         s.questions.some((x) => x.chapter_id === t.chapter_id && norm(x.question) === norm(t.question) && x.status !== 'rejected')
@@ -1244,14 +1248,8 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
         q.reviewedBy = status === 'pending' ? null : DUMMY_ME.email;
         changed.push(q.id);
       }
-      const out: SaveResult = { changed, skipped, waiting: waiting(), approved: approved().length };
+      const out: SaveResult = { changed, skipped };
       return out;
-    },
-
-    async waitingCount() {
-      await wait(100);
-      need('hod');
-      return waiting();
     },
 
     async claimBatches(d: ReviewerDetails, want = 3): Promise<ClaimResult> {
@@ -1271,7 +1269,7 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
         /** The share of a batch's waiting questions in one of the person's subjects (the database ranks the same way). */
         const liked = (qs: BankQuestion[]) => qs.filter((q) => subs.includes(q.subject)).length / qs.length;
         const fits = s.batches
-          .filter((b) => b.email !== me && !fresh(b.id))
+          .filter((b) => !s.questions.some((q) => q.batch === b.id && q.teacherEmail === me) && !fresh(b.id))
           .map((b) => ({ b, qs: waitingIn(b.id) }))
           .filter(({ qs }) => qs.length && qs.every((q) => q.board.toLowerCase() === d.board.trim().toLowerCase() && q.class <= d.grade))
           .sort((x, y) => liked(y.qs) - liked(x.qs)
@@ -1302,13 +1300,7 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
     /** Test hook: this person's holds as if they had not been renewed for `ms` (the page was closed or left). */
     ageClaims(ms: number) { for (const c of claims.values()) c.at -= ms; },
 
-    async loadClaims(): Promise<Claim[]> {
-      await wait(100);
-      need('hod');
-      return [...claims.entries()]
-        .filter(([id, c]) => Date.now() - c.at < HOLD_MS && s.questions.some((q) => q.batch === id && q.status === 'pending'))
-        .map(([id, c]) => ({ batch: id, reviewer: nameOf(c.reviewer), mine: c.reviewer === DUMMY_ME.email }));
-    },
+    all() { return bankOf(s.questions); },
 
     async loadQuestionBank() {
       await wait(400);

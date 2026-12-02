@@ -29,9 +29,9 @@ ones on the device, with no AI. Brought in from the games site (`main` of
 
 - **One route, five parts:** Approve questions is the main one (30 November 2026): `/games` opens it for everyone on the team, first in the tabs
   (`/games/approve` still works); **since 1 December 2026 every member can approve too**
-  (the Approve tab, the waiting count and Get questions are theirs as well; `games.can_approve()` is the one rule, and the database says
+  (the Approve tab and Get questions are theirs as well; `games.can_approve()` is the one rule, and the database says
   "Only people on the games team can approve questions" to anyone else). A member never approves or sends back their own questions
-  (`hod_set_status` refuses; Approve shows their own batch read-only as "Yours: someone else checks it"; Get questions never gives it to them).
+  (`hod_set_status` refuses; Get questions never gives it to them, so they never see it on Approve).
   HoDs and admins can still approve their own. Write questions is
   `/games/write` (everyone on the team); `/games/play` Try the games
   (everyone on the team), `/games/team` Team (admins), `/games/chapters`
@@ -144,16 +144,21 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   tabs) opens "Your details" as a popup (`Dialog`: board, grade, subjects wanted first, optional); it also **opens by itself once**, the first
   time someone arrives with no details saved (`games.detailsAsked`), and pressing Get questions with none asks for them and goes on; they are kept
   in this browser (`games.reviewerDetails`). The first time batches arrive, a **tour** points at each real button in turn like `/checker`'s
-  walkthrough (`Tour.tsx`, `APPROVE_TOUR`, `data-tour` attributes; seen once, `games.approveTourSeen`). **Dummy mode** (`holdBack`) shows none
-  of the made-up waiting questions until Get questions has given some (what the person sent themselves still shows). `games.claim_batches(board, grade, subjects, want=3)` gives up to three batches, **and only when none of the batches the person holds has a question still waiting** (the page hides the Get questions button until every question they were given is decided, and says so)
+  walkthrough (`Tour.tsx`, `APPROVE_TOUR`, `data-tour` attributes; seen once, `games.approveTourSeen`). **Dummy mode** (`autoGet`) gives the person the made-up
+  batches on opening (it asks the fake database for them with default details, CBSE class 12, until they save their own), so there is never an empty page first; and what the dummy "you" sends
+  is held by them at once (the real database never gives anyone their own batch), so write, send and approve can all be tried alone.
+  **Approve questions shows a person only their own (2 December 2026, the main new thing):** Waiting is just the batches they were given (`games.my_waiting()`), Approved and Rejected are what THEY approved or rejected
+  (`games.my_decided(status, ...)`, a page at a time, on `reviewed_by`). Nobody sees the whole waiting pile, how many are waiting, who wrote a batch (no name or email anywhere in Approve) or what others decided: no counts on the tabs
+  or the Approve link, and `waiting_count`, `hod_questions`, `hod_approved`, `bank_count`, `claims_now` no longer exist. `hod_set_status` lets a non-admin decide only questions in a batch they hold (even a lapsed lease nobody took over) or that they decided themselves
+  ("not in a batch you were given"), returns only `changed` and `skipped`, and a moved-back question shows in Waiting again only while its batch is still theirs. The page asks the database first and shows a loading state; the empty Waiting page is the hero with Get questions
+  (or "All checked. Nice work!"). Tests: the Get questions block of `database.test.ts`, `getquestions.e2e.ts` ("only what they approved and rejected themselves"). `games.claim_batches(board, grade, subjects, want=3)` gives up to three batches, **and only when none of the batches the person holds has a question still waiting** (the page hides the Get questions button until every question they were given is decided, and says so)
   whose every waiting question is of that board and at or below that grade, never their own batch, subject match first, then the highest grade,
   then the oldest. It takes a lock first, so two people pressing together are served one after the other and **a batch never goes to two people**
   (`games.claims`, one row per batch, is the one place a hold lives). **A hold is a 15 minute lease** (`seen_at`): the page renews it every 2
   minutes (`games.claims_keepalive()`) only while the tab is visible and was touched in the last 10 minutes, and gives the holds back at once as
   the tab closes (`games.release_claims()`, best effort). Closed, hidden or left alone, it lapses, the batch goes back to the pool (its questions
   never left Supabase), and the page, noticing on its next renewal or when the tab is back, says "Press Get questions to fetch again".
-  `games.claims_now()` says who holds what (name only). Waiting shows the person's batches first, with no tag (the Reject buttons are red), then unheld ones, then others'
-  ("With Meera"); the buttons of a batch held by someone else are hidden, and `hod_set_status` refuses it too unless the caller is an admin.
+  Waiting shows only the person's own batches, oldest first, with no tag (the Reject buttons are red); `hod_set_status` refuses a batch held by someone else unless the caller is an admin. Taking someone off the team gives their held batches back at once.
   Stats: every claim is also in `games.claim_log`; admins read `select jsonb_pretty(games.claim_stats());` (batches and questions given,
   approved and rejected, per reviewer). Until the SQL is run, Get questions says it isn't set up and nobody holds anything. Tests: the end of
   `database.test.ts` (including the paste file on an older install), `games-fake-api.test.ts`, `reviewer-details.test.ts`, `e2e/games/getquestions.e2e.ts`.

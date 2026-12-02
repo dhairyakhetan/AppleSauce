@@ -45,7 +45,7 @@ describe('the dummy games database', () => {
     ]);
     expect(r).toMatchObject({ sent: 1, already: 2 });
     expect(r.batchIds).toHaveLength(1);
-    const waiting = (await api.loadForHod()).questions.filter((x) => x.status === 'pending' && x.chapter_id === 'CBSE07SCI04');
+    const waiting = api.all().questions.filter((x) => x.status === 'pending' && x.chapter_id === 'CBSE07SCI04');
     expect(waiting.map((x) => x.id)).toEqual(['CBSE07SCI04T02Q010']); // 8 approved and 1 sent back before it
   });
 
@@ -58,12 +58,12 @@ describe('the dummy games database', () => {
 
   it('a rejected question just stays rejected, and the same question sent again goes in as new', async () => {
     const api = createFakeGamesApi(false, false);
-    const rejected = (await api.loadForHod()).questions.find((x) => x.status === 'rejected' && x.chapter_id === 'CBSE07SCI04' && x.topic_no === 2)!;
+    const rejected = api.all().questions.find((x) => x.status === 'rejected' && x.chapter_id === 'CBSE07SCI04' && x.topic_no === 2)!;
     const again = `${HEAT}${q(rejected.question, rejected.answer, `Fill: ${rejected.fill}\nWrong: ${rejected.wrong_options.join('; ')}`)}`;
     const r = await api.sendBatch(rows(again));
     expect(r).toMatchObject({ sent: 1, already: 0 });
     expect(Object.keys(r).sort()).toEqual(['already', 'batchIds', 'sent']); // no sent-back reporting
-    expect((await api.loadForHod()).questions.find((x) => x.id === rejected.id)?.status).toBe('rejected');
+    expect(api.all().questions.find((x) => x.id === rejected.id)?.status).toBe('rejected');
   });
 
   it('topics with no questions are quietly replaced by the ones a file brings; topics with questions are kept and still held to', async () => {
@@ -106,7 +106,7 @@ describe('the dummy games database', () => {
   it('keeps the other answers and the fill-in sentence', async () => {
     const api = createFakeGamesApi(false, false);
     await api.sendBatch(rows(`${HEAT}${q('Process by which heat moves through a solid', 'Conduction', 'Also: Thermal conduction\nFill: Heat moves through a solid by ___.\n')}`));
-    const sent = (await api.loadForHod()).questions.find((x) => x.question === 'Process by which heat moves through a solid')!;
+    const sent = api.all().questions.find((x) => x.question === 'Process by which heat moves through a solid')!;
     expect(sent).toMatchObject({ also: ['Thermal conduction'], fill: 'Heat moves through a solid by ___.' });
   });
 
@@ -115,10 +115,10 @@ describe('the dummy games database', () => {
     // every topic of Heat gets a question of someone's own (the made-up starting questions don't hold topics), so the list holds
     const three = `Board: CBSE\nClass: 7\nSubject: Science\nChapter 4: Heat\nTopic 1: Hot and Cold${q('Unit of temperature', 'Kelvin')}\nTopic 2: Transfer of Heat${q('Heat through a solid', 'Conduction')}\nTopic 3: Sea and Land Breezes${q('Wind by day', 'Sea breeze')}`;
     expect((await api.sendBatch(rows(three))).sent).toBe(3);
-    const before = (await api.loadForHod()).questions.length;
+    const before = api.all().questions.length;
     const off = rows(`Board: CBSE\nClass: 7\nSubject: Science\nChapter 4: Heat\nTopic 9: Weather${q('Wind from the sea by day', 'Sea breeze')}`);
     await expect(api.sendBatch([...rows(`${HEAT}${q('Heat flowing through a solid again', 'Conduction')}`), ...off])).rejects.toThrow(/topic 9/i);
-    expect((await api.loadForHod()).questions).toHaveLength(before);
+    expect(api.all().questions).toHaveLength(before);
     expect((await api.loadCatalog()).find((c) => c.chapter_id === 'CBSE07SCI04')?.topics.map((t) => t.topic_no)).toEqual([1, 2, 3]);
   });
 
@@ -159,7 +159,7 @@ describe('the dummy games database', () => {
     d = setOpen(d, 'CBSE07SCI02', false);
     expect(changeCount(d)).toBe(4);
     expect(await save(loaded, d)).toEqual({ changes: 4 });
-    expect((await api.loadForHod()).questions.filter((q) => q.chapter_id === 'CBSE07SCI04').every((q) => q.chapter === 'Heat and Temperature')).toBe(true);
+    expect(api.all().questions.filter((q) => q.chapter_id === 'CBSE07SCI04').every((q) => q.chapter === 'Heat and Temperature')).toBe(true);
     const nutrition = (await api.loadCatalog()).find((c) => c.chapter_id === 'CBSE07SCI02')!;
     expect([nutrition.open, nutrition.topics.map((t) => t.topic_id)]).toEqual([false, ['CBSE07SCI02T01']]);
     // saving from the list as it was before refuses, and keeps nothing
@@ -212,7 +212,7 @@ describe('the dummy games database', () => {
     api.setRole(null);
     await expect(api.claimBatches({ board: 'CBSE', grade: 10, subjects: [] })).rejects.toThrow(/games team/);
     api.setRole('admin');
-    const waiting = (await api.loadForHod()).questions.filter((x) => x.status === 'pending');
+    const waiting = api.all().questions.filter((x) => x.status === 'pending');
     expect(waiting.length).toBeGreaterThan(0);
     await expect(api.claimBatches({ board: '', grade: 10, subjects: [] })).rejects.toThrow(/board/);
     await expect(api.claimBatches({ board: 'CBSE', grade: 0, subjects: [] })).rejects.toThrow(/grade/);
@@ -224,13 +224,16 @@ describe('the dummy games database', () => {
     // what they hold counts toward their few, and the same batch is not given twice
     const more = await api.claimBatches({ board: 'ISC', grade: 12, subjects: ['Physics'] }, 1);
     expect(more.claimed).toEqual([]);
-    const claims = await api.loadClaims();
-    expect(claims).toEqual([{ batch: got.claimed[0], reviewer: expect.any(String), mine: true }]);
+    // the person sees only what they were given: those batches' waiting questions, nobody else's, and no names
+    const mine = await api.loadMine();
+    expect(mine.batches.map((b) => b.id)).toEqual(got.claimed);
+    expect(mine.questions.every((q) => q.status === 'pending' && q.batch === got.claimed[0])).toBe(true);
+    expect(JSON.stringify(mine)).not.toMatch(/@|teacher|reviewedBy/);
     // every batch given fits: its board, and nothing above the grade
     const qs = waiting.filter((x) => x.batch === got.claimed[0]);
     expect(qs.every((x) => x.board === 'ISC' && x.class <= 12)).toBe(true);
     api.reset();
-    expect(await api.loadClaims()).toEqual([]);
+    expect((await api.loadMine()).questions).toEqual([]);
   });
 
   it('a hold is a 15 minute lease: renewed while the page keeps asking, gone when it lapses, and given back at once on request', async () => {
@@ -246,11 +249,11 @@ describe('the dummy games database', () => {
     // left alone for 16 minutes it lapses: no longer held, renewing does not bring it back, and it can be given again
     api.ageClaims(16 * 60_000);
     expect(await api.keepClaims()).toEqual([]);
-    expect(await api.loadClaims()).toEqual([]);
+    expect((await api.loadMine()).questions).toEqual([]);
     expect((await api.claimBatches({ board: 'ISC', grade: 12, subjects: ['Physics'] }, 1)).claimed).toEqual(got.claimed);
     // giving back at once frees it
     await api.releaseClaims();
-    expect(await api.loadClaims()).toEqual([]);
+    expect((await api.loadMine()).questions).toEqual([]);
     expect(await api.keepClaims()).toEqual([]);
   });
 
@@ -267,21 +270,25 @@ describe('the dummy games database', () => {
     expect(hod.approvedAll).toBeGreaterThan(0);
     expect(hod.approvedWeek).toBeLessThanOrEqual(hod.approvedAll);
     // deciding a question counts for the person deciding, in the week and in all time
-    const waiting = (await api.loadForHod()).questions.find((x) => x.status === 'pending')!;
+    const waiting = api.all().questions.find((x) => x.status === 'pending')!;
     api.setRole('admin');
+    const had = (await api.loadTeamActivity()).find((p) => p.email === 'you@example.com')!;
     await api.saveStatus([waiting.id], 'rejected', 'Not right.');
     const me = (await api.loadTeamActivity()).find((p) => p.email === 'you@example.com')!;
-    expect([me.rejectedWeek, me.rejectedAll]).toEqual([1, 1]);
+    expect([me.rejectedWeek - had.rejectedWeek, me.rejectedAll - had.rejectedAll]).toEqual([1, 1]);
   });
 
   it('lets everyone on the team approve, but a member never their own questions, and only admins manage the team', async () => {
     const api = createFakeGamesApi(false, false);
     api.setRole('member');
-    expect((await api.loadForHod()).questions.length).toBeGreaterThan(0);
-    const own = (await api.loadForHod()).questions.find((x) => x.status === 'rejected')!; // the dummy "you" wrote the sent-back ones
+    expect(api.all().questions.length).toBeGreaterThan(0);
+    const own = api.all().questions.find((x) => x.status === 'rejected')!; // the dummy "you" wrote the sent-back ones
     await expect(api.saveStatus([own.id], 'pending')).rejects.toThrow(/your own questions/);
+    // an HoD decides only what Get questions gave them or they decided themselves; an admin can step in anywhere
     api.setRole('hod');
-    await expect(api.saveStatus([own.id], 'pending')).resolves.toBeDefined(); // an HoD can still
+    await expect(api.saveStatus([own.id], 'pending')).rejects.toThrow(/not in a batch you were given/);
+    api.setRole('admin');
+    await expect(api.saveStatus([own.id], 'pending')).resolves.toBeDefined();
     api.setRole('member');
     await expect(api.loadPeople()).rejects.toThrow(/admin/);
     api.setRole(null);
@@ -294,17 +301,16 @@ describe('the dummy games database', () => {
 
   it('approves, sends back with a reason, and keeps a sent-back question back while its copy waits', async () => {
     const api = createFakeGamesApi(false, false);
-    const bank = await api.loadForHod();
-    const pending = bank.questions.filter((x) => x.status === 'pending');
-    const before = await api.approvedCount();
+    const pending = api.all().questions.filter((x) => x.status === 'pending');
     const r = await api.saveStatus([pending[0].id], 'approved');
-    expect(r.changed).toEqual([pending[0].id]);
-    expect(r.approved).toBe(before + 1);
+    expect(r).toEqual({ changed: [pending[0].id], skipped: [] });
+    expect(api.all().questions.find((x) => x.id === pending[0].id)?.status).toBe('approved');
+    expect((await api.loadDecided('approved')).questions.map((x) => x.id)).toContain(pending[0].id); // it is in their own approved list
     await expect(api.saveStatus([pending[1].id], 'rejected', '  ')).rejects.toThrow(/why/);
     // the same thing twice changes nothing
     expect((await api.saveStatus([pending[0].id], 'approved')).changed).toEqual([]);
 
-    const back = (await api.loadForHod()).questions.find((x) => x.status === 'rejected' && x.chapter_id === 'CBSE07SCI04' && x.topic_no === 2)!;
+    const back = api.all().questions.find((x) => x.status === 'rejected' && x.chapter_id === 'CBSE07SCI04' && x.topic_no === 2)!;
     await api.sendBatch(rows(`${HEAT}${q(back.question, 'A different answer')}`));
     const kept = await api.saveStatus([back.id], 'pending');
     expect(kept).toMatchObject({ changed: [], skipped: [back.id] }); // it stays rejected while its copy waits
@@ -340,7 +346,7 @@ describe('the dummy games database', () => {
   it('puts the made-up questions on the sample list in dummy mode, each under its chapter', async () => {
     const api = createFakeGamesApi(false);
     const list = await api.loadCatalog();
-    const qs = (await api.loadForHod()).questions;
+    const qs = api.all().questions;
     expect(qs.length).toBeGreaterThan(0);
     for (const q of qs) expect(list.find((c) => c.chapter_id === q.chapter_id)?.name).toBe(q.chapter);
     expect(qs.some((q) => q.chapter === 'Heat Transfer in Nature')).toBe(true);

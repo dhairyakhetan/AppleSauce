@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
-import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type Claim, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type RoleCheck, type ReviewerDetails, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
+import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type RoleCheck, type ReviewerDetails, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
 
 /*
  * Everything the games pages ask the database, as one object, so the same pages run against the real database or,
@@ -13,9 +13,8 @@ import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, typ
 
 /** What "Send" gives back: the new batch IDs, and how many were sent or skipped as already sent. */
 export interface SendResult { batchIds: string[]; sent: number; already: number }
-/** What a saved decision gives back: what changed, what stayed rejected (the same question is already waiting or
- * approved), and how many are waiting and approved now. */
-export interface SaveResult { changed: string[]; skipped: string[]; waiting: number; approved: number }
+/** What a saved decision gives back: what changed, and what stayed rejected (the same question is already waiting or approved). */
+export interface SaveResult { changed: string[]; skipped: string[] }
 
 export interface GamesApi {
   /** The signed-in person's role on the games team; null when they aren't on it; 'reauth' when this sign-in (a
@@ -25,26 +24,20 @@ export interface GamesApi {
   loadCatalog(): Promise<ListChapter[]>;
   /** Sends questions to wait for an HoD: one batch per chapter. */
   sendBatch(rows: Row[]): Promise<SendResult>;
-  /** HoDs and admins: every question waiting or rejected, with its batch. */
-  loadForHod(): Promise<Bank>;
-  /** HoDs and admins: approved questions, newest first, `APPROVED_PAGE` at a time: those approved before `after`. */
-  loadApproved(after?: BankQuestion): Promise<Bank>;
-  /** How many questions the bank holds. */
-  approvedCount(): Promise<number>;
-  /** HoDs and admins: approve, reject (with a reason) or move back to waiting. */
+  /** The questions this person is checking now: the waiting ones of the batches Get questions gave them. Nobody else's, and no counts. */
+  loadMine(): Promise<Bank>;
+  /** What this person approved or rejected themselves, newest first, `APPROVED_PAGE` at a time: those decided before `after`. */
+  loadDecided(status: 'approved' | 'rejected', after?: BankQuestion): Promise<Bank>;
+  /** Approve, reject (with a reason) or move back to waiting; only questions they were given or decided themselves. */
   saveStatus(ids: string[], status: Status, reason?: string): Promise<SaveResult>;
-  /** HoDs and admins: Get questions. Gives the person a few batches (up to `want`, counting any they still hold) that fit their
+  /** Get questions. Gives the person a few batches (up to `want`, counting any they still hold) that fit their
    * details; no batch ever goes to two people. */
   claimBatches(details: ReviewerDetails, want?: number): Promise<ClaimResult>;
-  /** Everyone on the team: who holds which waiting batch. */
-  loadClaims(): Promise<Claim[]>;
   /** Renews the person's holds (a 15 minute lease, asked every couple of minutes while the page is open and in use) and
    * gives back the batches still held: one that lapsed is gone, and the person fetches again. */
   keepClaims(): Promise<string[]>;
   /** Gives the person's holds back at once (the tab is closing). */
   releaseClaims(): Promise<void>;
-  /** The number on the Approve tab. HoDs and admins only. */
-  waitingCount(): Promise<number>;
   /** Every approved question, in order: the games and the download. */
   loadQuestionBank(): Promise<BankQuestion[]>;
   /** HoDs and admins: what each person on the team has approved and rejected, in the last 7 days and all time. */
@@ -76,7 +69,7 @@ export function batchesOf<T extends { chapter_id: string | null }>(rows: T[]): T
   for (const r of rows) by.set(r.chapter_id ?? '', [...(by.get(r.chapter_id ?? '') ?? []), r]);
   return [...by.values()].flatMap((all) => Array.from({ length: Math.ceil(all.length / BATCH_MAX) }, (_, i) => all.slice(i * BATCH_MAX, (i + 1) * BATCH_MAX)));
 }
-/** Approved questions load this many at a time on the HoD desk. */
+/** A person's approved or rejected questions load this many at a time. */
 export const APPROVED_PAGE = 200;
 
 // ---------------------------------------------------------------- the real database
@@ -104,7 +97,7 @@ async function ask<T>(call: PromiseLike<{ data: T | null; error: { message: stri
 /** A row from the questions or question_bank table, with the batch's teacher and date where there is one. */
 interface DbQuestion extends Omit<Row, 'line'> {
   question_id: string; batch_id?: string; status?: Status; note?: string; reviewed_at?: string | null;
-  approved_at?: string; teacher?: string; teacher_email?: string | null; sent_at?: string;
+  approved_at?: string; teacher?: string; sent_at?: string;
 }
 const fromDb = (r: DbQuestion): BankQuestion => ({
   ...r, line: 0, also: r.also ?? [], fill: r.fill ?? null, wrong_options: r.wrong_options ?? [], id: r.question_id, batch: r.batch_id ?? '', status: r.status ?? 'approved', note: r.note ?? '', reviewedAt: r.reviewed_at ?? r.approved_at ?? null,
@@ -113,7 +106,7 @@ const fromDb = (r: DbQuestion): BankQuestion => ({
 /** Questions from the HoD desk's functions, with their batches. */
 function toBank(rows: DbQuestion[]): Bank {
   const batches = new Map<string, Batch>();
-  for (const r of rows) if (r.batch_id && !batches.has(r.batch_id)) batches.set(r.batch_id, { id: r.batch_id, by: r.teacher ?? '', email: r.teacher_email ?? '', at: r.sent_at ?? '' });
+  for (const r of rows) if (r.batch_id && !batches.has(r.batch_id)) batches.set(r.batch_id, { id: r.batch_id, at: r.sent_at ?? '' });
   return { batches: [...batches.values()], questions: rows.map(fromDb) };
 }
 
@@ -140,16 +133,13 @@ export const realGamesApi: GamesApi = {
     return out;
   },
 
-  loadForHod: async () => toBank(await ask<DbQuestion[]>(db().rpc('hod_questions'))),
-  loadApproved: async (after) =>
-    toBank(await ask<DbQuestion[]>(db().rpc('hod_approved', { before_at: after?.reviewedAt ?? null, before_id: after?.id ?? null, take: APPROVED_PAGE }))),
-  approvedCount: () => ask<number>(db().rpc('bank_count')),
+  loadMine: async () => toBank(await ask<DbQuestion[]>(db().rpc('my_waiting'))),
+  loadDecided: async (status, after) =>
+    toBank(await ask<DbQuestion[]>(db().rpc('my_decided', { p_status: status, before_at: after?.reviewedAt ?? null, before_id: after?.id ?? null, take: APPROVED_PAGE }))),
   saveStatus: (ids, status, reason = '') => ask<SaveResult>(db().rpc('hod_set_status', { ids, new_status: status, reason })),
-  waitingCount: () => ask<number>(db().rpc('waiting_count')),
   claimBatches: (d, want = 3) => ask<ClaimResult>(db().rpc('claim_batches', { p_board: d.board, p_grade: d.grade, p_subjects: d.subjects, p_want: want })),
   keepClaims: () => ask<string[]>(db().rpc('claims_keepalive')),
   releaseClaims: async () => { await ask<number>(db().rpc('release_claims')); },
-  loadClaims: async () => (await ask<{ batch_id: string; reviewer: string; mine: boolean }[]>(db().rpc('claims_now'))).map((c) => ({ batch: c.batch_id, reviewer: c.reviewer, mine: c.mine })),
 
   /* The whole bank in one answer (a function, not a table read, so there is no 1,000-row page limit), in order. */
   loadQuestionBank: async () => (await ask<DbQuestion[]>(db().rpc('bank'))).map(fromDb),

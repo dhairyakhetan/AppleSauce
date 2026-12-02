@@ -73,14 +73,13 @@ const press = (label: string, within = 'document') =>
   `const b = [...${within}.querySelectorAll('button')].find((x) => x.textContent.trim().startsWith(${JSON.stringify(label)})); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); b.click();`;
 
 test('approving a batch slides the batches below it up, instead of a jump', async ({ page }) => {
-  // dummy mode shows no made-up waiting batches until Get questions gives some: details saved, then the button
+  // dummy mode gives the person the made-up batches on opening (oldest first: the cell chapter, then the one on changes)
   await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'CBSE', grade: 12, subjects: [] })));
   await writePage(page);
   await page.getByRole('link', { name: 'Approve questions' }).first().click();
-  await page.getByRole('button', { name: 'Get questions' }).click();
-  await expect(page.locator('section[aria-label="Batch: Chapter 2: Cell: The Building Block of Life"]')).toBeVisible();
+  await expect(page.locator('section[aria-label="Batch: Chapter 5: Changes Around Us: Physical and Chemical"]')).toBeVisible();
   await page.waitForTimeout(500);
-  const tops = await framesOf(page, 'section[aria-label="Batch: Chapter 2: Cell: The Building Block of Life"]',
-    press('Approve all', 'document.querySelector(\'section[aria-label="Batch: Chapter 5: Changes Around Us: Physical and Chemical"]\')'));
+  const tops = await framesOf(page, 'section[aria-label="Batch: Chapter 5: Changes Around Us: Physical and Chemical"]',
+    press('Approve all', 'document.querySelector(\'section[aria-label="Batch: Chapter 2: Cell: The Building Block of Life"]\')'));
   smooth(tops, 400);
 });

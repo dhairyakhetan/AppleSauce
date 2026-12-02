@@ -516,7 +516,7 @@ describe('the question bank (behind the HoD desk)', () => {
 
   it('approves, sends back with a reason, and moves back to waiting, on the page\'s copy', () => {
     const bank: Bank = {
-      batches: [{ id: 'B20261009-01', by: 'A', email: '', at }],
+      batches: [{ id: 'B20261009-01', at }],
       questions: format(EXAMPLE).rows.map((r, i) => ({ ...r, id: `q${i}`, batch: 'B20261009-01', status: 'pending', note: '', reviewedAt: null })),
     };
     const [a, b, c] = bank.questions.map((q) => q.id);

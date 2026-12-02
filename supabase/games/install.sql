@@ -26,8 +26,10 @@
 --
 -- Who can do what. Nobody can read or write the tables directly; everything goes through the functions below, and each
 -- function checks who is asking. Only signed-in people on the team's list (games.team) get anything:
---   member  writes questions and sends them (submit_batch), and approves or rejects what others wrote
---   hod     the same, and (with admins) checks everything waiting (hod_questions, hod_approved, hod_set_status, waiting_count)
+--   member  writes questions and sends them (submit_batch), is given batches of other people's questions to check
+--           (claim_batches), sees only those (my_waiting) and what they decided themselves (my_decided), and approves or
+--           rejects them (hod_set_status). Nobody sees the whole waiting pile, who wrote a batch, or how many there are.
+--   hod     the same, and sees what each person on the team has decided (team_activity)
 --   admin   also manages the team (admin_people, admin_set_role, admin_remove) and the list of chapters on the site's
 --           Chapters page (admin_list, admin_save_chapters, admin_topic_questions)
 --
@@ -219,6 +221,7 @@ begin
   if mail = games.proven_email() then raise exception 'You can''t remove yourself.'; end if;
   if exists (select 1 from games.team t where t.email = mail and t.moderator) then raise exception 'The moderator can''t be removed.'; end if;
   delete from games.team where email = mail;
+  delete from games.claims where reviewer = mail; -- the batches they held go back to the pool at once
 end $$;
 
 -- ---------------------------------------------------------------- the fixed list: boards, subjects, chapters, topics
@@ -405,6 +408,7 @@ create index questions_batch on games.questions (batch_id, status);
 create index questions_status on games.questions (status, class, subject, chapter_id);
 create index questions_numbering on games.questions (chapter_id, (coalesce(topic_no, 0)), question_no);
 create index questions_approved on games.questions (reviewed_at, question_id) where status = 'approved';
+create index questions_reviewer on games.questions (reviewed_by, status, reviewed_at desc, question_id desc); -- what a person approved or rejected (my_decided)
 
 -- The final question bank: approved questions only, one row per question. Kept in step with games.questions by the
 -- trigger below; nothing else writes to it.
@@ -495,6 +499,7 @@ declare
   tname text;
   fixed boolean;
   seen text[] := '{}';
+  first_cid text;
   sent int := 0;
   already int := 0;
   added text[] := '{}';
@@ -521,6 +526,10 @@ begin
     tno := (q ->> 'topic_no')::int;
     nq := games.norm(qtext);
     if cid is null then raise exception 'A question has no chapter ID.'; end if;
+    -- a batch is one chapter
+    if first_cid is null then first_cid := cid;
+    elsif cid <> first_cid then raise exception 'A batch is one chapter: send each chapter on its own.';
+    end if;
     why := games.codes_problem(q ->> 'board', q ->> 'subject', cid);
     if why is not null then raise exception '%', why; end if;
     -- the fixed list
@@ -633,71 +642,76 @@ end $$;
 
 -- ---------------------------------------------------------------- approving
 
--- The number waiting, on the Approve questions link. Everyone on the team.
-create function games.waiting_count() returns int language plpgsql stable security definer set search_path = ''
-as $$
-begin
-  if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
-  return (select count(*)::int from games.questions where status = 'pending');
-end $$;
-
--- Every question waiting or rejected, with who sent it and when, oldest first. Everyone on the team.
-create function games.hod_questions() returns jsonb language plpgsql stable security definer set search_path = ''
+-- The questions the caller is checking now: the waiting ones in the batches Get questions gave them (a hold that has not
+-- lapsed), oldest batch first. Never anybody else's batches, never who wrote one, and no counts of what else is waiting.
+-- Everyone on the team.
+create function games.my_waiting() returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
 begin
   if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
   return (
-    select coalesce(jsonb_agg(to_jsonb(q) || jsonb_build_object('teacher', b.teacher, 'teacher_email', b.teacher_email, 'sent_at', b.sent_at)
-                              order by b.sent_at, q.question_id), '[]')
-    from games.questions q join games.batches b on b.batch_id = q.batch_id
-    where q.status in ('pending', 'rejected')
+    select coalesce(jsonb_agg((to_jsonb(q) - 'reviewed_by' - 'seen_at') || jsonb_build_object('sent_at', b.sent_at) order by b.sent_at, b.batch_id, q.question_id), '[]')
+    from games.claims c
+    join games.batches b on b.batch_id = c.batch_id
+    join games.questions q on q.batch_id = c.batch_id and q.status = 'pending'
+    where c.reviewer = games.proven_email() and c.seen_at > now() - interval '15 minutes'
   );
 end $$;
 
--- Approved questions, newest first, a page at a time: the page after (before_at, before_id). Everyone on the team.
-create function games.hod_approved(before_at timestamptz default null, before_id text default null, take int default 200) returns jsonb
+-- The questions the caller approved (p_status 'approved') or rejected ('rejected'), newest first, a page at a time: the page
+-- after (before_at, before_id). Only their own decisions, never anybody else's. Everyone on the team.
+create function games.my_decided(p_status text, before_at timestamptz default null, before_id text default null, take int default 200) returns jsonb
 language plpgsql stable security definer set search_path = ''
 as $$
 begin
   if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
+  if p_status is null or p_status not in ('approved', 'rejected') then raise exception 'Unknown status.'; end if;
   return (
-    select coalesce(jsonb_agg(to_jsonb(q) || jsonb_build_object('teacher', b.teacher, 'teacher_email', b.teacher_email, 'sent_at', b.sent_at)
-                              order by q.reviewed_at desc, q.question_id desc), '[]')
+    select coalesce(jsonb_agg((to_jsonb(q) - 'reviewed_by' - 'seen_at') || jsonb_build_object('sent_at', b.sent_at) order by q.reviewed_at desc, q.question_id desc), '[]')
     from (
       select * from games.questions x
-      where x.status = 'approved' and (x.reviewed_at, x.question_id) < (coalesce(before_at, 'infinity'), coalesce(before_id, ''))
+      where x.reviewed_by = games.proven_email() and x.status = p_status
+        and (x.reviewed_at, x.question_id) < (coalesce(before_at, 'infinity'), coalesce(before_id, ''))
       order by x.reviewed_at desc, x.question_id desc
       limit least(greatest(coalesce(take, 200), 1), 1000)
     ) q join games.batches b on b.batch_id = q.batch_id
   );
 end $$;
 
--- Approve (approved), reject with a reason (rejected) or move back to waiting (pending). Returns what changed, what
--- was skipped, and how many are now waiting and approved. Everyone on the team (a member not for their own questions).
+-- Approve (approved), reject with a reason (rejected) or move back to waiting (pending). Returns what changed and what was
+-- skipped. Everyone on the team, but only for questions in a batch Get questions gave them or that they decided themselves
+-- (to change their mind), never their own questions (an admin can step in anywhere).
 create function games.hod_set_status(ids text[], new_status text, reason text default '') returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
+  me text := games.proven_email();
   why text := btrim(coalesce(reason, ''));
   skipped text[] := '{}';
   done jsonb;
   holder text;
 begin
   if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
-  -- a member never approves or rejects their own questions: someone else checks them
-  if games.team_role() = 'member' and exists (select 1 from games.questions q join games.batches b on b.batch_id = q.batch_id
-                                              where q.question_id = any(ids) and b.teacher_email = games.proven_email()) then
-    raise exception 'You can''t approve or reject your own questions. Someone else checks them.';
-  end if;
-  -- a batch that Get questions gave to someone else is theirs to check (an admin can still step in)
-  if games.team_role() <> 'admin' then
-    select coalesce(t.name, 'someone else') into holder
-    from games.claims c join games.questions q on q.batch_id = c.batch_id left join games.team t on t.email = c.reviewer
-    where q.question_id = any(ids) and c.reviewer <> games.proven_email() and c.seen_at > now() - interval '15 minutes' limit 1;
-    if holder is not null then raise exception 'Some of these questions are in a batch that was given to % to check.', holder; end if;
-  end if;
   if new_status is null or new_status not in ('pending', 'approved', 'rejected') then raise exception 'Unknown status.'; end if;
   if new_status = 'rejected' and why = '' then raise exception 'Say why the question is being rejected.'; end if;
+  -- a member never approves or rejects their own questions: someone else checks them
+  if games.team_role() = 'member' and exists (select 1 from games.questions q join games.batches b on b.batch_id = q.batch_id
+                                              where q.question_id = any(ids) and b.teacher_email = me) then
+    raise exception 'You can''t approve or reject your own questions. Someone else checks them.';
+  end if;
+  if games.team_role() <> 'admin' then
+    -- a batch Get questions gave to someone else is theirs to check
+    select coalesce(t.name, 'someone else') into holder
+    from games.claims c join games.questions q on q.batch_id = c.batch_id left join games.team t on t.email = c.reviewer
+    where q.question_id = any(ids) and c.reviewer <> me and c.seen_at > now() - interval '15 minutes' limit 1;
+    if holder is not null then raise exception 'Some of these questions are in a batch that was given to % to check.', holder; end if;
+    -- and only what they were given (or decided themselves) can be decided: nobody checks questions they were not given
+    if exists (select 1 from games.questions q
+               where q.question_id = any(ids) and q.reviewed_by is distinct from me
+                 and not exists (select 1 from games.claims c where c.batch_id = q.batch_id and c.reviewer = me)) then
+      raise exception 'Some of these questions are not in a batch you were given. Press Get questions.';
+    end if;
+  end if;
   -- a rejected question stays rejected while the same question (sent again) is waiting or approved
   if new_status <> 'rejected' then
     select coalesce(array_agg(t.question_id), '{}') into skipped
@@ -714,16 +728,14 @@ begin
     set status = new_status,
         note = case when new_status = 'rejected' then why else '' end,
         reviewed_at = case when new_status = 'pending' then null else now() end,
-        reviewed_by = case when new_status = 'pending' then null else games.proven_email() end
+        reviewed_by = case when new_status = 'pending' then null else me end
     where q.question_id = any(ids) and q.question_id <> all(skipped)
-      -- nothing to do when it already has this status (and this reason): its time and "seen" stay as they are
+      -- nothing to do when it already has this status (and this reason): its time stays as it is
       and (q.status is distinct from new_status or (new_status = 'rejected' and q.note is distinct from why))
     returning q.question_id
   )
   select coalesce(jsonb_agg(changed.question_id), '[]') into done from changed;
-  return jsonb_build_object('changed', done, 'skipped', to_jsonb(skipped),
-    'waiting', (select count(*) from games.questions where status = 'pending'),
-    'approved', (select count(*) from games.question_bank));
+  return jsonb_build_object('changed', done, 'skipped', to_jsonb(skipped));
 end $$;
 
 -- ---------------------------------------------------------------- the question bank, for the team
@@ -735,13 +747,6 @@ begin
   if games.team_role() is null then raise exception 'Only people on the games team can see this.'; end if;
   return (select coalesce(jsonb_agg(to_jsonb(b) order by b.class, b.subject, b.chapter_no, b.topic_no, b.question_no, b.question_id), '[]')
           from games.question_bank b);
-end $$;
-
-create function games.bank_count() returns int language plpgsql stable security definer set search_path = ''
-as $$
-begin
-  if games.team_role() is null then raise exception 'Only people on the games team can see this.'; end if;
-  return (select count(*)::int from games.question_bank);
 end $$;
 
 -- ---------------------------------------------------------------- the list, for admins (the Chapters page)
@@ -1204,18 +1209,6 @@ begin
       and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending')), '[]'));
 end $$;
 
--- Who holds which waiting batch right now (their name, never their email), and which are the caller's. Everyone on the team.
-create function games.claims_now() returns jsonb language plpgsql stable security definer set search_path = ''
-as $$
-begin
-  if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
-  return coalesce((
-    select jsonb_agg(jsonb_build_object('batch_id', c.batch_id, 'reviewer', coalesce(t.name, 'Someone'), 'mine', c.reviewer = games.proven_email()) order by c.claimed_at)
-    from games.claims c left join games.team t on t.email = c.reviewer
-    where c.seen_at > now() - interval '15 minutes'
-      and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending')), '[]');
-end $$;
-
 -- Keeps the caller's holds while the page is open and they are working: renews each one that has not lapsed and returns
 -- the batches still held (a hold that lapsed is gone, and the page tells them to press Get questions again). Everyone on the team.
 create function games.claims_keepalive() returns jsonb language plpgsql security definer set search_path = ''
@@ -1299,10 +1292,10 @@ end $$;
 -- then give the ones the site calls to signed-in people only. Each checks the team list itself.
 revoke execute on all functions in schema games from public, anon, authenticated;
 grant execute on function games.my_role(), games.catalog(), games.submit_batch(jsonb),
-  games.bank(), games.bank_count(), games.waiting_count(), games.hod_questions(), games.hod_approved(timestamptz, text, int),
+  games.bank(), games.my_waiting(), games.my_decided(text, timestamptz, text, int),
   games.hod_set_status(text[], text, text), games.admin_people(), games.admin_set_role(text, text), games.admin_remove(text),
   games.admin_list(), games.admin_save_chapters(jsonb), games.admin_topic_questions(text, int),
-  games.claim_batches(text, int, text[], int), games.claims_now(), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity() to authenticated;
+  games.claim_batches(text, int, text[], int), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity() to authenticated;
 
 -- ---------------------------------------------------------------- the moderator
 
@@ -1932,9 +1925,8 @@ begin
   if bad is not null then raise exception 'Stopped: signed-out visitors could call %. Nothing was kept.', bad; end if;
   select string_agg(p.oid::regprocedure::text, ', ') into bad from pg_proc p
   where p.pronamespace = 'games'::regnamespace and has_function_privilege('authenticated', p.oid, 'EXECUTE')
-    and p.proname not in ('my_role', 'catalog', 'submit_batch', 'bank', 'bank_count',
-                          'waiting_count', 'hod_questions', 'hod_approved', 'hod_set_status', 'admin_people', 'admin_set_role', 'admin_remove',
-                          'admin_list', 'admin_save_chapters', 'admin_topic_questions', 'claim_batches', 'claims_now', 'claim_stats', 'claims_keepalive', 'release_claims', 'team_activity');
+    and p.proname not in ('my_role', 'catalog', 'submit_batch', 'bank', 'my_waiting', 'my_decided', 'hod_set_status', 'admin_people', 'admin_set_role', 'admin_remove',
+                          'admin_list', 'admin_save_chapters', 'admin_topic_questions', 'claim_batches', 'claim_stats', 'claims_keepalive', 'release_claims', 'team_activity');
   if bad is not null then raise exception 'Stopped: signed-in people could call %. Nothing was kept.', bad; end if;
   select string_agg(c.oid::regclass::text, ', ') into bad from pg_class c
   where c.relnamespace = 'games'::regnamespace and c.relkind = 'r'
