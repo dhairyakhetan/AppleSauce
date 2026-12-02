@@ -14,7 +14,9 @@
 --      dropped), and a rejected question that is sent again goes in as new. Existing rejected questions and their reasons are kept.
 --   6. Topics nobody has used are quietly replaced when a file brings its own; the list the pages read (catalog) says how many questions each topic has.
 --   7. The Team page shows HoDs and admins what each person has approved and rejected, in the last 7 days and all time (team_activity).
---   8. Removing someone from the team gives their held batches back at once.
+--   8. Removing someone from the team gives their held batches back at once; a hold is renewed for at most 3 hours; Get questions gives at most 3 batches.
+--   9. Safer: a person decides only waiting questions in a batch they were given (or their own earlier decisions); a sign-in's name never replaces
+--      a name the team has; a question already sent is skipped before any topic is touched; saving chapters waits for a send in progress.
 -- All or nothing: if anything fails, nothing is kept. Nothing outside the games schema is touched.
 -- Read the stats afterwards with:  select jsonb_pretty(games.claim_stats());
 
@@ -36,6 +38,252 @@ begin
   if exists (select 1 from games.team t where t.email = mail and t.moderator) then raise exception 'The moderator can''t be removed.'; end if;
   delete from games.team where email = mail;
   delete from games.claims where reviewer = mail; -- the batches they held go back to the pool at once
+end $$;
+
+-- Called every time a games page opens (and by the account menu). Returns the role; null when not on the team;
+-- 'reauth' when signed in, but not in a way that proves the email (a password): sign in with Google or a link instead.
+-- Notes the name and when they were last here (a visit within 10 minutes, with the same name, writes nothing).
+create or replace function games.my_role() returns text language plpgsql security definer set search_path = ''
+as $$
+declare
+  mail text := games.proven_email();
+  who text := coalesce(nullif(btrim(auth.jwt() -> 'user_metadata' ->> 'full_name'), ''), nullif(btrim(auth.jwt() -> 'user_metadata' ->> 'name'), ''));
+  mine text;
+begin
+  if auth.uid() is null then return null; end if;
+  if mail is null then return 'reauth'; end if;
+  select t.role into mine from games.team t where t.email = mail;
+  if mine is null then return null; end if;
+  -- the name is taken from the sign-in once, when the team has none for them (it is the person's own claim, so it never replaces one)
+  update games.team t set name = coalesce(t.name, left(who, 120)), last_seen_at = now()
+  where t.email = mail
+    and (t.last_seen_at is null or t.last_seen_at < now() - interval '10 minutes' or (t.name is null and who is not null));
+  return mine;
+end $$;
+
+-- Saves an admin's changes to one board, class and subject's chapters, all at once (the Chapters page's "Save changes"):
+-- {board, class, subject, before, after}. `before` is the list as the page showed it (games.list_group); if it has
+-- changed since, nothing is saved. `after` is the list as it is to be: [{chapter_id (null for a new chapter), chapter_no,
+-- name, open, topics: [{was (the topic's number until now; null for a new topic), topic_no, name}]}]. A chapter or topic
+-- left out of it is deleted. A name can change at any time, and its questions take the new one; a number changes, and a
+-- chapter or topic is deleted, only while it has no questions, as the number is part of each question's ID. All of it,
+-- or none of it; each change is noted. Bulk add saves several subjects at once: `changes` is then a list of these, and
+-- if any is refused, none is kept.
+create or replace function games.admin_save_chapters(changes jsonb) returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare
+  b games.boards%rowtype;
+  s games.subjects%rowtype;
+  cls int;
+  grp text;
+  aft jsonb := changes -> 'after';
+  c jsonb;
+  t jsonb;
+  o jsonb;
+  cur games.chapters%rowtype;
+  ch games.chapters%rowtype;
+  old_topics jsonb;
+  was_open boolean;
+  is_open boolean;
+  moved jsonb := '{}';
+  no int;
+  nm text;
+  tno int;
+  twas int;
+  tnm text;
+  n int;
+  dup text;
+  done int := 0;
+begin
+  perform games.list_check_admin();
+  perform pg_advisory_xact_lock(hashtext('games.submit_batch')); -- not while a send is adding questions to the chapter being changed
+  if jsonb_typeof(changes) = 'array' then
+    if jsonb_array_length(changes) not between 1 and 200 then raise exception 'Save between 1 and 200 subjects at a time.'; end if;
+    for c in select y from jsonb_array_elements(changes) y loop
+      if jsonb_typeof(c) is distinct from 'object' then raise exception 'Each subject to save must be one object.'; end if;
+      done := done + (games.admin_save_chapters(c) ->> 'changes')::int;
+    end loop;
+    return jsonb_build_object('changes', done);
+  end if;
+  select * into b from games.boards x where x.name = changes ->> 'board';
+  if not found then raise exception 'The board "%" isn''t on the site''s list.', changes ->> 'board'; end if;
+  select * into s from games.subjects x where x.name = changes ->> 'subject';
+  if not found then raise exception 'The subject "%" isn''t on the site''s list.', changes ->> 'subject'; end if;
+  cls := case when (changes ->> 'class') ~ '^\d{1,2}$' then (changes ->> 'class')::int end;
+  if cls is null or cls not between 1 and 12 then raise exception 'The class must be from 1 to 12.'; end if;
+  grp := format('%s class %s %s', b.name, cls, s.name);
+  if (changes -> 'before') is distinct from games.list_group(b.name, cls, s.name) then
+    raise exception 'The chapters of % changed after you opened them (another admin saved changes, or a question was sent under a new topic). Nothing was saved: press Revert changes to see them as they are now, then make your changes again.', grp;
+  end if;
+
+  -- what is to be saved, checked whole before anything changes
+  if jsonb_typeof(aft) is distinct from 'array' or jsonb_array_length(aft) > 99 then
+    raise exception 'The chapters to save must be a list of at most 99.';
+  end if;
+  for c in select y from jsonb_array_elements(aft) y loop
+    no := case when (c ->> 'chapter_no') ~ '^\d{1,2}$' then (c ->> 'chapter_no')::int end;
+    nm := btrim(coalesce(c ->> 'name', ''));
+    if no is null or no not between 1 and 99 then raise exception 'A chapter number must be from 1 to 99 ("%").', nm; end if;
+    if char_length(nm) not between 1 and 120 then raise exception 'The name of chapter % must be 1 to 120 characters.', no; end if;
+    if nm ~ '[–—]' then raise exception 'No dashes in a name ("%"): use a colon or a comma.', nm; end if;
+    if jsonb_typeof(c -> 'open') is distinct from 'boolean' or jsonb_typeof(c -> 'topics') is distinct from 'array' then
+      raise exception 'Chapter % needs its topics, and whether they are open.', no;
+    end if;
+    if not (c ->> 'open')::boolean and jsonb_array_length(c -> 'topics') = 0 then
+      raise exception 'Chapter % ("%") has no topics: add them first, then fix them.', no, nm;
+    end if;
+    if c ->> 'chapter_id' is not null then
+      select * into cur from games.chapters x where x.chapter_id = c ->> 'chapter_id' and x.board = b.name and x.class = cls and x.subject = s.name;
+      if not found then raise exception 'Chapter % isn''t one of the chapters of %.', c ->> 'chapter_id', grp; end if;
+      if cur.chapter_no <> no then
+        select count(*) into n from games.questions q where q.chapter_id = cur.chapter_id;
+        if n > 0 then
+          raise exception '% has %, so its number stays: it is part of each question''s ID.', games.list_label(cur), n || case when n = 1 then ' question' else ' questions' end;
+        end if;
+      end if;
+    end if;
+    for t in select y from jsonb_array_elements(c -> 'topics') y loop
+      tno := case when (t ->> 'topic_no') ~ '^\d{1,2}$' then (t ->> 'topic_no')::int end;
+      tnm := btrim(coalesce(t ->> 'name', ''));
+      twas := case when (t ->> 'was') ~ '^\d{1,2}$' then (t ->> 'was')::int end;
+      if tno is null or tno not between 1 and 99 then raise exception 'A topic number must be from 1 to 99 (chapter %, "%").', no, tnm; end if;
+      if char_length(tnm) not between 1 and 120 then raise exception 'The name of topic % of chapter % must be 1 to 120 characters.', tno, no; end if;
+      if tnm ~ '[–—]' then raise exception 'No dashes in a name ("%"): use a colon or a comma.', tnm; end if;
+      if t ->> 'was' is not null then
+        if twas is null or c ->> 'chapter_id' is null
+           or not exists (select 1 from games.topics x where x.chapter_id = c ->> 'chapter_id' and x.topic_no = twas) then
+          raise exception 'Chapter % has no topic % to keep.', no, t ->> 'was';
+        end if;
+        if twas <> tno then
+          select count(*) into n from games.questions q where q.chapter_id = c ->> 'chapter_id' and q.topic_no = twas;
+          if n > 0 then
+            raise exception 'Topic % of % has %, so its number stays: it is part of each question''s ID.', twas, games.list_label(cur), n || case when n = 1 then ' question' else ' questions' end;
+          end if;
+        end if;
+      end if;
+    end loop;
+    select min(y ->> 'topic_no') into dup from jsonb_array_elements(c -> 'topics') y group by (y ->> 'topic_no')::int having count(*) > 1 limit 1;
+    if dup is not null then raise exception 'Chapter % has two topics numbered %.', no, dup; end if;
+    select min(btrim(y ->> 'name')) into dup from jsonb_array_elements(c -> 'topics') y group by games.norm(y ->> 'name') having count(*) > 1 limit 1;
+    if dup is not null then raise exception 'Chapter % has two topics called "%".', no, dup; end if;
+    select min(y ->> 'was') into dup from jsonb_array_elements(c -> 'topics') y where y ->> 'was' is not null group by (y ->> 'was')::int having count(*) > 1 limit 1;
+    if dup is not null then raise exception 'Topic % of chapter % is there twice.', dup, no; end if;
+  end loop;
+  select min(y ->> 'chapter_no') into dup from jsonb_array_elements(aft) y group by (y ->> 'chapter_no')::int having count(*) > 1 limit 1;
+  if dup is not null then raise exception '% has two chapters numbered %.', grp, dup; end if;
+  select min(btrim(y ->> 'name')) into dup from jsonb_array_elements(aft) y group by games.norm(y ->> 'name') having count(*) > 1 limit 1;
+  if dup is not null then raise exception '% has two chapters called "%".', grp, dup; end if;
+  select min(y ->> 'chapter_id') into dup from jsonb_array_elements(aft) y where y ->> 'chapter_id' is not null group by y ->> 'chapter_id' having count(*) > 1 limit 1;
+  if dup is not null then raise exception 'Chapter % is there twice.', dup; end if;
+
+  -- chapters left out are deleted; chapters given another number leave theirs (they come back below, it being free)
+  for cur in select * from games.chapters x where x.board = b.name and x.class = cls and x.subject = s.name order by x.chapter_no loop
+    select y into c from jsonb_array_elements(aft) y where y ->> 'chapter_id' = cur.chapter_id;
+    if c is null then
+      select count(*) into n from games.questions q where q.chapter_id = cur.chapter_id;
+      if n > 0 then
+        raise exception '% has %, so it can''t be deleted. Rename it instead.', games.list_label(cur), n || case when n = 1 then ' question' else ' questions' end;
+      end if;
+      delete from games.chapters x where x.chapter_id = cur.chapter_id;
+      perform games.list_note('delete', format('%s "%s" deleted.', games.list_label(cur), cur.name));
+      done := done + 1;
+    elsif (c ->> 'chapter_no')::int <> cur.chapter_no then
+      moved := moved || jsonb_build_object(cur.chapter_id, jsonb_build_object('chapter', to_jsonb(cur),
+        'open', not exists (select 1 from games.topics x where x.chapter_id = cur.chapter_id and x.from_list),
+        'topics', coalesce((select jsonb_agg(jsonb_build_object('topic_no', x.topic_no, 'name', x.name)) from games.topics x where x.chapter_id = cur.chapter_id), '[]')));
+      delete from games.chapters x where x.chapter_id = cur.chapter_id;
+    end if;
+  end loop;
+
+  -- each chapter as it is to be, then its topics
+  for c in select y from jsonb_array_elements(aft) y order by (y ->> 'chapter_no')::int loop
+    no := (c ->> 'chapter_no')::int;
+    nm := btrim(c ->> 'name');
+    is_open := (c ->> 'open')::boolean;
+    if c ->> 'chapter_id' is null or moved ? (c ->> 'chapter_id') then
+      insert into games.chapters (chapter_id, board, class, subject, chapter_no, name)
+      values (b.code || lpad(cls::text, 2, '0') || s.code || lpad(no::text, 2, '0'), b.name, cls, s.name, no, nm) returning * into ch;
+      done := done + 1;
+      if c ->> 'chapter_id' is null then
+        perform games.list_note('add', format('%s "%s" added.', games.list_label(ch), nm));
+        old_topics := '[]';
+        was_open := true;
+      else
+        o := moved -> (c ->> 'chapter_id');
+        cur := jsonb_populate_record(null::games.chapters, o -> 'chapter');
+        perform games.list_note('renumber', format('%s "%s" is now chapter %s.', games.list_label(cur), cur.name, no));
+        if nm is distinct from cur.name then
+          perform games.list_note('rename', format('%s: "%s" renamed "%s".', games.list_label(ch), cur.name, nm));
+          done := done + 1;
+        end if;
+        old_topics := o -> 'topics';
+        was_open := (o ->> 'open')::boolean;
+      end if;
+    else
+      select * into ch from games.chapters x where x.chapter_id = c ->> 'chapter_id';
+      if nm is distinct from ch.name then
+        update games.chapters x set name = nm where x.chapter_id = ch.chapter_id;
+        update games.questions q set chapter = nm where q.chapter_id = ch.chapter_id;
+        update games.question_bank q set chapter = nm where q.chapter_id = ch.chapter_id;
+        perform games.list_note('rename', format('%s: "%s" renamed "%s".', games.list_label(ch), ch.name, nm));
+        done := done + 1;
+      end if;
+      old_topics := coalesce((select jsonb_agg(jsonb_build_object('topic_no', x.topic_no, 'name', x.name)) from games.topics x where x.chapter_id = ch.chapter_id), '[]');
+      was_open := not exists (select 1 from games.topics x where x.chapter_id = ch.chapter_id and x.from_list);
+    end if;
+
+    -- topics left out are deleted; topics given another number leave theirs
+    for o in select x from jsonb_array_elements(old_topics) x
+             where not exists (select 1 from jsonb_array_elements(c -> 'topics') y where (y ->> 'was')::int = (x ->> 'topic_no')::int) loop
+      tno := (o ->> 'topic_no')::int;
+      select count(*) into n from games.questions q where q.chapter_id = ch.chapter_id and q.topic_no = tno;
+      if n > 0 then
+        raise exception 'Topic % of % has %, so it can''t be deleted. Rename it instead.', tno, games.list_label(ch), n || case when n = 1 then ' question' else ' questions' end;
+      end if;
+      delete from games.topics x where x.chapter_id = ch.chapter_id and x.topic_no = tno;
+      perform games.list_note('delete', format('%s topic %s "%s" deleted.', games.list_label(ch), tno, o ->> 'name'));
+      done := done + 1;
+    end loop;
+    delete from games.topics x where x.chapter_id = ch.chapter_id
+      and exists (select 1 from jsonb_array_elements(c -> 'topics') y where (y ->> 'was')::int = x.topic_no and (y ->> 'topic_no')::int <> x.topic_no);
+    for t in select y from jsonb_array_elements(c -> 'topics') y order by (y ->> 'topic_no')::int loop
+      tno := (t ->> 'topic_no')::int;
+      tnm := btrim(t ->> 'name');
+      twas := (t ->> 'was')::int;
+      select x into o from jsonb_array_elements(old_topics) x where (x ->> 'topic_no')::int = twas;
+      if twas = tno and exists (select 1 from games.topics x where x.chapter_id = ch.chapter_id and x.topic_no = tno) then
+        if tnm is distinct from o ->> 'name' then
+          update games.topics x set name = tnm where x.chapter_id = ch.chapter_id and x.topic_no = tno;
+          update games.questions q set topic = tnm where q.chapter_id = ch.chapter_id and q.topic_no = tno;
+          update games.question_bank q set topic = tnm where q.chapter_id = ch.chapter_id and q.topic_no = tno;
+          perform games.list_note('rename', format('%s topic %s: "%s" renamed "%s".', games.list_label(ch), tno, o ->> 'name', tnm));
+          done := done + 1;
+        end if;
+      else
+        insert into games.topics (topic_id, chapter_id, topic_no, name, from_list)
+        values (ch.chapter_id || 'T' || lpad(tno::text, 2, '0'), ch.chapter_id, tno, tnm, not is_open);
+        if twas is null then
+          perform games.list_note('add', format('%s: added topic %s "%s".', games.list_label(ch), tno, tnm));
+          done := done + 1;
+        else
+          if twas <> tno then
+            perform games.list_note('renumber', format('%s topic %s "%s" is now topic %s.', games.list_label(ch), twas, o ->> 'name', tno));
+            done := done + 1;
+          end if;
+          if tnm is distinct from o ->> 'name' then
+            perform games.list_note('rename', format('%s topic %s: "%s" renamed "%s".', games.list_label(ch), tno, o ->> 'name', tnm));
+            done := done + 1;
+          end if;
+        end if;
+      end if;
+    end loop;
+    update games.topics x set from_list = not is_open where x.chapter_id = ch.chapter_id and x.from_list is distinct from not is_open;
+    if c ->> 'chapter_id' is not null and is_open is distinct from was_open and jsonb_array_length(c -> 'topics') > 0 then
+      perform games.list_note('topics', format('%s: topics %s.', games.list_label(ch), case when is_open then 'opened' else 'fixed' end));
+      done := done + 1;
+    end if;
+  end loop;
+  return jsonb_build_object('changes', done);
 end $$;
 
 -- The list, for the team's pages: every chapter with its topics, in order, and how many questions each topic has. `open` is true for a
@@ -128,13 +376,20 @@ begin
     if games.norm(ch.name) is distinct from games.norm(q ->> 'chapter') then
       raise exception 'Chapter % is called "%" on the list, not "%".', ch.chapter_no, ch.name, q ->> 'chapter';
     end if;
+    -- a question already waiting or approved (or twice in this send) is skipped before anything about its topic is touched
+    if cid || '|' || nq = any(seen)
+       or exists (select 1 from games.questions x where x.chapter_id = cid and games.norm(x.question) = nq and x.status <> 'rejected') then
+      already := already + 1;
+      continue;
+    end if;
+    seen := seen || (cid || '|' || nq);
     -- the list fixes a chapter's topics when it gives it any; otherwise its questions may go under topics of their own
     fixed := exists (select 1 from games.topics t where t.chapter_id = cid and t.from_list);
     tp := null;
     tname := btrim(coalesce(q ->> 'topic', ''));
     -- but topics nobody has used are not worth holding to: when a question's topic is not one the chapter has, the chapter's topics
     -- that have no questions are quietly deleted and the topics sent take their place (topics with questions stay)
-    if fixed and (tno is null or not exists (select 1 from games.topics t where t.chapter_id = cid and t.topic_no = tno and games.norm(t.name) = games.norm(tname)))
+    if fixed and tno is not null and not exists (select 1 from games.topics t where t.chapter_id = cid and t.topic_no = tno and games.norm(t.name) = games.norm(tname))
        and exists (select 1 from games.topics t where t.chapter_id = cid and not exists (select 1 from games.questions x where x.chapter_id = cid and x.topic_no = t.topic_no)) then
       delete from games.topics t where t.chapter_id = cid and not exists (select 1 from games.questions x where x.chapter_id = cid and x.topic_no = t.topic_no);
       perform games.list_note('topics', format('%s: topics with no questions replaced by the topics sent.', games.list_label(ch)));
@@ -198,12 +453,6 @@ begin
       raise exception 'The fill-in sentence needs exactly one ___ and at most 300 characters: "%".', qtext;
     end if;
 
-    if cid || '|' || nq = any(seen)
-       or exists (select 1 from games.questions x where x.chapter_id = cid and games.norm(x.question) = nq and x.status <> 'rejected') then
-      already := already + 1;
-      continue;
-    end if;
-    seen := seen || (cid || '|' || nq);
     select coalesce(max(x.question_no), 0) + 1 into n from games.questions x where x.chapter_id = cid and coalesce(x.topic_no, 0) = coalesce(tno, 0);
     -- a question ID has three digits for its number (Q001 to Q999)
     if n > 999 then
@@ -265,7 +514,7 @@ begin
 end $$;
 
 -- Approve (approved), reject with a reason (rejected) or move back to waiting (pending). Returns what changed and what was
--- skipped. Everyone on the team, but only for questions in a batch Get questions gave them or that they decided themselves
+-- skipped. Everyone on the team, but only for waiting questions in a batch Get questions gave them, or questions they decided themselves
 -- (to change their mind), never their own questions (an admin can step in anywhere).
 create or replace function games.hod_set_status(ids text[], new_status text, reason text default '') returns jsonb
 language plpgsql security definer set search_path = ''
@@ -275,7 +524,6 @@ declare
   why text := btrim(coalesce(reason, ''));
   skipped text[] := '{}';
   done jsonb;
-  holder text;
 begin
   if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
   if new_status is null or new_status not in ('pending', 'approved', 'rejected') then raise exception 'Unknown status.'; end if;
@@ -286,15 +534,12 @@ begin
     raise exception 'You can''t approve or reject your own questions. Someone else checks them.';
   end if;
   if games.team_role() <> 'admin' then
-    -- a batch Get questions gave to someone else is theirs to check
-    select coalesce(t.name, 'someone else') into holder
-    from games.claims c join games.questions q on q.batch_id = c.batch_id left join games.team t on t.email = c.reviewer
-    where q.question_id = any(ids) and c.reviewer <> me and c.seen_at > now() - interval '15 minutes' limit 1;
-    if holder is not null then raise exception 'Some of these questions are in a batch that was given to % to check.', holder; end if;
-    -- and only what they were given (or decided themselves) can be decided: nobody checks questions they were not given
+    -- only what they were given (a waiting question in a batch Get questions gave them, even a lapsed hold nobody took over) or
+    -- what they decided themselves (to change their mind): never someone else's batch or someone else's decision. One message for
+    -- all of these, so it says nothing about who holds what.
     if exists (select 1 from games.questions q
                where q.question_id = any(ids) and q.reviewed_by is distinct from me
-                 and not exists (select 1 from games.claims c where c.batch_id = q.batch_id and c.reviewer = me)) then
+                 and not (q.status = 'pending' and exists (select 1 from games.claims c where c.batch_id = q.batch_id and c.reviewer = me))) then
       raise exception 'Some of these questions are not in a batch you were given. Press Get questions.';
     end if;
   end if;
@@ -363,7 +608,7 @@ language plpgsql security definer set search_path = ''
 as $$
 declare
   me text := games.proven_email();
-  want int := least(greatest(coalesce(p_want, 3), 1), 10);
+  want int := least(greatest(coalesce(p_want, 3), 1), 3); -- a few at a time, never more
   subs text[] := coalesce(p_subjects, '{}');
   have int;
   got text[] := '{}';
@@ -413,8 +658,9 @@ declare
   me text := games.proven_email();
 begin
   if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
+  -- a hold is renewed for at most 3 hours in all: leaving the page open and doing nothing can't keep batches from everyone else for good
   update games.claims c set seen_at = now()
-  where c.reviewer = me and c.seen_at > now() - interval '15 minutes'
+  where c.reviewer = me and c.seen_at > now() - interval '15 minutes' and c.claimed_at > now() - interval '3 hours'
     and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending');
   return coalesce((
     select jsonb_agg(c.batch_id order by c.claimed_at, c.batch_id) from games.claims c
@@ -498,13 +744,11 @@ commit;
 select 'tables' as what, case when to_regclass('games.claims') is not null and to_regclass('games.claim_log') is not null
     and exists (select 1 from information_schema.columns where table_schema = 'games' and table_name = 'claims' and column_name = 'seen_at') then 'ok' else 'MISSING' end as result
 union all select 'functions', case when (select count(*) from pg_proc where pronamespace = 'games'::regnamespace and proname in ('claim_batches', 'claim_stats', 'claims_keepalive', 'release_claims', 'can_approve', 'team_activity', 'my_waiting', 'my_decided')) = 8 then 'ok' else 'MISSING' end
-union all select 'closed to signed-out', case when not has_function_privilege('anon', 'games.claim_batches(text, int, text[], int)', 'execute') and not has_function_privilege('anon', 'games.my_waiting()', 'execute')
-    and not has_function_privilege('anon', 'games.my_decided(text, timestamptz, text, int)', 'execute') and not has_function_privilege('anon', 'games.hod_set_status(text[], text, text)', 'execute')
-    and not has_table_privilege('anon', 'games.claims', 'select') then 'ok' else 'OPEN' end
+union all select 'closed to signed-out', case when not exists (select 1 from pg_proc p where p.pronamespace = 'games'::regnamespace and has_function_privilege('anon', p.oid, 'EXECUTE'))
+    and not exists (select 1 from pg_class c where c.relnamespace = 'games'::regnamespace and c.relkind = 'r' and (has_table_privilege('anon', c.oid, 'SELECT') or has_table_privilege('authenticated', c.oid, 'SELECT') or not c.relrowsecurity)) then 'ok' else 'OPEN' end
 union all select 'members can approve', case when pg_get_functiondef('games.my_waiting()'::regprocedure) like '%can_approve%' and pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) like '%can_approve%' then 'ok' else 'MISSING' end
 union all select 'sent-back feature gone', case when not exists (select 1 from pg_proc where pronamespace = 'games'::regnamespace and proname in ('my_sent_back', 'mark_sent_back_seen')) and pg_get_functiondef('games.submit_batch(jsonb)'::regprocedure) not like '%sent_back%' then 'ok' else 'STILL THERE' end
 union all select 'unused topics replaced', case when pg_get_functiondef('games.submit_batch(jsonb)'::regprocedure) like '%quietly deleted%' and pg_get_functiondef('games.catalog()'::regprocedure) like '%questions%' then 'ok' else 'MISSING' end
-union all select 'guards on approving', case when pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) like '%your own questions%' and pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) like '%given to%'
-    and pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) like '%not in a batch you were given%' then 'ok' else 'MISSING' end
+union all select 'guards on approving', case when pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) like '%your own questions%' and pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) like '%not in a batch you were given%' and pg_get_functiondef('games.claim_batches(text, int, text[], int)'::regprocedure) not like '%, 10)%' then 'ok' else 'MISSING' end
 union all select 'one batch is one chapter', case when pg_get_functiondef('games.submit_batch(jsonb)'::regprocedure) like '%A batch is one chapter%' then 'ok' else 'MISSING' end
 union all select 'whole pile no longer shown', case when not exists (select 1 from pg_proc where pronamespace = 'games'::regnamespace and proname in ('waiting_count', 'hod_questions', 'hod_approved', 'bank_count', 'claims_now')) then 'ok' else 'STILL THERE' end;

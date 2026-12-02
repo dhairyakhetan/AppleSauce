@@ -178,9 +178,10 @@ begin
   if mail is null then return 'reauth'; end if;
   select t.role into mine from games.team t where t.email = mail;
   if mine is null then return null; end if;
-  update games.team t set name = coalesce(left(who, 120), t.name), last_seen_at = now()
+  -- the name is taken from the sign-in once, when the team has none for them (it is the person's own claim, so it never replaces one)
+  update games.team t set name = coalesce(t.name, left(who, 120)), last_seen_at = now()
   where t.email = mail
-    and (t.last_seen_at is null or t.last_seen_at < now() - interval '10 minutes' or t.name is distinct from coalesce(left(who, 120), t.name));
+    and (t.last_seen_at is null or t.last_seen_at < now() - interval '10 minutes' or (t.name is null and who is not null));
   return mine;
 end $$;
 
@@ -540,13 +541,20 @@ begin
     if games.norm(ch.name) is distinct from games.norm(q ->> 'chapter') then
       raise exception 'Chapter % is called "%" on the list, not "%".', ch.chapter_no, ch.name, q ->> 'chapter';
     end if;
+    -- a question already waiting or approved (or twice in this send) is skipped before anything about its topic is touched
+    if cid || '|' || nq = any(seen)
+       or exists (select 1 from games.questions x where x.chapter_id = cid and games.norm(x.question) = nq and x.status <> 'rejected') then
+      already := already + 1;
+      continue;
+    end if;
+    seen := seen || (cid || '|' || nq);
     -- the list fixes a chapter's topics when it gives it any; otherwise its questions may go under topics of their own
     fixed := exists (select 1 from games.topics t where t.chapter_id = cid and t.from_list);
     tp := null;
     tname := btrim(coalesce(q ->> 'topic', ''));
     -- but topics nobody has used are not worth holding to: when a question's topic is not one the chapter has, the chapter's topics
     -- that have no questions are quietly deleted and the topics sent take their place (topics with questions stay)
-    if fixed and (tno is null or not exists (select 1 from games.topics t where t.chapter_id = cid and t.topic_no = tno and games.norm(t.name) = games.norm(tname)))
+    if fixed and tno is not null and not exists (select 1 from games.topics t where t.chapter_id = cid and t.topic_no = tno and games.norm(t.name) = games.norm(tname))
        and exists (select 1 from games.topics t where t.chapter_id = cid and not exists (select 1 from games.questions x where x.chapter_id = cid and x.topic_no = t.topic_no)) then
       delete from games.topics t where t.chapter_id = cid and not exists (select 1 from games.questions x where x.chapter_id = cid and x.topic_no = t.topic_no);
       perform games.list_note('topics', format('%s: topics with no questions replaced by the topics sent.', games.list_label(ch)));
@@ -610,12 +618,6 @@ begin
       raise exception 'The fill-in sentence needs exactly one ___ and at most 300 characters: "%".', qtext;
     end if;
 
-    if cid || '|' || nq = any(seen)
-       or exists (select 1 from games.questions x where x.chapter_id = cid and games.norm(x.question) = nq and x.status <> 'rejected') then
-      already := already + 1;
-      continue;
-    end if;
-    seen := seen || (cid || '|' || nq);
     select coalesce(max(x.question_no), 0) + 1 into n from games.questions x where x.chapter_id = cid and coalesce(x.topic_no, 0) = coalesce(tno, 0);
     -- a question ID has three digits for its number (Q001 to Q999)
     if n > 999 then
@@ -679,7 +681,7 @@ begin
 end $$;
 
 -- Approve (approved), reject with a reason (rejected) or move back to waiting (pending). Returns what changed and what was
--- skipped. Everyone on the team, but only for questions in a batch Get questions gave them or that they decided themselves
+-- skipped. Everyone on the team, but only for waiting questions in a batch Get questions gave them, or questions they decided themselves
 -- (to change their mind), never their own questions (an admin can step in anywhere).
 create function games.hod_set_status(ids text[], new_status text, reason text default '') returns jsonb
 language plpgsql security definer set search_path = ''
@@ -689,7 +691,6 @@ declare
   why text := btrim(coalesce(reason, ''));
   skipped text[] := '{}';
   done jsonb;
-  holder text;
 begin
   if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
   if new_status is null or new_status not in ('pending', 'approved', 'rejected') then raise exception 'Unknown status.'; end if;
@@ -700,15 +701,12 @@ begin
     raise exception 'You can''t approve or reject your own questions. Someone else checks them.';
   end if;
   if games.team_role() <> 'admin' then
-    -- a batch Get questions gave to someone else is theirs to check
-    select coalesce(t.name, 'someone else') into holder
-    from games.claims c join games.questions q on q.batch_id = c.batch_id left join games.team t on t.email = c.reviewer
-    where q.question_id = any(ids) and c.reviewer <> me and c.seen_at > now() - interval '15 minutes' limit 1;
-    if holder is not null then raise exception 'Some of these questions are in a batch that was given to % to check.', holder; end if;
-    -- and only what they were given (or decided themselves) can be decided: nobody checks questions they were not given
+    -- only what they were given (a waiting question in a batch Get questions gave them, even a lapsed hold nobody took over) or
+    -- what they decided themselves (to change their mind): never someone else's batch or someone else's decision. One message for
+    -- all of these, so it says nothing about who holds what.
     if exists (select 1 from games.questions q
                where q.question_id = any(ids) and q.reviewed_by is distinct from me
-                 and not exists (select 1 from games.claims c where c.batch_id = q.batch_id and c.reviewer = me)) then
+                 and not (q.status = 'pending' and exists (select 1 from games.claims c where c.batch_id = q.batch_id and c.reviewer = me))) then
       raise exception 'Some of these questions are not in a batch you were given. Press Get questions.';
     end if;
   end if;
@@ -926,6 +924,7 @@ declare
   done int := 0;
 begin
   perform games.list_check_admin();
+  perform pg_advisory_xact_lock(hashtext('games.submit_batch')); -- not while a send is adding questions to the chapter being changed
   if jsonb_typeof(changes) = 'array' then
     if jsonb_array_length(changes) not between 1 and 200 then raise exception 'Save between 1 and 200 subjects at a time.'; end if;
     for c in select y from jsonb_array_elements(changes) y loop
@@ -1167,7 +1166,7 @@ language plpgsql security definer set search_path = ''
 as $$
 declare
   me text := games.proven_email();
-  want int := least(greatest(coalesce(p_want, 3), 1), 10);
+  want int := least(greatest(coalesce(p_want, 3), 1), 3); -- a few at a time, never more
   subs text[] := coalesce(p_subjects, '{}');
   have int;
   got text[] := '{}';
@@ -1217,8 +1216,9 @@ declare
   me text := games.proven_email();
 begin
   if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
+  -- a hold is renewed for at most 3 hours in all: leaving the page open and doing nothing can't keep batches from everyone else for good
   update games.claims c set seen_at = now()
-  where c.reviewer = me and c.seen_at > now() - interval '15 minutes'
+  where c.reviewer = me and c.seen_at > now() - interval '15 minutes' and c.claimed_at > now() - interval '3 hours'
     and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending');
   return coalesce((
     select jsonb_agg(c.batch_id order by c.claimed_at, c.batch_id) from games.claims c

@@ -1228,7 +1228,7 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
       // a member never approves or sends back their own questions
       if (roleOf() === 'member' && pick.some((q) => q.teacherEmail === DUMMY_ME.email)) throw new Error("You can't approve or reject your own questions. Someone else checks them.");
       // only what they were given, or decided themselves (an admin can step in anywhere), as the database says
-      if (roleOf() !== 'admin' && pick.some((q) => q.reviewedBy !== DUMMY_ME.email && claims.get(q.batch)?.reviewer !== DUMMY_ME.email)) {
+      if (roleOf() !== 'admin' && pick.some((q) => q.reviewedBy !== DUMMY_ME.email && !(q.status === 'pending' && claims.get(q.batch)?.reviewer === DUMMY_ME.email))) {
         throw new Error('Some of these questions are not in a batch you were given. Press Get questions.');
       }
       // a rejected question stays rejected while the same question (sent again) is waiting or approved
@@ -1256,7 +1256,7 @@ export function createFakeGamesApi(slow = true, sample = true): FakeGamesApi {
       await wait(300);
       need('hod');
       const me = DUMMY_ME.email;
-      const n = Math.min(Math.max(want, 1), 10);
+      const n = Math.min(Math.max(want, 1), 3);
       if (!(d.grade >= 1 && d.grade <= 12)) throw new Error('Pick your grade first.');
       if (!d.board.trim()) throw new Error('Pick your board first.');
       const fresh = (id: string) => { const c = claims.get(id); return !!c && Date.now() - c.at < HOLD_MS; };

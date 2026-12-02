@@ -180,6 +180,7 @@ describe('installing it', () => {
       create function games.my_sent_back() returns jsonb language sql as $$ select '[]'::jsonb $$;
       create function games.mark_sent_back_seen(ids text[] default null) returns void language sql as $$ select $$;
       create or replace function games.submit_batch(questions jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$ begin return jsonb_build_object('sent_back', 0); end $$;`);
+    await old.exec('revoke execute on all functions in schema games from public, anon, authenticated'); // as the older install left them: closed (the paste file closes its own new ones)
     const rows = async () => (await old.query<Json>(check.slice(check.indexOf('select')))).rows.map((r) => `${r.what}: ${r.result}`);
     const ok = ['tables: ok', 'functions: ok', 'closed to signed-out: ok', 'members can approve: ok', 'sent-back feature gone: ok', 'unused topics replaced: ok', 'guards on approving: ok', 'one batch is one chapter: ok', 'whole pile no longer shown: ok'];
     await expect(rows()).rejects.toThrow(/does not exist/); // the check itself can't pass yet
@@ -782,7 +783,7 @@ describe('Get questions: giving batches to reviewers', () => {
   });
 
   it('a held batch can only be approved or rejected by its holder or an admin', async () => {
-    refused(await decide('hod2@x.in', ['CBSE10ENG01T00Q001'], 'approved'), /^Some of these questions are in a batch that was given to .+ to check\.$/);
+    refused(await decide('hod2@x.in', ['CBSE10ENG01T00Q001'], 'approved'), /^Some of these questions are not in a batch you were given\. Press Get questions\.$/); // someone else's: and it says nothing of who holds it
     expect((await decide('hod@x.in', ['CBSE10ENG01T00Q001'], 'approved')).error).toBeUndefined();
     expect((await decide('mod@x.in', ['CBSE08ENG01T00Q001'], 'approved')).error).toBeUndefined();
   });
@@ -865,7 +866,7 @@ describe('Get questions: giving batches to reviewers', () => {
     expect(await value('hod2@x.in', 'select games.claims_keepalive()')).not.toContain(batches.c12);
     expect((await value('hod2@x.in', 'select games.my_waiting()') as Json[]).filter((q) => q.batch_id === batches.c12)).toEqual([]);
     expect((await claim('hod@x.in', 'CBSE', 12, ['English'], 1)).claimed).toEqual([batches.c12]);
-    refused(await decide('hod2@x.in', ['CBSE12ENG01T00Q001'], 'approved'), /was given to/);
+    refused(await decide('hod2@x.in', ['CBSE12ENG01T00Q001'], 'approved'), /not in a batch you were given/);
     expect(await count('games.claims')).toBe(4);
   });
 
@@ -879,6 +880,49 @@ describe('Get questions: giving batches to reviewers', () => {
     await admin(`delete from games.claims where batch_id = '${allEnglish}'`);
     // Mathematics first for someone who picks it: the mixed batch has more of it
     expect((await claim('dee@x.in', 'CBSE', 7, ['Mathematics'], 1)).claimed).toEqual([mixed]);
+  });
+
+  it('gives at most three batches, however many are asked for', async () => {
+    await admin(`insert into games.team (email, role) values ('ned@x.in', 'member') on conflict (email) do update set role = 'member'`);
+    const made: string[] = [];
+    for (const who of ['ann@x.in', 'ben@x.in', 'dan@x.in', 'eve@x.in', 'fay@x.in']) made.push((await sent(who, [E(8, 'CBSE', `Cap test from ${who}`)]) as { batch_id: string }).batch_id);
+    const got = await claim('ned@x.in', 'CBSE', 12, [], 10);
+    expect(got.claimed).toHaveLength(3);
+    await admin('delete from games.claims where reviewer = $1', ['ned@x.in']);
+    await admin('delete from games.batches where batch_id = any($1)', [made]);
+  });
+
+  it('a person can\'t change what someone else decided, even in a batch they now hold', async () => {
+    await admin(`insert into games.team (email, role) values ('lou@x.in', 'member') on conflict (email) do update set role = 'member'`);
+    const dd = await sent('ben@x.in', [E(8, 'CBSE', 'Decided by one, held by another')]) as { batch_id: string; question_ids: string[] };
+    await admin(`insert into games.claims (batch_id, reviewer) values ($1, 'kim@x.in')`, [dd.batch_id]);
+    expect((await decide('kim@x.in', dd.question_ids, 'approved')).error).toBeUndefined();
+    await admin(`update games.claims set reviewer = 'lou@x.in', seen_at = now() where batch_id = $1`, [dd.batch_id]); // kim's hold lapsed and lou took it over
+    refused(await decide('lou@x.in', dd.question_ids, 'rejected', 'No.'), /not in a batch you were given/);
+    expect((await admin('select status from games.questions where question_id = $1', [dd.question_ids[0]]))[0].status).toBe('approved');
+    expect((await decide('kim@x.in', dd.question_ids, 'pending')).error).toBeUndefined(); // their own decision is still theirs to change
+    await admin('delete from games.batches where batch_id = $1', [dd.batch_id]);
+  });
+
+  it('renews a hold for at most three hours, then lets it lapse', async () => {
+    const held = await sent('ben@x.in', [E(8, 'CBSE', 'Held for hours')]) as { batch_id: string };
+    await admin(`insert into games.claims (batch_id, reviewer, claimed_at, seen_at) values ($1, 'kim@x.in', now() - interval '4 hours', now() - interval '1 minute')`, [held.batch_id]);
+    await value('kim@x.in', 'select games.claims_keepalive()');
+    expect((await admin('select seen_at < now() - interval \'30 seconds\' as old from games.claims where batch_id = $1', [held.batch_id]))[0].old).toBe(true); // not renewed
+    await admin('delete from games.batches where batch_id = $1', [held.batch_id]);
+  });
+
+  it('a question with no topic does not delete the unused topics of a chapter the list fixes', async () => {
+    await admin(`insert into games.chapters (chapter_id, board, class, subject, chapter_no, name) values ('CBSE06ENG01', 'CBSE', 6, 'English', 1, 'Prose') on conflict do nothing`);
+    await admin(`insert into games.topics (topic_id, chapter_id, topic_no, name, from_list) values ('CBSE06ENG01T01', 'CBSE06ENG01', 1, 'Poems', true) on conflict do nothing`);
+    refused(await send('ann@x.in', [Q('No topic here?', 'Answer', { chapter_id: 'CBSE06ENG01', topic_id: null, topic_no: null, topic: '', board: 'CBSE', class: 6, subject: 'English', chapter_no: 1, chapter: 'Prose' })]), /has no topic/);
+    expect(await count(`games.topics where chapter_id = 'CBSE06ENG01'`)).toBe(1);
+  });
+
+  it('the sign-in\'s name is taken once and never replaces the team\'s own', async () => {
+    await admin(`update games.team set name = 'Ann Real' where email = 'ann@x.in'`);
+    await value('ann@x.in', 'select games.my_role()', [], { name: 'Someone Else' });
+    expect((await admin(`select name from games.team where email = 'ann@x.in'`))[0].name).toBe('Ann Real');
   });
 
   it('the team page: HoDs and admins see what each person approved and rejected, last 7 days and all time; members and strangers do not', async () => {
