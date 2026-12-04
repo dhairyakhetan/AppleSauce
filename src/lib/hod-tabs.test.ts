@@ -1,30 +1,74 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: { rpc: vi.fn(), from: vi.fn(), storage: { from: vi.fn() }, auth: { getSession: vi.fn(), onAuthStateChange: vi.fn(), signOut: vi.fn() } },
 }));
 
-import { DEFAULT_TAB, TAB_KEYS, resolveTabKey, tabBadge, tabBadgeLabel } from '@/lib/hod-tabs';
+import { DEFAULT_TAB, TAB_ALIASES, TAB_GROUPS, TAB_KEYS, groupOfTab, resolveTabKey, tabBadge, tabBadgeLabel } from '@/lib/hod-tabs';
 import { normaliseDeskCounts } from '@/lib/hod-publish';
 import { TABS } from '@/pages/Hod';
 
 describe('HOD desk tabs', () => {
   it('are in the owner order, and the page lists exactly these tabs', () => {
-    expect(TAB_KEYS).toEqual(['needs-you', 'send-to-ai', 'ready', 'uploads', 'requests', 'live', 'assignments', 'verifiers', 'history', 'ai-trust', 'teacher-reviewers']);
+    expect(TAB_KEYS).toEqual(['needs-you', 'send-to-ai', 'ready', 'live', 'uploads', 'assignments', 'verifiers', 'ai-trust', 'teacher-reviewers', 'requests', 'history']);
     expect(TABS.map((t) => t.key)).toEqual([...TAB_KEYS]);
     expect(TABS.map((t) => t.label)).toEqual([
       'Needs you',
       'Send to AI',
       'Ready to go live',
-      'Uploads',
-      'Requests',
       'Live papers',
+      'Uploads',
       'Assignments',
       'Checkers',
-      'History',
       'AI trust',
       'Reviewers',
+      'Requests',
+      'History',
     ]);
+  });
+
+  it('keeps Needs you first and History last', () => {
+    expect(TAB_KEYS[0]).toBe('needs-you');
+    expect(TAB_KEYS[TAB_KEYS.length - 1]).toBe('history');
+    expect(TABS[0].key).toBe('needs-you');
+    expect(TABS[TABS.length - 1].key).toBe('history');
+  });
+
+  it('sorts every tab into one of three groups, in order, and no tab is missing or twice', () => {
+    expect(TAB_GROUPS.map((g) => g.label)).toEqual(['Paper checking', 'Teachers', 'Everyone']);
+    expect(TAB_GROUPS.map((g) => [...g.keys])).toEqual([
+      ['needs-you', 'send-to-ai', 'ready', 'live', 'uploads', 'assignments', 'verifiers', 'ai-trust'],
+      ['teacher-reviewers'],
+      ['requests', 'history'],
+    ]);
+    // Read group by group, the tabs come out in exactly the tab order: the row and the arrow keys agree.
+    expect(TAB_GROUPS.flatMap((g) => [...g.keys])).toEqual([...TAB_KEYS]);
+    expect(groupOfTab('ai-trust')?.label).toBe('Paper checking');
+    expect(groupOfTab('teacher-reviewers')?.label).toBe('Teachers');
+    expect(groupOfTab('history')?.label).toBe('Everyone');
+    expect(groupOfTab('nonsense')).toBeUndefined();
+  });
+
+  it('keeps every old ?tab= name working', () => {
+    for (const [alias, key] of Object.entries(TAB_ALIASES)) {
+      expect(TAB_KEYS).toContain(key);
+      expect(resolveTabKey(alias)).toBe(key);
+    }
+    expect(resolveTabKey('live-papers')).toBe('live');
+    expect(resolveTabKey('student-uploads')).toBe('uploads');
+    expect(resolveTabKey('ready-to-go-live')).toBe('ready');
+    expect(resolveTabKey('needs_you')).toBe('needs-you');
+  });
+
+  it('draws one labelled group per department inside the one scrolling row, with the labels out of the Tab order', () => {
+    const src = readFileSync('src/pages/Hod.tsx', 'utf8');
+    expect(src).toContain('TAB_GROUPS.map((g) =>');
+    expect(src).toContain('role="group" aria-label={g.label}');
+    expect(src).toMatch(/<span\s+aria-hidden\s+className="[^"]*rounded-full[^"]*"\s*>\s*\{g\.label\}/);
+    // No raw colours or white backgrounds in the pill, so it works in dark mode too.
+    const pill = src.slice(src.indexOf('{g.label}') - 400, src.indexOf('{g.label}'));
+    expect(pill).not.toMatch(/#[0-9a-fA-F]{3,6}|bg-white/);
   });
 
   it('opens on Needs you by default and for anything unknown', () => {

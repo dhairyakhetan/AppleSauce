@@ -3,6 +3,41 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-168",
+    pr: 168,
+    date: "2026-12-04",
+    title: "HOD desk: tabs grouped by department, in a new order",
+    summary: "The tab row on the HOD desk now has a small label in front of each group, so it is clear which department a tab belongs to. The tabs are also in a new order.",
+    area: "hod",
+    audience: "hod",
+    popup: true,
+    features: [
+      {
+        title: "Tabs grouped under Paper checking, Teachers and Everyone",
+        body: "Each group of tabs has a small label in front of it. Needs you is still first and still opens by default. History is now the last tab.",
+        steps: [
+          "Open the HOD desk.",
+          "Look along the row of tabs: Paper checking, then Teachers, then Everyone.",
+          "Tap a tab as before, or use the left and right arrow keys to move along the row in the new order.",
+        ],
+        where: "HOD desk, the row of tabs at the top",
+        cta: { label: "Open the HOD desk", to: "/hod" },
+        mockup: {
+          kind: "list",
+          title: "HOD desk tabs",
+          lines: ["Paper checking: Needs you, Send to AI, Ready to go live", "Teachers: Reviewers", "Everyone: Requests, History"],
+          action: "Open",
+        },
+      },
+    ],
+    fixes: [
+      "Eleven tabs sat in one row with nothing to say which department each belonged to. Now small labels name the group in front of its tabs.",
+      "Requests and History sat in the middle of the paper tabs. Now Requests and History are together at the end, with History last.",
+      "The Reviewers tab was lost among the paper tabs. Now it has its own Teachers group.",
+      "On a first visit, the row of tabs could slide out of place while the What's new pop-up was open. Now it stays where it is.",
+    ],
+  },
+  {
     id: "pr-165",
     pr: 165,
     date: "2026-12-04",
