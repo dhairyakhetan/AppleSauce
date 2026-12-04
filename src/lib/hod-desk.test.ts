@@ -10,6 +10,7 @@ import {
   capUnassigned,
   historyView,
   marksTextInvalid,
+  questionHasContent,
   requestWouldBeDropped,
   UNASSIGNED_SHOWN,
 } from '@/lib/hod-desk';
@@ -194,5 +195,21 @@ describe('20261011140000 hod_desk_fixes', () => {
     expect(s).toMatch(/revoke all on function %s from public, anon, authenticated/);
     expect(s).toMatch(/has_function_privilege\('anon'/);
     expect(s).not.toMatch(/drop function/i);
+  });
+});
+
+describe('Pass and Save need content, not just a body (Question VII, 4 Dec 2026)', () => {
+  it('a question with an empty body but sub-part options can be passed', () => {
+    const options = [{ label: 'a', text: 'fitfully' }, { label: 'b', text: 'customers' }];
+    expect(questionHasContent({ body: '', instructions: 'Make sentences with the following words', options })).toBe(true);
+    expect(questionHasContent({ body: '   ', instructions: null, options_raw: options })).toBe(true);
+  });
+  it('words alone, or instructions alone, are enough', () => {
+    expect(questionHasContent({ body: 'What is 2 + 2?' })).toBe(true);
+    expect(questionHasContent({ body: '', instructions: 'Answer all questions.' })).toBe(true);
+  });
+  it('a question with no words, no instructions and no options still cannot be passed', () => {
+    expect(questionHasContent({ body: '  ', instructions: '', options: [], options_raw: null })).toBe(false);
+    expect(questionHasContent({ body: '' })).toBe(false);
   });
 });

@@ -3,6 +3,21 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-163",
+    pr: 163,
+    date: "2026-12-04",
+    title: "Fix: questions with lettered parts can be passed again",
+    summary: "On the HOD desk, a question such as \"Make sentences with the following words\" with parts a) to d) could not be passed or edited. Now it can.",
+    area: "hod",
+    audience: "hod",
+    features: [],
+    fixes: [
+      "A question whose lead-in line and lettered parts were kept as instructions and options had no main text, so Pass was greyed out. Now Pass works whenever the question has words, instructions or options.",
+      "The Fix box would not save changes to the options of that kind of question. Now it saves when the question has words or at least one option.",
+      "A question with nothing at all in it still cannot be passed, and the note under it now says so.",
+    ],
+  },
+  {
     id: "pr-162",
     pr: 162,
     date: "2026-11-30",

@@ -48,6 +48,9 @@ export function QuestionFixForm({
   const [opts, setOpts] = useState(() => toEditable(target.options));
   const [optsUndo, setOptsUndo] = useState<EditableOption[] | null>(null);
   const marksInvalid = marksTextInvalid(marks);
+  // Words OR at least one option / sub-part: a question like "Make sentences with: a) ... d) ..." keeps its lines as
+  // options and has an empty body, and must still be saveable (owner, 4 Dec 2026: "I can't edit the options").
+  const nothingToSave = !body.trim() && opts.length === 0;
 
   function build(then: (changes: Record<string, unknown>) => void) {
     const built = buildQuestionChanges(target, { body, number, marks, options: opts });
@@ -116,11 +119,11 @@ export function QuestionFixForm({
         </p>
       ) : null}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button type="button" className={cn(actionToneClass('brand'), 'h-[46.5px]')} disabled={busy || marksInvalid || !body.trim()} onClick={() => build(onSave)}>
+        <button type="button" className={cn(actionToneClass('brand'), 'h-[46.5px]')} disabled={busy || marksInvalid || nothingToSave} onClick={() => build(onSave)}>
           {busy ? 'Saving...' : primaryLabel}
         </button>
         {secondary ? (
-          <button type="button" className={actionToneClass('dark')} disabled={busy || marksInvalid || !body.trim()} onClick={() => build(secondary.onSave)}>
+          <button type="button" className={actionToneClass('dark')} disabled={busy || marksInvalid || nothingToSave} onClick={() => build(secondary.onSave)}>
             {secondary.label}
           </button>
         ) : null}
