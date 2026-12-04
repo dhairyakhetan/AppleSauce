@@ -345,6 +345,18 @@ npx tsc -b        # NOT --noEmit, see gotchas
 npx eslint .
 ```
 
+Other commands you will want:
+
+```bash
+npx vitest run src/lib/site-updates.test.ts   # one test file (add -t "name" for one test); npm test already skips .claude/
+npm run dev                                   # vite dev server
+npm run e2e                                   # Playwright, /games pages only, on port 4181, dummy mode, no keys needed
+```
+
+`npm run build` is not a plain vite build: `prebuild` first runs `generate-blog-nav`, `generate-figure-dimensions`,
+`generate-locality-pages` and `generate-sitemap` (the sitemap reads Supabase and exits non-zero without keys), and
+`postbuild` runs `scripts/prerender.ts`. In a fresh worktree use the placeholder `npx vite build` line below.
+
 **Decided on purpose (13 Nov 2026):** vitest 5 (needs vite 6 or newer) and vite 8 are **not** upgraded. The
 remaining `npm audit` warnings for those are developer-tool-only (the test runner), never what students see.
 Only safe upgrades go in; each in its own pull request.

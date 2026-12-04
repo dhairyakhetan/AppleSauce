@@ -12,7 +12,9 @@ A platform to find quality tuition teachers in Kolkata. Pick your subject, grade
 > | `origin` | `kushalsethia/Shikshaq` | **LIVE.** Real users. Source of truth. |
 > | `kanitest` | `kaxx4/shikshaqkanitest` | **TEST.** Vercel preview deploy. |
 >
-> Commit once, then `npm run push:all` sends the same commit to both.
+> **Out of date:** `npm run push:all` and the `shikshaq-2.0` branch are legacy, do not run them.
+> Work happens on a short branch and reaches `main` only as a pull request the owner merges
+> (see [CLAUDE.md](CLAUDE.md), "Remotes and branches"). The test remote is mirrored separately.
 > A fresh clone only has `origin` - run `npm run remotes:setup` to add the other.
 >
 > The test site differs from the live site **only by environment variables**,

@@ -3,6 +3,20 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-164",
+    pr: 164,
+    date: "2026-12-04",
+    title: "Working notes brought up to date",
+    summary: "The notes that guide anyone working on the site now list the everyday commands, and no longer point people to an old way of publishing.",
+    area: "site",
+    audience: "team",
+    features: [],
+    fixes: [
+      "The notes did not say how to run a single test or the browser tests. Now they do.",
+      "The first page of the project still told people to use an old publishing command that must not be used. Now it says so.",
+    ],
+  },
+  {
     id: "pr-163",
     pr: 163,
     date: "2026-12-04",
