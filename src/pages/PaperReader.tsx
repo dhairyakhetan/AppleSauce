@@ -672,7 +672,7 @@ export default function PaperReader() {
             block didn't exist before. Copy is subject-scoped, built from the
             paper's own subject, never hardcoded. */}
         <div className="pr-hide-print mt-6 rounded-[24px] bg-brand p-[18px]">
-          <p className="font-display text-[17px] font-extrabold tracking-[-0.03em] text-[#1F1F1F]">
+          <p className="font-display text-[17px] font-extrabold tracking-[-0.03em] text-brand-foreground">
             Need a tutor for {paper.subject}?
           </p>
           <Link

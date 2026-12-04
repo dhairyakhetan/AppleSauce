@@ -122,7 +122,7 @@ export function PartCard({
       data-focused={focused ? 'true' : undefined}
       onClick={calm ? onFocus : undefined}
       className={cn(
-        'mb-3 shrink-0 rounded-[10px] bg-white transition-shadow duration-150',
+        'light-island mb-3 shrink-0 rounded-[10px] bg-white transition-shadow duration-150',
         // Always outlined in the brand colour, so the eye lands on the checked part among the calm rest; editing adds a soft ring.
         calm ? 'cursor-pointer border-2 border-warm-hairline' : 'border-2 border-brand',
         mode !== 'read' && 'ring-2 ring-brand/30',

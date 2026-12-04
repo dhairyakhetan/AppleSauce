@@ -60,6 +60,7 @@ const LITERAL_VAR_TOKENS = [
   'indigo-link-on-dark',
   'facet-destructive',
   'surface-panel-light',
+  'surface-raised',
 ];
 
 /** Tailwind's default scale. tailwind.config.ts does not override `opacity`. */

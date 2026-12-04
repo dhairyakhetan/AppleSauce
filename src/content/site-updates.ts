@@ -3,6 +3,21 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-167",
+    pr: 167,
+    date: "2026-12-04",
+    title: "Dark mode: white boxes made ready",
+    summary: "A few white boxes on the checker screens would have clashed with dark mode. They are now ready for it, and nothing changes in the light look.",
+    area: "site",
+    audience: "team",
+    features: [],
+    fixes: [
+      "White buttons and small number badges on the checker screens used to stay bright white next to light text in dark mode. Now they turn a soft dark grey there, and stay white in the light look.",
+      "The question paper panels used to risk light words on a white sheet in dark mode. Now they stay printed-paper white with dark words in both looks.",
+      "The Need a tutor box on a paper page used a fixed near-black for its words. Now it uses the brand ink colour, so it reads well in both looks.",
+    ],
+  },
+  {
     id: "pr-169",
     pr: 169,
     date: "2026-12-04",

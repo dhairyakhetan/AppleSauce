@@ -3,7 +3,14 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
+  /* `.light-island` (dark mode, 4 Dec 2026): a sheet that is deliberately
+     printed-paper white in BOTH themes (the checker's question panels and
+     diagram frames). It re-declares every light token on its own element, so
+     everything inside reads the light values: dark ink on the white sheet, not
+     the dark theme's light text. It is the same block as `:root`, so there is
+     one list to keep, not two. In light mode it changes nothing. */
+  :root,
+  .light-island {
     /* ---- Warm neutral ground (VISUAL_LANGUAGE.md §2.1) --------------------
        Every neutral is warm. Pure white appears ONLY as text on saturated
        fills. These HSL triples are tuned so they round-trip to the exact
@@ -257,6 +264,11 @@
     --indigo-link-on-dark: #8B93FF; /* Papers-mode link color on dark surfaces */
     --facet-destructive: #E5484D;   /* admin/search-facet error red — see note above, NOT the same as --destructive */
     --surface-panel-light: #F4EEE7; /* light warm panel fill — see note above, NOT the same as --panel-dark */
+    /* A pure-white chip, button or badge that sits RAISED on a cream or grey
+       surface (`bg-surface-raised`). Light: exactly #FFFFFF, what `bg-white`
+       was, so the light site is unchanged. Dark: a step above the card.
+       Literal hex, so no /opacity modifier (see opacity-modifiers.test.ts). */
+    --surface-raised: #FFFFFF;
 
     /* Fonts */
     --font-sans: 'Geist', system-ui, -apple-system, sans-serif;
@@ -366,6 +378,7 @@
     --success-subtle-text: #8FD19E;
     --error-secondary-text: #A1A3AB;
     --surface-panel-light: #222327;
+    --surface-raised: #2A2B30;           /* 11:1 for the page ink; lighter than card and muted */
 
     /* Shadows: an ink ring vanishes on a dark page, so the ring becomes a
        faint light hairline and the drop a deeper black. Same family, same
@@ -445,6 +458,16 @@
 
   .dark .text-brand-blue {
     color: var(--indigo-link-on-dark);
+  }
+
+  /* On a white sheet the light-island keeps the deep indigo (the pale one is
+     2.9:1 on white) and the ink the sheet's own text inherits. */
+  .dark .light-island {
+    color-scheme: light;
+    color: hsl(var(--foreground));
+  }
+  .dark .light-island .text-brand-blue {
+    color: hsl(var(--brand-blue));
   }
 
 }
