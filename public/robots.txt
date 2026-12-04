@@ -23,6 +23,18 @@ Disallow: /select-role
 Disallow: /teacher-terms-agreement
 Disallow: /signup-success
 
+# Staff and team screens (checker, HOD desk, teacher review, games). Kept in step
+# with src/lib/staff-routes.ts by src/lib/staff-routes.test.ts; the same pages
+# also carry a noindex tag at runtime (StaffNoIndex).
+Disallow: /checker
+Disallow: /checker/*
+Disallow: /hod
+Disallow: /hod/*
+Disallow: /teacher-review
+Disallow: /teacher-review/*
+Disallow: /games
+Disallow: /games/*
+
 # Block the application form itself (no unique searchable content, thin/duplicate
 # risk vs. /join which already ranks for "join as tuition teacher" intent) —
 # still reachable and crawlable via /join's link, just not indexed standalone.

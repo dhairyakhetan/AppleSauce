@@ -3,6 +3,21 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-166",
+    pr: 166,
+    date: "2026-12-04",
+    title: "Search engines: staff pages hidden, public pages described properly",
+    summary: "Staff screens are now kept out of search results, and the About, Contact, Join, Help, Privacy, Terms, Recommend a teacher and Submit a paper pages, plus every reading article, now show their own title and summary when shared or found in search.",
+    area: "site",
+    audience: "team",
+    features: [],
+    fixes: [
+      "The checker, HOD desk, teacher review and games screens could be found by search engines. Now they are blocked and marked as not for search.",
+      "Sharing the About, Contact, Join, Help, Privacy, Terms, Recommend a teacher or Submit a paper page showed the home page's title and summary. Now each page shows its own.",
+      "Sharing a reading article showed the home page's title and summary to apps that do not run the site. Now each article shows its own.",
+    ],
+  },
+  {
     id: "pr-167",
     pr: 167,
     date: "2026-12-04",

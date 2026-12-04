@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { WhatsAppIcon } from '@/components/BrandIcons';
 import { getWhatsAppLink } from '@/utils/whatsapp';
 import { usePageMeta } from '@/hooks/usePageMeta';
+import { ROUTE_META } from '@/content/route-meta';
 import { supabase } from '@/integrations/supabase/client';
 import { logger } from '@/utils/logger';
 import { SUBJECTS, CLASSES, BOARDS } from '@/utils/searchFacets';
@@ -43,10 +44,7 @@ const BUCKET = 'paper-submissions';
 type Stage = 'form' | 'sending' | 'done' | 'fallback';
 
 export default function SubmitPaper() {
-  usePageMeta(
-    'Submit a Past Paper from Your School | Shikshaq',
-    'Upload a question paper from your school so the next batch can revise from it. We check it and credit your school.',
-  );
+  usePageMeta(ROUTE_META.submitPaper.title, ROUTE_META.submitPaper.description);
 
   const fileInput = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);

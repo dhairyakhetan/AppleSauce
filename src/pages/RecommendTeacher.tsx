@@ -6,6 +6,7 @@ import { useRequireRole } from '@/hooks/use-require-role';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { usePageMeta } from '@/hooks/usePageMeta';
+import { ROUTE_META } from '@/content/route-meta';
 import { logger } from '@/utils/logger';
 import { Button } from '@/components/ui/button';
 import { Field, FieldInput, FieldSelect, FieldTextarea, useBlurValidation } from '@/components/ui/field';
@@ -25,10 +26,7 @@ const recommendSchema = z.object({
 });
 
 export default function RecommendTeacher() {
-  usePageMeta(
-    'Recommend a Tuition Teacher in Kolkata | Shikshaq',
-    'Know a great tuition teacher in Kolkata? Recommend them to Shikshaq so other students and parents can find them. Free to submit, takes under a minute.'
-  );
+  usePageMeta(ROUTE_META.recommendTeacher.title, ROUTE_META.recommendTeacher.description);
 
   const navigate = useNavigate();
   const { user, profile } = useAuth();
