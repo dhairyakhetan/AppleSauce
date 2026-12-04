@@ -8,23 +8,49 @@ import type { HodDeskCounts } from '@/lib/hod-publish';
 import { requestsBadgeLabel } from '@/lib/fix-requests';
 import { UNASSIGNED_SHOWN } from '@/lib/hod-desk';
 
+/**
+ * The tab order (owner, 4 Dec 2026): Needs you first, then the paper route in the order a paper travels, then the
+ * people tabs, then Requests, with History last. The row and the arrow keys both follow this order.
+ */
 export const TAB_KEYS = [
   'needs-you',
   'send-to-ai',
   'ready',
-  'uploads',
-  'requests',
   'live',
+  'uploads',
   'assignments',
   'verifiers',
-  'history',
   'ai-trust',
   'teacher-reviewers',
+  'requests',
+  'history',
 ] as const;
 
 export type TabKey = (typeof TAB_KEYS)[number];
 
 export const DEFAULT_TAB: TabKey = 'needs-you';
+
+export interface TabGroup {
+  id: string;
+  /** The small pill drawn in front of the group's tabs. */
+  label: string;
+  keys: readonly TabKey[];
+}
+
+/**
+ * Which department each tab belongs to (owner, 4 Dec 2026). The groups sit side by side in the same scrolling row,
+ * each with a quiet pill in front of its tabs. Read in order, the keys of all groups are exactly TAB_KEYS.
+ */
+export const TAB_GROUPS: readonly TabGroup[] = [
+  { id: 'paper-checking', label: 'Paper checking', keys: ['needs-you', 'send-to-ai', 'ready', 'live', 'uploads', 'assignments', 'verifiers', 'ai-trust'] },
+  { id: 'teachers', label: 'Teachers', keys: ['teacher-reviewers'] },
+  { id: 'everyone', label: 'Everyone', keys: ['requests', 'history'] },
+];
+
+/** The group a tab belongs to, or undefined for a key that is not a tab. */
+export function groupOfTab(key: string): TabGroup | undefined {
+  return TAB_GROUPS.find((g) => (g.keys as readonly string[]).includes(key));
+}
 
 /** Old links keep working: ?tab=escalated is Needs you. */
 export const TAB_ALIASES: Record<string, TabKey> = {

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { FeedbackModal } from '@/components/FeedbackModal';
 import { usePageMeta } from '@/hooks/usePageMeta';
+import { ROUTE_META } from '@/content/route-meta';
 import { FAQSchema, type FAQItem } from '@/components/FAQSchema';
 import { HelpFaqStack, type HelpFaqQuestion } from '@/components/help/HelpFaqStack';
 import { useHelpTopics, topicToGuideBody } from '@/hooks/useHelpTopics';
@@ -44,10 +45,7 @@ const HELP_FAQS: HelpFaqQuestion[] = [
 const HELP_FAQS_SCHEMA: FAQItem[] = HELP_FAQS.map(({ question, answer }) => ({ question, answer }));
 
 export default function Help() {
-  usePageMeta(
-    'Help, Contact and Common Questions | Shikshaq',
-    'Need help finding a tuition teacher in Kolkata? Contact the Shikshaq team on WhatsApp or email, and learn how our free tutor matching works.'
-  );
+  usePageMeta(ROUTE_META.more.title, ROUTE_META.more.description);
 
   const topics = useHelpTopics();
   const [feedbackOpen, setFeedbackOpen] = useState(false);

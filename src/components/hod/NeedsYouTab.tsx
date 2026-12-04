@@ -29,7 +29,7 @@ import {
 import { canSendToAi, reasonProblem, sendFailureWords, sentLine } from '@/lib/hod-send-to-ai';
 import { cn } from '@/lib/utils';
 import { loadGate } from '@/lib/verifier-papers';
-import { NEEDS_SORTS, nextNeedsPaper, sortNeedsPapers, type NeedsSort } from '@/lib/hod-desk';
+import { NEEDS_SORTS, nextNeedsPaper, questionHasContent, sortNeedsPapers, type NeedsSort } from '@/lib/hod-desk';
 
 /* "Needs you": the questions only an HOD can settle, grouped by paper. The list
    shows each paper with how many are waiting and where it is on the route. Open a
@@ -362,7 +362,7 @@ function QuestionCard({
             <button
               type="button"
               className={cn(actionToneClass('brand'), 'h-[46.5px]')}
-              disabled={busy || !q.body.trim()}
+              disabled={busy || !questionHasContent(q)}
               onClick={() => (goesLiveOnPass ? setPanel('golive') : void run(() => api.setQuestionState(q.id, 'pass'), `Question ${label} passed.`, passUndo))}
             >
               {busy ? 'Saving...' : 'Pass'}
@@ -464,8 +464,8 @@ function QuestionCard({
           This question is already on the live site, so only an admin can change its words. {paperLive ? 'You can pass it or send it back to the students.' : 'You can pass it, send it back to the students, or leave it out.'}
         </p>
       ) : null}
-      {panel === null && !q.body.trim() ? (
-        <p className="mt-2 text-[12px] text-warm-meta">Pass is off because this question has no text. Fix it to add the words, or leave it out.</p>
+      {panel === null && !questionHasContent(q) ? (
+        <p className="mt-2 text-[12px] text-warm-meta">Pass is off because this question has no text, instructions or options. Fix it to add the words, or leave it out.</p>
       ) : null}
       {panel === null && q.review_bucket !== 'escalated' ? (
         <p className="mt-2 text-[12px] text-warm-meta">A student did not send this one up, so it cannot go back to them. {paperLive ? 'Pass it or fix it.' : 'Pass it, fix it or leave it out.'}</p>

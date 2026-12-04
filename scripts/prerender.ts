@@ -52,6 +52,7 @@ import { LOCALITY_PAGES } from '../src/content/locality-pages.generated';
 import { ROUTE_META, blogDescription } from '../src/content/route-meta';
 import { BLOG_ARTICLES, BLOG_PATH, BLOG_SUBJECT_NAMES, BLOG_SUBJECTS } from '../src/content/blog';
 import { FAQ_ITEMS } from '../src/content/faq-items';
+import { staticPageMetas } from '../src/lib/static-page-meta';
 import { SITE_UPDATES } from '../src/content/site-updates';
 import { PUBLIC_VIEWER, visibleUpdates } from '../src/lib/site-updates';
 import { DEFAULT_TITLE, DEFAULT_DESCRIPTION } from '../src/lib/seo-defaults';
@@ -1006,6 +1007,30 @@ function siteRoutes(
       links(BLOG_ARTICLES.map((a) => ({ href: `${BLOG_PATH}/${a.slug}`, label: a.title }))),
     ].join(''),
   });
+
+  /* The sitemap's static pages and every blog article: their own title,
+     description and canonical instead of the neutral shell's home copy. The
+     strings come from the pure staticPageMetas() (same source the pages use at
+     runtime), and the body is only that same public copy, a heading, the
+     description and a way back, so nothing here can carry question text or a
+     contact. Anon key only, as everywhere in this file. */
+  for (const m of staticPageMetas()) {
+    write(m.path, {
+      title: m.title,
+      description: m.description,
+      schemas: [
+        generateBreadcrumbSchema(
+          [{ name: 'Home', url: '/' }, ...m.trail.map(([name, url]) => ({ name, url }))],
+          `${SITE_URL}${m.path}#breadcrumb`,
+        ),
+      ],
+      body: [
+        `<h1>${esc(m.heading)}</h1>`,
+        `<p>${esc(m.description)}</p>`,
+        links([{ href: '/', label: 'Shikshaq home' }, ...(m.path.startsWith(`${BLOG_PATH}/`) ? [{ href: BLOG_PATH, label: 'All reading' }] : [])]),
+      ].join(''),
+    });
+  }
 
   return count;
 }

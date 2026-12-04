@@ -134,6 +134,58 @@ describe('what is sent with them', () => {
   });
 });
 
+describe('the paper-page drop-off funnel', () => {
+  it('forwards the gate and tutor-link events under their own names', () => {
+    mirrorSignal('paper_gate_shown', { subject: 'Maths' });
+    mirrorSignal('paper_gate_signin_clicked', { subject: 'Maths' });
+    mirrorSignal('paper_tutor_link_clicked', { subject: 'Maths', placement: 'top' });
+
+    expect(events().map((c) => c[1])).toEqual([
+      'paper_gate_shown',
+      'paper_gate_signin_clicked',
+      'paper_tutor_link_clicked',
+    ]);
+  });
+
+  it('sends the subject, and for the tutor link which of the three places it sat', () => {
+    mirrorSignal('paper_gate_shown', { subject: 'Maths' });
+    mirrorSignal('paper_tutor_link_clicked', { subject: 'Physics', placement: 'gate' });
+
+    expect(events()[0][2]).toEqual({ subject: 'Maths' });
+    expect(events()[1][2]).toEqual({ subject: 'Physics', placement: 'gate' });
+  });
+
+  it('never sends a title, id, path or name even when a caller passes them', () => {
+    /* The paper's id would otherwise ride out as teacher_slug. */
+    mirrorSignal('paper_gate_shown', {
+      subject: 'Maths',
+      id: 'a1b2c3',
+      title: 'Some School Class X Maths 2019',
+      path: '/past-papers/a1b2c3',
+      name: 'A Real Person',
+      query: 'maths tutor near me',
+    });
+
+    expect(events()[0][2]).toEqual({ subject: 'Maths' });
+  });
+
+  it('drops a placement that is not one of the three known words', () => {
+    mirrorSignal('paper_tutor_link_clicked', { subject: 'Maths', placement: 'somewhere else' as never });
+    expect(events()[0][2]).toEqual({ subject: 'Maths' });
+  });
+
+  it('does not dedupe: each press is a press', () => {
+    mirrorSignal('paper_tutor_link_clicked', { subject: 'Maths', placement: 'top' });
+    mirrorSignal('paper_tutor_link_clicked', { subject: 'Maths', placement: 'top' });
+    expect(events()).toHaveLength(2);
+  });
+
+  it('does not tag Clarity with a teacher, since there is none', () => {
+    mirrorSignal('paper_tutor_link_clicked', { subject: 'Maths', placement: 'top' });
+    expect(clarity).not.toHaveBeenCalled();
+  });
+});
+
 describe('counting a visit once', () => {
   it('counts one teacher once per session however many times it remounts', () => {
     mirrorSignal('teacher_viewed', { id: 'same-teacher' });

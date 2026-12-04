@@ -317,7 +317,6 @@ Also worth knowing (lower in priority): `src/components/Chatbot.tsx` line 307 cl
 - `VISUAL_UPGRADE_PLAN.md` — Log of the overnight visual upgrade passes on 2026-08-16: reference-to-file mapping, the agent split, the admin scope override, audit findings and the second pass results.
 - `WAVE2_INSPO.md` — Notes on five inspiration screenshots (saved under docs/wave2-inspo) and how each was or was not applied to the UI.
 - `api/chat.ts` — Vercel serverless handler for the Shikshaq chatbot. Calls Google Gemini with a FAQ-based system prompt, tries a fallback list of models, and looks up up to 3 real teachers in Supabase when the message asks for a teacher 
-<<<<<<< Updated upstream
 - `check_teachers_sync_status.sql` — read-only diagnostic queries comparing public."Shikshaqmine" with public.teachers_list by slug and by key fields, with a summary count query.
 - `check_view_security.sql` — read-only queries on pg_views and pg_proc for the teacher_upvote_stats view and functions whose names contain teacher_upvote.
 - `components.json` — shadcn/ui configuration: style default, rsc false, tsx true, tailwind config and CSS paths, baseColor slate, and path aliases (@/components, @/lib, @/hooks, @/components/ui).
@@ -328,7 +327,6 @@ Also worth knowing (lower in priority): `src/components/Chatbot.tsx` line 307 cl
 - `docs/archive/REDESIGN_STATUS.md` — Status of the Claude-design-handoff redesign on branch `redesign/handoff-v1`: decisions made, data deliberately not shown, open items (Browse data layer, canonicals, legal review, verification docs), traps, and the fidel
 - `docs/SEO_STRATEGY.md` — Prepared SEO strategy: traffic clusters, the recommendation of 8 locality pages instead of 300, per-school and per-board past-paper tiers, cannibalisation decisions, measurement plan and 90-day roadmap. Strategy doc, no 
 - `docs/SUPABASE_RUNBOOK.md` — Runbook for Supabase migrations and security: which migrations are applied, the pending rehearsal file, the `RUN_THIS_LAST.sql` steps, the anon-access closures, retention and quota steps, and deliberately manual items. O
-=======
 - `check_teachers_sync_status.sql` — Four read-only queries comparing the `Shikshaqmine` table with `teachers_list` by slug and by name, plus summary counts and a detailed mismatch report.
 - `check_view_security.sql` — Read-only queries showing the definition of the `teacher_upvote_stats` view and functions whose name matches `%teacher_upvote%`.
 - `components.json` — shadcn/ui config: style default, tsx on, Tailwind config and `src/index.css` paths, aliases `@/components`, `@/lib/utils`, `@/components/ui`, `@/lib`, `@/hooks`.
@@ -341,7 +339,6 @@ Also worth knowing (lower in priority): `src/components/Chatbot.tsx` line 307 cl
 - `docs/REDESIGN_STATUS.md` — Status of the `redesign/handoff-v1` redesign against a Claude design handoff: design decisions, data that is deliberately not shown, the 10 "still open" items, traps, verified state, and a fidelity sweep against mockups. Defines no code itself; it points at `src/lib/utils.ts`, `src/lib/teachers.ts`, `src/lib/canonical.ts`, `src/utils/subjectMapping.ts`, `src/pages/Sandbox.tsx`, `src/lib/intent/...`, `tailwind.config.ts`.
 - `docs/SEO_STRATEGY.md` — A 90-day SEO strategy: the three traffic clusters, 8 locality pages (not 300), per-school and per-board/class/subject past-paper tiers, cannibalisation decisions (Commerce, Science, Social Studies), measurement plan and roadmap. Names `src/content/subject-seo.ts`, `src/utils/structuredDataGenerators.ts`, `src/utils/subjectMapping.ts`, `scripts/generate-sitemap.ts`, `PastPapers.tsx`.
 - `docs/SUPABASE_RUNBOOK.md` — What is still to run against the database (migration state as of 8 Oct 2026, `supabase/RUN_THIS_LAST.sql`, the three read-only diagnostics), why the 2026-09-18 security fixes were urgent, the quota-enforcement rule (leave off), and items that are deliberately not migrations (Google-only sign-in, `updated_at` columns, canary teacher rows, the `home_facet_counts()` gap).
->>>>>>> Stashed changes
 - `docs/audits/frontend-stress-20261004.md` — dated (2026-10-04) front-end stress test report: routes walked at 375, 768 and 1440 px, measured overflow, tap targets, console errors and Supabase requests. Lists six fixes, plumbing findings, owner-left items and route
 - `eslint.config.js` — Flat ESLint config for ts/tsx using js, typescript-eslint, react-hooks and react-refresh rules; ignores dist, .claude, node_modules, dist-livecheck; `no-explicit-any` set to warn.
 - `index.html` — Vite HTML template: loads GTM (deferred), gtag, Microsoft Clarity, Google Fonts (Geist and Archivo), the default meta/OG/Twitter tags and two JSON-LD blocks; mounts `#root` and `/src/main.tsx`. Exports nothing.

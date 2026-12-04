@@ -62,17 +62,17 @@ const COLUMNS: AdminTableColumn[] = [
 const ROWS: AdminTableRow[] = [
   {
     id: 'a',
-    cells: ['Sandbox Row A', 'Maths, Physics · 9–10', 'Ballygunge', <AdminStatusPill key="s" status="pending" label="Docs in" />],
+    cells: ['Sandbox Row A', 'Maths, Physics · 9 to 10', 'Ballygunge', <AdminStatusPill key="s" status="pending" label="Docs in" />],
     actions: [{ label: 'Review', tone: 'primary', onClick: () => {} }],
   },
   {
     id: 'b',
-    cells: ['Sandbox Row B', 'English · 6–10', 'Salt Lake', <AdminStatusPill key="s" status="hidden" label="No degree" />],
+    cells: ['Sandbox Row B', 'English · 6 to 10', 'Salt Lake', <AdminStatusPill key="s" status="hidden" label="No degree" />],
     actions: [{ label: 'Review', tone: 'primary', onClick: () => {} }],
   },
   {
     id: 'c',
-    cells: ['Sandbox Row C', 'Accounts · 11–12', 'Behala', <AdminStatusPill key="s" status="live" label="Approved" />],
+    cells: ['Sandbox Row C', 'Accounts · 11 to 12', 'Behala', <AdminStatusPill key="s" status="live" label="Approved" />],
     actions: [{ label: 'Review', tone: 'primary', onClick: () => {} }],
   },
 ];

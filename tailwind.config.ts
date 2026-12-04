@@ -142,6 +142,7 @@ export default {
         "indigo-link-on-dark": "var(--indigo-link-on-dark)",
         "facet-destructive": "var(--facet-destructive)",
         "surface-panel-light": "var(--surface-panel-light)",
+        "surface-raised": "var(--surface-raised)",
 
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",

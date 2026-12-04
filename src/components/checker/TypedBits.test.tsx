@@ -352,6 +352,7 @@ describe('the whole question is shown, with the checked part as the one card', (
       expect(html).not.toMatch(/\bborder border-/);
       expect(html).not.toContain('border-2 ');
       expect(html).not.toContain('bg-white');
+      expect(html).not.toContain('bg-surface-raised');
       expect(html).not.toContain('bg-brand-subtle');
     }
     // A thin rule at the left, not a box, and a short label only when the words do not carry it.

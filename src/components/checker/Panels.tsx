@@ -188,7 +188,7 @@ export function PrintedFrame({
       <div
         data-tour={tourId}
         className={cn(
-          'flex min-w-0 flex-col bg-white dark:bg-card',
+          'light-island flex min-w-0 flex-col bg-white',
           tile ? 'min-h-0 flex-1 gap-2 rounded-[8px] p-2' : 'gap-2.5 rounded-[10px] p-2 sm:p-2.5',
           bodyClass,
         )}

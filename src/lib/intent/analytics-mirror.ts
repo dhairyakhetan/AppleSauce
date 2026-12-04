@@ -36,7 +36,7 @@
  * retention policy -- this path should stay boring.
  */
 
-import type { SignalKind, SignalPayload } from './types';
+import { TUTOR_LINK_PLACEMENTS, type SignalKind, type SignalPayload } from './types';
 
 /**
  * The kinds worth a GA4 event, and the event name each one sends under.
@@ -54,6 +54,11 @@ const MIRRORED: Partial<Record<SignalKind, string>> = {
   teacher_saved: 'teacher_saved',
   contact_started: 'contact_started',
   contact_completed: 'contact_completed',
+  /* The paper-page drop-off funnel: the sign-in sheet appeared, the visitor
+     pressed sign in, or pressed a tutor link. Subject (and which link) only. */
+  paper_gate_shown: 'paper_gate_shown',
+  paper_gate_signin_clicked: 'paper_gate_signin_clicked',
+  paper_tutor_link_clicked: 'paper_tutor_link_clicked',
 };
 
 /**
@@ -94,11 +99,34 @@ function primary(value: unknown): string | undefined {
   return trimmed.slice(0, MAX_PARAM);
 }
 
-function paramsFor(payload: SignalPayload): Record<string, string> {
+/**
+ * Kinds that send a subject (and, for the tutor link, which place it sat) and
+ * nothing else. A paper's id would otherwise ride out as `teacher_slug`, and a
+ * future caller that adds an area or a board should not be able to widen what
+ * leaves the device by accident. Enforced here, not left to the call sites.
+ */
+const SUBJECT_ONLY: ReadonlySet<SignalKind> = new Set<SignalKind>([
+  'paper_gate_shown',
+  'paper_gate_signin_clicked',
+  'paper_tutor_link_clicked',
+]);
+
+function paramsFor(kind: SignalKind, payload: SignalPayload): Record<string, string> {
   const params: Record<string, string> = {};
   const add = (key: string, value: string | undefined) => {
     if (value) params[key] = value;
   };
+
+  if (SUBJECT_ONLY.has(kind)) {
+    add('subject', primary(payload.subject));
+    const placement = primary(payload.placement);
+    /* A closed list of three words, so anything else is dropped rather than
+       truncated: this can never carry free text. */
+    if (placement && (TUTOR_LINK_PLACEMENTS as readonly string[]).includes(placement)) {
+      params.placement = placement;
+    }
+    return params;
+  }
 
   add('teacher_slug', primary(payload.id));
   add('subject', primary(payload.subject));
@@ -137,7 +165,7 @@ export function mirrorSignal(kind: SignalKind, payload: SignalPayload = {}): voi
       }
     }
 
-    const params = paramsFor(payload);
+    const params = paramsFor(kind, payload);
 
     if (typeof window.gtag === 'function') {
       window.gtag('event', eventName, params);

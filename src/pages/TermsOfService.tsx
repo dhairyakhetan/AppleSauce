@@ -1,5 +1,6 @@
 import { LegalReader, type LegalSection } from '@/pages/legal/reader';
 import { usePageMeta } from '@/hooks/usePageMeta';
+import { ROUTE_META } from '@/content/route-meta';
 import { FREE_PREVIEW_WORD } from '@/lib/free-preview';
 
 const pClass = 'max-w-prose text-warm-prose leading-relaxed';
@@ -282,10 +283,7 @@ const SECTIONS: LegalSection[] = [
 ];
 
 export default function TermsOfService() {
-  usePageMeta(
-    'Terms of Service | Shikshaq',
-    'The terms that govern your use of Shikshaq, the free tutor-student matchmaking platform connecting students with verified tuition teachers in Kolkata.'
-  );
+  usePageMeta(ROUTE_META.terms.title, ROUTE_META.terms.description);
 
   return (
     <LegalReader

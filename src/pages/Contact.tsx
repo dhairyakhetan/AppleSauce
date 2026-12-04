@@ -8,6 +8,7 @@ import { Field, FieldInput, FieldTextarea, useBlurValidation } from '@/component
 import { Button } from '@/components/ui/button';
 import { WhatsAppIcon } from '@/components/BrandIcons';
 import { usePageMeta } from '@/hooks/usePageMeta';
+import { ROUTE_META } from '@/content/route-meta';
 import { getWhatsAppLink } from '@/utils/whatsapp';
 import { toast } from 'sonner';
 import { EyesPanel } from '@/components/home/EyesPanel';
@@ -49,11 +50,7 @@ export default function Contact() {
     builderMode, setBuilderMode, slots: builderSlots, onSlotChange: handleSlotChange, onSubmit: handleBuilderSubmit,
   } = useSentenceBuilder();
 
-  usePageMeta(
-    'Contact Shikshaq | Talk to a real person',
-    // Was 178 chars, truncated in the SERP snippet. 149 now.
-    'Reach the two people who run Shikshaq directly for teacher search, past papers, or listing yourself. A real person replies, usually the same day.'
-  );
+  usePageMeta(ROUTE_META.contact.title, ROUTE_META.contact.description);
 
   // Handoff CT-003: one topic is always selected (defaults to the first) —
   // the form used to stay hidden until a reason was picked.

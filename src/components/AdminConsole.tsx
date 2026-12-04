@@ -84,7 +84,7 @@ export function useAdminGuard(
           // silently denying/redirecting.
           setIsAdmin(false);
           setAdminConfirmed(null);
-          setError("Couldn't verify your access — try again.");
+          setError("Couldn't verify your access. Try again.");
           return;
         }
 
@@ -104,7 +104,7 @@ export function useAdminGuard(
         if (!cancelled) {
           setIsAdmin(false);
           setAdminConfirmed(null);
-          setError("Couldn't verify your access — try again.");
+          setError("Couldn't verify your access. Try again.");
         }
       } finally {
         if (!cancelled) setCheckingAdmin(false);

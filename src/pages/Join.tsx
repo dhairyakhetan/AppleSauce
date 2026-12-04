@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { usePageMeta } from '@/hooks/usePageMeta';
+import { ROUTE_META } from '@/content/route-meta';
 import { setAuthIntent } from '@/lib/auth-intent';
 import { IndianRupee, MessageCircle, Heart, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { BentoStack, BentoPanel } from '@/components/layout/PageContainer';
@@ -55,10 +56,7 @@ const BENEFITS: { title: string; body: string; icon: LucideIcon; cardTint: strin
 ];
 
 export default function Join() {
-  usePageMeta(
-    'Join as a Tuition Teacher in Kolkata | Shikshaq',
-    'List yourself as a tuition teacher in Kolkata for free. Reach students near you directly. No commission, no middlemen, no platform fees. Apply to join Shikshaq today.'
-  );
+  usePageMeta(ROUTE_META.join.title, ROUTE_META.join.description);
 
   // Handoff JN-001: this route renders its own eyes panel, replacing
   // AppShell's default pre-footer.

@@ -15,9 +15,7 @@ name: Daily redeploy
 # The address is a secret: it is never printed here. To run it by hand: Actions tab > Daily redeploy > Run workflow.
 
 on:
-  schedule:
-    # 20:30 UTC = 02:00 in India, when nobody is publishing.
-    - cron: '30 20 * * *'
+  # The daily schedule was switched off by the owner on 15 Nov 2026 and must not be re-added (CLAUDE.md, 25 Nov 2026).
   workflow_dispatch:
 
 permissions:

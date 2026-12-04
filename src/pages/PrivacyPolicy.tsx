@@ -1,5 +1,6 @@
 import { LegalReader, type LegalSection } from '@/pages/legal/reader';
 import { usePageMeta } from '@/hooks/usePageMeta';
+import { ROUTE_META } from '@/content/route-meta';
 
 const pClass = 'max-w-prose text-warm-prose leading-relaxed';
 const pMtClass = 'max-w-prose text-warm-prose leading-relaxed mt-3';
@@ -579,10 +580,7 @@ const SECTIONS: LegalSection[] = [
 ];
 
 export default function PrivacyPolicy() {
-  usePageMeta(
-    'Privacy Policy | Shikshaq',
-    'How Shikshaq collects, uses, and protects your personal data when you search for or list as a tuition teacher in Kolkata.'
-  );
+  usePageMeta(ROUTE_META.privacy.title, ROUTE_META.privacy.description);
 
   return (
     <LegalReader

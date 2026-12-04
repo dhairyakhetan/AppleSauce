@@ -19,6 +19,7 @@ import { StudiesWithProvider } from "@/lib/studies-with-context";
 import { ScrollManager } from "@/components/ScrollManager";
 import { DelayedFallback } from "@/components/DelayedFallback";
 import { CanonicalTag } from "@/components/CanonicalTag";
+import { StaffNoIndex } from "@/components/StaffNoIndex";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageLoader } from "@/components/layout/PageLoader";
 import { LegacyAdminRedirect, LegacyPaperApprovalRedirect } from "@/pages/admin/legacy-routes";
@@ -250,6 +251,7 @@ const App = () => (
             </a>
             <ScrollManager />
             <CanonicalTag />
+            <StaffNoIndex />
             <RoutePrefetch />
             {/* fallback={null}, not PageLoader: these three are floating
                 overlays layered on top of whatever page already painted, not

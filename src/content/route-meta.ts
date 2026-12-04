@@ -41,6 +41,46 @@ export const ROUTE_META = {
     description:
       'Every change to Shikshaq, newest first: new features, how to use them, and what we fixed.',
   },
+  about: {
+    title: 'About Shikshaq | Free tuition teacher matching in Kolkata',
+    description:
+      'Shikshaq is a free platform connecting Kolkata students with verified tuition teachers directly, with no commission and no middlemen.',
+  },
+  contact: {
+    title: 'Contact Shikshaq | Talk to a real person',
+    description:
+      'Reach the two people who run Shikshaq directly for teacher search, past papers, or listing yourself. A real person replies, usually the same day.',
+  },
+  join: {
+    title: 'Join as a Tuition Teacher in Kolkata | Shikshaq',
+    description:
+      'List yourself as a tuition teacher in Kolkata for free. Reach students near you directly. No commission, no middlemen, no platform fees. Apply to join Shikshaq today.',
+  },
+  more: {
+    title: 'Help, Contact and Common Questions | Shikshaq',
+    description:
+      'Need help finding a tuition teacher in Kolkata? Contact the Shikshaq team on WhatsApp or email, and learn how our free tutor matching works.',
+  },
+  privacy: {
+    title: 'Privacy Policy | Shikshaq',
+    description:
+      'How Shikshaq collects, uses, and protects your personal data when you search for or list as a tuition teacher in Kolkata.',
+  },
+  terms: {
+    title: 'Terms of Service | Shikshaq',
+    description:
+      'The terms that govern your use of Shikshaq, the free tutor-student matchmaking platform connecting students with verified tuition teachers in Kolkata.',
+  },
+  recommendTeacher: {
+    title: 'Recommend a Tuition Teacher in Kolkata | Shikshaq',
+    description:
+      'Know a great tuition teacher in Kolkata? Recommend them to Shikshaq so other students and parents can find them. Free to submit, takes under a minute.',
+  },
+  submitPaper: {
+    title: 'Submit a Past Paper from Your School | Shikshaq',
+    description:
+      'Upload a question paper from your school so the next batch can revise from it. We check it and credit your school.',
+  },
   blog: {
     title: 'The papers, counted | Shikshaq',
   },

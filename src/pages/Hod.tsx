@@ -23,7 +23,7 @@ import { VerifiersTab } from '@/components/hod/VerifiersTab';
 import { TeacherReviewersTab } from '@/components/hod/TeacherReviewersTab';
 import { CHIP } from '@/lib/checker-button-styles';
 import { realHodApi, type HodApi } from '@/lib/hod-api';
-import { resolveTabKey, tabBadge, tabBadgeLabel, tabBadgeText } from '@/lib/hod-tabs';
+import { TAB_GROUPS, resolveTabKey, tabBadge, tabBadgeLabel, tabBadgeText } from '@/lib/hod-tabs';
 import { UNASSIGNED_SHOWN } from '@/lib/hod-desk';
 import { sendToAiBadgeLabel } from '@/lib/hod-send-to-ai';
 import type { TeacherReviewerAdminApi } from '@/lib/teacher-review-api';
@@ -90,14 +90,14 @@ export const TABS: HodTabDef[] = [
   { key: 'needs-you', label: 'Needs you', hint: 'Questions only you can settle: pass, fix, send back to students or set aside.', Component: NeedsYouTab },
   { key: 'send-to-ai', label: 'Send to AI', hint: 'Questions waiting for the AI to read them again, with the reason a student or an HOD gave.', Component: SendToAiTab },
   { key: 'ready', label: 'Ready to go live', hint: 'Papers with every question settled. Read one, run the four checks and publish it.', Component: ReadyTab },
-  { key: 'uploads', label: 'Uploads', hint: 'Papers students sent in. Approve or reject them.', Component: UploadsTab },
-  { key: 'requests', label: 'Requests', hint: 'Problems and changes people have asked for. Say yes or no to what checkers send in, or send your own.', Component: RequestsTab },
   { key: 'live', label: 'Live papers', hint: 'Every paper in the library. Hide, restore or change its details.', Component: LiveTab },
+  { key: 'uploads', label: 'Uploads', hint: 'Papers students sent in. Approve or reject them.', Component: UploadsTab },
   { key: 'assignments', label: 'Assignments', hint: 'Who holds which paper, and papers nobody holds.', Component: AssignmentsTab },
   { key: 'verifiers', label: 'Checkers', hint: 'How each checker is doing, their details and preferred subjects.', Component: VerifiersTab },
-  { key: 'history', label: 'History', hint: 'What HODs, admins and checkers did.', Component: HistoryTab },
   { key: 'ai-trust', label: 'AI trust', hint: 'How many checks it takes before the AI is trusted, and how often people agree with it.', Component: AiTrustTab },
   { key: 'teacher-reviewers', label: 'Reviewers', hint: 'Who is on the teachers team: add or remove people who approve and edit teachers.', Component: TeacherReviewersTab },
+  { key: 'requests', label: 'Requests', hint: 'Problems and changes people have asked for. Say yes or no to what checkers send in, or send your own.', Component: RequestsTab },
+  { key: 'history', label: 'History', hint: 'What HODs, admins and checkers did.', Component: HistoryTab },
 ];
 
 export function HodPage({
@@ -220,6 +220,8 @@ export function HodPage({
     const left = el.offsetLeft;
     const right = left + el.offsetWidth;
     const view = row.clientWidth;
+    // A row that is not laid out yet (a pop-up holds the page, or it is hidden) is narrower than one tab: leave it be.
+    if (view <= el.offsetWidth) return;
     if (left >= row.scrollLeft && right <= row.scrollLeft + view) return;
     const target = left - (view - el.offsetWidth) / 2;
     row.scrollTo({ left: Math.max(0, Math.min(target, row.scrollWidth - view)), behavior: 'auto' });
@@ -330,40 +332,53 @@ export function HodPage({
           aria-label="HOD desk"
           className="relative flex w-max max-w-full items-center gap-1 overflow-x-auto rounded-full bg-muted p-1 scrollbar-hide"
         >
-          {TABS.map((t) => {
-            // Assignments counts the papers waiting to be handed out (its own read); every other tab keeps its badge as before.
-            const badge = t.key === 'assignments' ? freePapers : tabBadge(t.key, countsQ.data, requestsWaiting);
-            const shown = t.key === 'send-to-ai' ? aiWaiting : badge;
-            return (
-            <button
-              key={t.key}
-              ref={(el) => {
-                tabRefs.current[t.key] = el;
-              }}
-              type="button"
-              role="tab"
-              id={`hod-tab-${t.key}`}
-              aria-selected={active.key === t.key}
-              aria-controls="hod-panel"
-              tabIndex={active.key === t.key ? 0 : -1}
-              title={t.hint}
-              onClick={() => selectTab(t.key)}
-              onKeyDown={onTabKeyDown}
-              className={cn(
-                'flex h-11 md:h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-bold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
-                active.key === t.key ? 'bg-card text-foreground' : 'text-warm-secondary hover:text-foreground',
-              )}
-            >
-              {t.label}
-              {shown > 0 ? (
-                <span className="inline-flex h-[19px] min-w-[19px] items-center justify-center rounded-full bg-brand px-[5px] text-[11px] font-bold tabular-nums text-brand-foreground">
-                  <span aria-hidden>{tabBadgeText(t.key, shown)}</span>
-                  <span className="sr-only">{`: ${t.key === 'send-to-ai' ? sendToAiBadgeLabel(aiWaiting) : tabBadgeLabel(t.key, countsQ.data, requestsWaiting, freePapers)}`}</span>
-                </span>
-              ) : null}
-            </button>
-            );
-          })}
+          {TAB_GROUPS.map((g) => (
+            <div key={g.id} role="group" aria-label={g.label} data-testid={`hod-tab-group-${g.id}`} className="flex shrink-0 items-center gap-1 ml-2 first:ml-0">
+              {/* A quiet pill that names the department. It is a label, not a tab: no click, not in the Tab order. */}
+              <span
+                aria-hidden
+                className="shrink-0 select-none whitespace-nowrap rounded-full border border-border px-2.5 py-0.5 text-[11px] font-bold text-warm-meta"
+              >
+                {g.label}
+              </span>
+              {g.keys.map((key) => {
+                const t = TABS.find((x) => x.key === key);
+                if (!t) return null;
+                // Assignments counts the papers waiting to be handed out (its own read); every other tab keeps its badge as before.
+                const badge = t.key === 'assignments' ? freePapers : tabBadge(t.key, countsQ.data, requestsWaiting);
+                const shown = t.key === 'send-to-ai' ? aiWaiting : badge;
+                return (
+                  <button
+                    key={t.key}
+                    ref={(el) => {
+                      tabRefs.current[t.key] = el;
+                    }}
+                    type="button"
+                    role="tab"
+                    id={`hod-tab-${t.key}`}
+                    aria-selected={active.key === t.key}
+                    aria-controls="hod-panel"
+                    tabIndex={active.key === t.key ? 0 : -1}
+                    title={t.hint}
+                    onClick={() => selectTab(t.key)}
+                    onKeyDown={onTabKeyDown}
+                    className={cn(
+                      'flex h-11 md:h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-bold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+                      active.key === t.key ? 'bg-card text-foreground' : 'text-warm-secondary hover:text-foreground',
+                    )}
+                  >
+                    {t.label}
+                    {shown > 0 ? (
+                      <span className="inline-flex h-[19px] min-w-[19px] items-center justify-center rounded-full bg-brand px-[5px] text-[11px] font-bold tabular-nums text-brand-foreground">
+                        <span aria-hidden>{tabBadgeText(t.key, shown)}</span>
+                        <span className="sr-only">{`: ${t.key === 'send-to-ai' ? sendToAiBadgeLabel(aiWaiting) : tabBadgeLabel(t.key, countsQ.data, requestsWaiting, freePapers)}`}</span>
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </div>
           {/* The arrows only scroll the row; the keyboard already moves between tabs with the arrow keys, so they are
               left out of the Tab order and hidden from screen readers. */}

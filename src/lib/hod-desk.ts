@@ -20,6 +20,16 @@ export interface EscalationFixPatch {
 /** Either the words to refuse with, or what to send. (`'error' in r` narrows it; strictNullChecks is off here.) */
 export type EscalationFixResult = { error: string } | { patch: EscalationFixPatch };
 
+/** True when a question has something to show: words, instructions, or answer options / sub-parts.
+ *  A question whose lead-in sits in `instructions` and whose lines a) to d) sit in `options` has an empty
+ *  `body` but is a real question (Question VII, "Make sentences with the following words"). Pass and Save
+ *  were switched off for it on `body` alone. Only a question with none of the three has nothing to pass. */
+export function questionHasContent(q: { body: string; instructions?: string | null; options?: unknown; options_raw?: unknown }): boolean {
+  if ((q.body ?? '').trim() !== '') return true;
+  if ((q.instructions ?? '').trim() !== '') return true;
+  return (Array.isArray(q.options) && q.options.length > 0) || (Array.isArray(q.options_raw) && q.options_raw.length > 0);
+}
+
 export function marksTextInvalid(marks: string): boolean {
   return marks.trim() !== '' && !(Number.isFinite(Number(marks)) && Number(marks) >= 0);
 }

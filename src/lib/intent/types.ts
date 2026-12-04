@@ -158,7 +158,12 @@ export type SignalKind =
   | 'subject_route_viewed'
   /* WEAK — recorded for debugging, weighted zero, can never move the stage. */
   | 'route_viewed'
-  | 'section_dwell';
+  | 'section_dwell'
+  /* WEAK, but mirrored to analytics: the paper-page drop-off funnel. Each
+     carries a subject (and where the link sat) and nothing else. */
+  | 'paper_gate_shown'
+  | 'paper_gate_signin_clicked'
+  | 'paper_tutor_link_clicked';
 
 export type SignalStrength = 'strong' | 'medium' | 'weak';
 
@@ -177,7 +182,19 @@ export const SIGNAL_STRENGTH: Record<SignalKind, SignalStrength> = {
 
   route_viewed: 'weak',
   section_dwell: 'weak',
+
+  /* Weak on purpose: these measure drop-off on a paper page. They must not
+     move the journey stage or fill a facet slot, so a reader who only met the
+     sign-in sheet is not described as having specified a search. */
+  paper_gate_shown: 'weak',
+  paper_gate_signin_clicked: 'weak',
+  paper_tutor_link_clicked: 'weak',
 };
+
+/** Where on a paper page a tutor link sat. A closed list, so the value that
+ *  reaches analytics can only ever be one of these three words. */
+export const TUTOR_LINK_PLACEMENTS = ['top', 'gate', 'bottom'] as const;
+export type TutorLinkPlacement = (typeof TUTOR_LINK_PLACEMENTS)[number];
 
 /**
  * Signal payloads. Every field optional: a caller records what it has.
@@ -233,6 +250,8 @@ export interface SignalPayload {
    * with nothing behind it.
    */
   fromPrediction?: boolean;
+  /** Which tutor link was pressed (`paper_tutor_link_clicked` only). */
+  placement?: TutorLinkPlacement | null;
 }
 
 export interface Signal {

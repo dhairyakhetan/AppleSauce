@@ -40,7 +40,7 @@ export function QuestionDiagrams({
     <section
       aria-label={diagramHeading(items.length)}
       data-testid="question-diagrams"
-      className={cn('flex min-w-0 shrink-0 flex-col gap-1.5 rounded-[8px] border border-warm-hairline bg-white p-2', className)}
+      className={cn('light-island flex min-w-0 shrink-0 flex-col gap-1.5 rounded-[8px] border border-warm-hairline bg-white p-2', className)}
     >
       <div>
         <p className="text-[12px] font-bold text-foreground">{diagramHeading(items.length)}</p>
@@ -69,7 +69,7 @@ export function QuestionDiagrams({
               onError={() => setBroken((s) => new Set(s).add(it.id))}
               className="block h-auto max-h-[30vh] w-auto max-w-full object-contain [@container(min-width:30rem)]:max-h-[min(30vh,14rem)]"
             />
-            <span aria-hidden="true" className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-white text-[#1F1F1F] shadow-sm">
+            <span aria-hidden="true" className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-surface-raised text-foreground shadow-sm">
               <Maximize2 className="h-3 w-3" />
             </span>
           </button>

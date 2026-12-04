@@ -119,7 +119,7 @@ export function MarksInsideHint({
     <div role="note" data-testid="marks-inside-hint" className="mb-3 rounded-[12px] bg-brand-subtle p-3">
       <p className="text-[14px] font-semibold leading-snug text-foreground">{MARKS_INSIDE_HINT}</p>
       <p className="mt-0.5 text-[13px] leading-snug text-warm-secondary">
-        It says <code className="rounded-[6px] bg-white dark:bg-card px-1.5 py-0.5 font-mono text-[13px] text-foreground">{found.token}</code>, so the Marks box should say{' '}
+        It says <code className="rounded-[6px] bg-surface-raised px-1.5 py-0.5 font-mono text-[13px] text-foreground">{found.token}</code>, so the Marks box should say{' '}
         <span className="font-semibold tabular-nums text-foreground">{found.marks}</span>.
         {differs ? ` The box says ${currentMarks.trim()} now.` : ''}
       </p>
@@ -218,7 +218,7 @@ export function ToolsRow({
               className={cn(
                 'tap-44 inline-flex items-center justify-start gap-2 rounded-full border text-left font-semibold leading-tight transition-[transform,background-color,color] duration-150 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2',
                 compact ? 'min-h-[36px] px-3 py-1 text-[13px]' : 'min-h-[44px] px-4 py-2 text-[14px]',
-                on ? 'border-transparent bg-panel text-background' : 'border-warm-hairline-strong bg-white dark:bg-card text-foreground hover:bg-muted',
+                on ? 'border-transparent bg-panel text-background' : 'border-warm-hairline-strong bg-surface-raised text-foreground hover:bg-muted',
                 !ok && 'opacity-55',
                 busy && 'cursor-not-allowed opacity-50',
               )}
@@ -301,7 +301,7 @@ export function ToolsToolbar({
               onClick={() => onPick(t.id, ok)}
               className={cn(
                 'flex min-h-[52px] min-w-0 flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-[12px] border px-1 py-1.5 text-[12px] font-semibold leading-tight transition-[transform,background-color,color] duration-150 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2',
-                on ? 'border-transparent bg-panel text-background' : 'border-warm-hairline-strong bg-white dark:bg-card text-foreground hover:bg-muted',
+                on ? 'border-transparent bg-panel text-background' : 'border-warm-hairline-strong bg-surface-raised text-foreground hover:bg-muted',
                 !ok && 'opacity-55',
                 busy && 'cursor-not-allowed opacity-50',
               )}
@@ -360,12 +360,12 @@ function ChangesBody({ source, rawOcr, className }: { source: unknown; rawOcr: u
             onClick={() => setShowRaw((v) => !v)}
             aria-expanded={showRaw}
             data-testid="toggle-raw"
-            className="tap-44 rounded-full bg-white dark:bg-card px-4 py-2 text-[13px] font-semibold text-foreground transition-transform duration-150 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            className="tap-44 rounded-full bg-surface-raised px-4 py-2 text-[13px] font-semibold text-foreground transition-transform duration-150 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
             {showRaw ? RAW_HIDE : RAW_SHOW}
           </button>
           {showRaw ? (
-            <div className="mt-2 rounded-[10px] border border-dashed border-warm-hairline-strong bg-white dark:bg-card p-3" data-testid="raw-reading">
+            <div className="mt-2 rounded-[10px] border border-dashed border-warm-hairline-strong bg-surface-raised p-3" data-testid="raw-reading">
               <p className="text-[12px] font-bold text-foreground">{RAW_HEADING}</p>
               <p className="mb-1.5 text-[12px] text-warm-secondary">{RAW_NOTE}</p>
               <pre className="whitespace-pre-wrap break-words font-mono text-[13px] leading-relaxed text-foreground">{raw}</pre>
@@ -398,7 +398,7 @@ export function ChangesSection({ source, rawOcr }: { source: unknown; rawOcr: un
       >
         <span className="text-[14px] font-bold text-foreground">
           {CHANGES_HEADING}
-          {total > 0 ? <span className="ml-2 rounded-full bg-white dark:bg-card px-2 py-0.5 text-[12px] font-semibold tabular-nums text-warm-secondary">{total}</span> : null}
+          {total > 0 ? <span className="ml-2 rounded-full bg-surface-raised px-2 py-0.5 text-[12px] font-semibold tabular-nums text-warm-secondary">{total}</span> : null}
         </span>
         <ChevronDown className={cn('h-4 w-4 shrink-0 text-warm-secondary transition-transform duration-200', open && 'rotate-180')} aria-hidden="true" />
       </button>
@@ -424,7 +424,7 @@ export function ChangesChip({ source, rawOcr, open, onToggle }: { source: unknow
       className="tap-44 inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-[12px] font-semibold text-warm-secondary transition-transform duration-150 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
     >
       {CHANGES_HEADING}
-      {total > 0 ? <span className="rounded-full bg-white dark:bg-card px-1.5 text-[12px] font-semibold tabular-nums text-foreground">{total}</span> : null}
+      {total > 0 ? <span className="rounded-full bg-surface-raised px-1.5 text-[12px] font-semibold tabular-nums text-foreground">{total}</span> : null}
       <ChevronDown className={cn('h-3.5 w-3.5 shrink-0 transition-transform duration-200', open && 'rotate-180')} aria-hidden="true" />
     </button>
   );
@@ -441,5 +441,5 @@ export function ChangesPanel({ source, rawOcr }: { source: unknown; rawOcr: unkn
 }
 
 function Word({ children }: { children: React.ReactNode }) {
-  return <span className="rounded-[6px] bg-white dark:bg-card px-1.5 py-0.5 font-mono text-[13px] font-semibold text-foreground">{children}</span>;
+  return <span className="rounded-[6px] bg-surface-raised px-1.5 py-0.5 font-mono text-[13px] font-semibold text-foreground">{children}</span>;
 }

@@ -7,6 +7,7 @@ import { AnnotatedStatement, AnnotatedHighlight } from '@/components/marketing/a
 import { IconDisc } from '@/components/ui/icon-disc';
 import { Button } from '@/components/ui/button';
 import { usePageMeta } from '@/hooks/usePageMeta';
+import { ROUTE_META } from '@/content/route-meta';
 import { EyesPanel } from '@/components/home/EyesPanel';
 import { useSentenceBuilder } from '@/hooks/useSentenceBuilder';
 import { useSiteCounts } from '@/hooks/useSiteCounts';
@@ -44,10 +45,7 @@ const BAND_PAD =
   'px-[22px] py-9 lg:px-8 lg:py-14 [&>*:not([aria-hidden])]:mx-auto [&>*:not([aria-hidden])]:w-full [&>*:not([aria-hidden])]:max-w-6xl';
 
 export default function About() {
-  usePageMeta(
-    'About Shikshaq | Free tuition teacher matching in Kolkata',
-    'Shikshaq is a free platform connecting Kolkata students with verified tuition teachers directly, with no commission and no middlemen.'
-  );
+  usePageMeta(ROUTE_META.about.title, ROUTE_META.about.description);
 
   // Handoff AB-001: this route renders its own eyes panel, replacing
   // AppShell's default pre-footer.
