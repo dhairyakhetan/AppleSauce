@@ -3,6 +3,22 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-165",
+    pr: 165,
+    date: "2026-12-04",
+    title: "Behind the scenes tidy-up",
+    summary: "A small clean-up of the site's housekeeping. Nothing looks different to visitors.",
+    area: "site",
+    audience: "team",
+    features: [],
+    fixes: [
+      "The automatic checks used to also run for an old retired branch. Now they run for the live branch only.",
+      "A daily rebuild timer was still wired in even though it was switched off on purpose. Now only a manual rebuild is possible.",
+      "The admin message when access could not be checked used a long dash. Now it reads \"Couldn't verify your access. Try again.\"",
+      "A few leftover merge notes were sitting inside two housekeeping files. Now they are gone.",
+    ],
+  },
+  {
     id: "pr-164",
     pr: 164,
     date: "2026-12-04",
