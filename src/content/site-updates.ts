@@ -3,6 +3,33 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-169",
+    pr: 169,
+    date: "2026-12-04",
+    title: "Papers: a quick way to a tutor, right at the top",
+    summary: "On a paper page, a small Find a tutor link for that paper's subject now sits near the top, and again on the sign-in sheet. You no longer have to scroll past the whole paper to find a teacher.",
+    area: "papers",
+    audience: "everyone",
+    features: [
+      {
+        title: "Find a tutor from the paper",
+        body: "A small link named for the paper's subject, for example Find a Maths tutor, takes you to teachers for that subject. It is quiet, so it does not get in the way of reading.",
+        steps: [
+          "Open any past paper.",
+          "Tap Find a tutor near the top of the page.",
+          "Browse the teachers for that subject.",
+        ],
+        where: "Near the top of every paper page, and on the sign-in sheet",
+        cta: { label: "Open past papers", to: "/past-papers" },
+        mockup: { kind: "phone", title: "Class X Maths paper", lines: ["Find a Maths tutor", "Question 1", "Question 2"], action: "Find a Maths tutor" },
+      },
+    ],
+    fixes: [
+      "The only way from a paper to a teacher was a block after the whole paper. Now there is a link near the top as well.",
+      "The sign-in sheet on a paper had no way to a teacher. Now a visitor who is not ready to sign in can still find a tutor for that subject.",
+    ],
+  },
+  {
     id: "pr-168",
     pr: 168,
     date: "2026-12-04",

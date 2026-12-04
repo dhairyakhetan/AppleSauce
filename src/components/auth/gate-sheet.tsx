@@ -1,12 +1,13 @@
 import { toast } from 'sonner';
 import * as React from "react";
-import { useNavigate } from "react-router-dom";
-import { FileText } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { FileText, GraduationCap } from "lucide-react";
 
 import { Sheet, SheetContent, SheetDescription, SheetGrabHandle, SheetTitle } from "@/components/ui/sheet";
 import { useAuth } from "@/lib/auth-context";
 import { saveAuthRedirect } from "@/utils/authRedirect";
 import { getSubjectPalette } from "@/lib/subject-palette";
+import { recordGateShown, recordGateSignInClicked, recordPaperTutorLinkClicked } from "@/lib/paper-funnel";
 
 /* Redesign F3 (components.md §4, design.md §6.5), restyled to Handoff O-005.
 
@@ -35,13 +36,28 @@ export interface GateSheetProps {
   /** Handoff O-005 rule 4: names the specific paper, not a generic prompt. */
   paperTitle?: string | null;
   paperSubject?: string | null;
+  /** The page's own teachers route for this paper's subject. When given (with
+   *  a subject), a quiet "Find a {subject} tutor" link sits under the sign-in
+   *  buttons, so a parent who is not ready to sign in still has a way to a
+   *  teacher. Signing in before messaging a teacher is unchanged. */
+  tutorHref?: string | null;
 }
 
-function GateSheet({ open, onOpenChange, redirectTo, paperTitle, paperSubject }: GateSheetProps) {
+function GateSheet({ open, onOpenChange, redirectTo, paperTitle, paperSubject, tutorHref }: GateSheetProps) {
   const navigate = useNavigate();
   const { signInWithGoogle } = useAuth();
   const [busy, setBusy] = React.useState(false);
   const palette = paperSubject ? getSubjectPalette(paperSubject) : null;
+
+  /* "Gate shown" counts a visitor meeting the sheet once, not every time they
+     close and reopen it, so the drop-off sum is people, not taps. */
+  const shownRef = React.useRef(false);
+  React.useEffect(() => {
+    if (open && !shownRef.current) {
+      shownRef.current = true;
+      recordGateShown(paperSubject);
+    }
+  }, [open, paperSubject]);
 
   /* O-005 says "the sheet writes the auth intent before it navigates". It is
      written by PaperReader instead, at the point it opens this sheet, and
@@ -50,11 +66,13 @@ function GateSheet({ open, onOpenChange, redirectTo, paperTitle, paperSubject }:
      subject. A partial write here would fail auth-intent.ts's validation and
      knock the hero back to the default — worse than not writing at all. */
   const goAuth = () => {
+    recordGateSignInClicked(paperSubject);
     saveAuthRedirect(redirectTo);
     navigate("/auth");
   };
 
   const handleGoogle = async () => {
+    recordGateSignInClicked(paperSubject);
     saveAuthRedirect(redirectTo);
     setBusy(true);
     try {
@@ -110,6 +128,16 @@ function GateSheet({ open, onOpenChange, redirectTo, paperTitle, paperSubject }:
         >
           Other ways to sign in
         </button>
+        {tutorHref && paperSubject ? (
+          <Link
+            to={tutorHref}
+            onClick={() => recordPaperTutorLinkClicked(paperSubject, "gate")}
+            className="mt-0.5 flex min-h-11 w-full items-center justify-center gap-2 rounded-[10px] text-[14px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <GraduationCap className="h-4 w-4 flex-none" strokeWidth={2} aria-hidden="true" />
+            Find a {paperSubject} tutor
+          </Link>
+        ) : null}
 
         <p className="mt-1.5 text-center text-[12px] text-warm-label">
           Papers belong to the schools that set them. Reading only, no downloads.

@@ -12,6 +12,8 @@ import { MathText } from '@/components/papers/math-text';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { useAuth } from '@/lib/auth-context';
 import { GateSheet } from '@/components/auth/gate-sheet';
+import { PaperTutorLink } from '@/components/papers/paper-tutor-link';
+import { recordPaperTutorLinkClicked } from '@/lib/paper-funnel';
 import { supabase } from '@/integrations/supabase/client';
 import { logger } from '@/utils/logger';
 import { SUBJECT_PATH_TO_FILTER } from '@/utils/subjectMapping';
@@ -809,6 +811,16 @@ export default function BankPaper() {
       )}
 
       <main id="main-content" className={`flex-1 ${CONTAINER} pb-14 pt-4`}>
+        {/* The way to a teacher, near the top: until now it sat after the
+            whole paper. The slot is held open while the paper loads and the
+            link fills it, so nothing below moves when it appears. */}
+        {(loading || (paper && !paper.needsReview)) && (
+          <div className="mb-3 min-h-11">
+            {paper && !paper.needsReview && (
+              <PaperTutorLink to={subjectTeacherPath(paper.subject)} subject={displaySubject} />
+            )}
+          </div>
+        )}
         {paper && !paper.needsReview && (
           <>
             <PaperDisclaimerDialog />
@@ -964,6 +976,7 @@ export default function BankPaper() {
                 without its own page falls back to the filtered browse. */}
             <Link
               to={subjectTeacherPath(paper.subject)}
+              onClick={() => recordPaperTutorLinkClicked(displaySubject, 'bottom')}
               className="mt-3 inline-flex h-[46px] items-center rounded-full bg-panel px-5 text-[14px] font-bold text-card transition-transform duration-tap hover:-translate-y-0.5 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               Find {displaySubject} teachers
@@ -984,6 +997,7 @@ export default function BankPaper() {
         redirectTo={`/past-papers/${id ?? ''}`}
         paperTitle={paper ? [sourceName, `Class ${paper.cls} ${displaySubject}`].filter(Boolean).join(' ') : null}
         paperSubject={displaySubject || "Maths"}
+        tutorHref={paper ? subjectTeacherPath(paper.subject) : null}
       />
 
       <Footer seamFill="panel" />

@@ -13,6 +13,8 @@ import { GateSheet } from '@/components/auth/gate-sheet';
 import { setAuthIntent } from '@/lib/auth-intent';
 import { DisclaimerStrip } from '@/components/papers/disclaimer-strip';
 import { PaperDisclaimerDialog } from '@/components/papers/paper-disclaimer-dialog';
+import { PaperTutorLink } from '@/components/papers/paper-tutor-link';
+import { recordPaperTutorLinkClicked } from '@/lib/paper-funnel';
 import { MorePapers } from '@/components/papers/more-papers';
 import { generateBreadcrumbSchema } from '@/utils/structuredDataGenerators';
 import { injectSchemas } from '@/utils/injectSchemas';
@@ -345,6 +347,11 @@ export default function PaperReader() {
   }
 
   const colors = paper ? getSubjectPalette(paper.subject) : null;
+  /* One destination for every "tutor" link on this page (top, sign-in sheet,
+     bottom), so they cannot drift apart. */
+  const tutorPath = paper
+    ? `/all-tuition-teachers-in-kolkata?filter_subjects=${encodeURIComponent(paper.subject)}`
+    : '/all-tuition-teachers-in-kolkata';
 
   // ---------------- Loading shell ----------------
   if (loading || authLoading) {
@@ -451,6 +458,12 @@ export default function PaperReader() {
       </div>
 
       <main className={`flex-1 ${CONTAINER} pb-16 pt-4`}>
+
+        {/* The way to a teacher, near the top: until now it sat after the
+            whole paper. Same destination as the block at the bottom. */}
+        <div className="pr-hide-print">
+          <PaperTutorLink to={tutorPath} subject={paper.subject} />
+        </div>
 
         {/* Only true once there IS an account to watermark with — this used to
             render for signed-out visitors too, where it was simply false. */}
@@ -663,7 +676,8 @@ export default function PaperReader() {
             Need a tutor for {paper.subject}?
           </p>
           <Link
-            to={`/all-tuition-teachers-in-kolkata?filter_subjects=${encodeURIComponent(paper.subject)}`}
+            to={tutorPath}
+            onClick={() => recordPaperTutorLinkClicked(paper.subject, 'bottom')}
             className={`mt-3 inline-flex h-[46px] items-center rounded-full bg-panel px-5 text-[15px] font-bold text-[#FCFAF7] transition-transform duration-tap ease-tap hover:-translate-y-0.5 active:scale-press ${FOCUS_DARK}`}
           >
             Browse {paper.subject} teachers
@@ -680,6 +694,7 @@ export default function PaperReader() {
         flavor="papers"
         paperTitle={paper?.title ?? null}
         paperSubject={paper?.subject ?? null}
+        tutorHref={tutorPath}
       />
 
       <style>{`
