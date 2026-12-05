@@ -51,8 +51,8 @@
 .gl-also { color: hsl(var(--mosaic-mint-text)); }
 .gl-fill { color: hsl(var(--brand-blue-deep)); }
 .gl-wrong { color: hsl(var(--brand-deep)); }
-.gl-level { color: var(--text-tertiary); }
-.gl-label { opacity: 0.72; }
+.gl-level { color: var(--text-secondary); }
+.gl-label { opacity: 1; } /* same colour as its line: a lighter label fell under 4.5:1 in both themes */
 .games-mark {
   border-radius: 3px;
   text-decoration-line: underline;

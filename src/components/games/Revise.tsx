@@ -238,7 +238,7 @@ export function Revise({ questions, compact = false, written = false, heading, e
                 compact ? 'min-h-9 px-3 text-[12px]' : 'min-h-11 md:min-h-10 px-3.5 text-[13px]',
                 chosen.includes(t.key) ? 'bg-brand-blue-subtle text-brand-blue-deep' : 'bg-card text-warm-secondary')}>
                 <input type="checkbox" className="sr-only" checked={chosen.includes(t.key)} onChange={() => toggle(t.key)} />
-                {t.no !== null && <b>{t.no}</b>} {t.name} <span className="font-normal opacity-70">({t.count})</span>
+                {t.no !== null && <b>{t.no}</b>} {t.name} <span className="font-normal opacity-90">({t.count})</span>
               </label>
             ))}
           </div>

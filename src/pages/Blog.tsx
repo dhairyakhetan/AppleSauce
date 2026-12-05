@@ -68,7 +68,7 @@ function SubjectSection({ subject, lead, others, topics }: {
                 to={`${BLOG_PATH}/${a.slug}`}
                 className="group flex h-full flex-col rounded-2xl bg-muted p-5 transition-transform duration-hover hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-press-card shadow-card"
               >
-                <span className="text-label uppercase text-warm-label">{a.eyebrow}</span>
+                <span className="text-label uppercase text-warm-secondary">{a.eyebrow}</span>
                 <span className="mt-1.5 block font-bold leading-[1.25] text-foreground">{a.title}</span>
                 <span className="mt-2 block text-body-secondary text-warm-prose">{a.description}</span>
               </Link>
@@ -85,10 +85,10 @@ function SubjectSection({ subject, lead, others, topics }: {
                 to={`${BLOG_PATH}/${a.slug}`}
                 className="flex h-full flex-col rounded-2xl bg-muted p-5 transition-transform duration-hover hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-press-card shadow-card"
               >
-                <span className="text-label uppercase text-warm-label">{a.eyebrow}</span>
+                <span className="text-label uppercase text-warm-secondary">{a.eyebrow}</span>
                 <span className="mt-1.5 block font-bold leading-[1.25] text-foreground">{a.shortTitle}</span>
                 {a.topic && (
-                  <span className="mt-auto flex flex-wrap gap-x-3 gap-y-1 pt-4 text-meta tabular-nums text-warm-label">
+                  <span className="mt-auto flex flex-wrap gap-x-3 gap-y-1 pt-4 text-meta tabular-nums text-warm-secondary">
                     <span>{fmt(a.topic.marks)} marks</span>
                     <span>{paperCoverage(subject, a.topic)}% of papers</span>
                   </span>
@@ -142,7 +142,7 @@ export default function Blog() {
       <BentoStack>
         <BentoPanel fill="papers" edge="top">
           <PageContainer className="px-0">
-            <span className="text-label uppercase text-white/75">Reading</span>
+            <span className="text-label uppercase text-white/90">Reading</span>
             <h1 className="mt-2 max-w-[18ch] font-display text-display-hero font-black leading-[0.95] tracking-[-0.04em] text-white">
               The papers, counted.
             </h1>
@@ -162,7 +162,7 @@ export default function Blog() {
                   key={s.label}
                   className="flex h-[92px] flex-col-reverse justify-center rounded-[18px] bg-white/10 p-[14px]"
                 >
-                  <dt className="mt-0.5 text-[13px] leading-[1.4] text-white/75">{s.label}</dt>
+                  <dt className="mt-0.5 text-[13px] leading-[1.4] text-white/90">{s.label}</dt>
                   <dd className="font-display text-[24px] font-black tabular-nums tracking-[-0.04em] text-white">
                     {s.value}
                   </dd>

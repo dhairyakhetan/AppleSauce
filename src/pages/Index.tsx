@@ -710,6 +710,8 @@ export default function Index() {
      into the greeting is what makes the switch read as the whole page
      changing subject rather than one control changing state. */
   const heroAccent = heroMode === 'papers' ? 'text-brand-blue' : 'text-brand';
+  /* The small line above the headline: the bright orange is 2.4:1 on the cream page, so at this size it takes the deep orange (the big headline words keep the brand orange). */
+  const heroKicker = heroMode === 'papers' ? 'text-brand-blue' : 'text-brand-deep';
   /* H-005a rule 3: three lines maximum at 375px, measured against the LONGEST
      REAL value — not a short sample. Six lines failed it: two pool lines, the
      handoff's own "No agent in between." line at four, and branches 3-5 once
@@ -791,7 +793,7 @@ export default function Index() {
                 changing its mind rather than two lines crossfading. */}
             <p
               key={`eyebrow-${heroMode}`}
-              className={`animate-blur-swap text-[13px] font-semibold ${heroAccent} motion-reduce:animate-none`}
+              className={`animate-blur-swap text-[13px] font-semibold ${heroKicker} motion-reduce:animate-none`}
             >
               {heroCopy.eyebrow}
             </p>

@@ -278,7 +278,7 @@ export function PanelTabs({
               {t.icon}
               {t.label}
             </span>
-            <span className="text-[12px] leading-none opacity-80 [@media(max-height:699px)]:sr-only">{t.sub}</span>
+            <span className="text-[12px] leading-none opacity-90 [@media(max-height:699px)]:sr-only">{t.sub}</span>
           </button>
         );
       })}

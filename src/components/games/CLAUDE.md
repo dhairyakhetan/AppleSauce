@@ -206,7 +206,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   (Ctrl+Z or that Undo) keeps it from being made again, including a blank line put before a Q: or a chapter line put
   back. Undo on Try an example, Fix it or Clear brings back the old text's own chapter lines too.
 - **Colours in the Questions box:** each kind of line has its own colour (chapter lines grey, Topic purple, Q dark,
-  A green, Also teal, Fill blue, Wrong orange-brown, Level light grey; labels a little lighter). The textarea's text is
+  A green, Also teal, Fill blue, Wrong orange-brown, Level grey; a label has its line's colour: a lighter label fell under 4.5:1 in both themes, 4 December 2026). The textarea's text is
   see-through and the copy behind it (`games-backdrop` in `WriteQuestions.tsx`, `lineKind` in `helpers.ts`) is what shows, so the copy
   must keep exactly the textarea's font, padding and width: no bold, no other font size.
 - **Write questions, small behaviours:** a dropdown pick or a topic button types its line into the box a letter at a

@@ -557,7 +557,7 @@ function CrosswordGame({ g, onNext, compact }: { g: Crossword } & Required<Props
             // two lines, never more (a longer clue is cut short here; the list beside the grid has it whole)
             compact ? 'h-[3.25rem] text-[13px] leading-[1.35]' : 'h-[3.75rem] text-[15px] leading-[1.4]')} aria-live="polite">
             <span className="line-clamp-2">
-            <b className="mr-1.5 capitalize">{clue.n} {clue.dir}</b>{clue.clue} <span className="opacity-70">{clue.enumeration}</span>
+            <b className="mr-1.5 capitalize">{clue.n} {clue.dir}</b>{clue.clue} <span className="opacity-90">{clue.enumeration}</span>
             </span>
           </p>
           <div className="relative max-w-full overflow-x-auto">
