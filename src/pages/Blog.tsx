@@ -53,7 +53,7 @@ function SubjectSection({ subject, lead, others, topics }: {
         <h3 className="mt-2 max-w-[24ch] font-display text-card-title-lg font-extrabold leading-[1.05] tracking-[-0.03em] text-brand-deep">
           {lead.title}
         </h3>
-        <p className="mt-3 max-w-prose text-body-secondary text-brand-deep/90">{lead.description}</p>
+        <p className="mt-3 max-w-prose text-body-secondary text-brand-deep">{lead.description}</p>
         <span className="mt-4 inline-flex items-center gap-1.5 text-[14px] font-bold text-brand-deep">
           Read it
           <ArrowRight className="h-4 w-4 transition-transform duration-hover group-hover:translate-x-0.5" aria-hidden />
@@ -142,11 +142,11 @@ export default function Blog() {
       <BentoStack>
         <BentoPanel fill="papers" edge="top">
           <PageContainer className="px-0">
-            <span className="text-label uppercase text-white/90">Reading</span>
+            <span className="text-label uppercase text-white">Reading</span>
             <h1 className="mt-2 max-w-[18ch] font-display text-display-hero font-black leading-[0.95] tracking-[-0.04em] text-white">
               The papers, counted.
             </h1>
-            <p className="mt-4 max-w-[52ch] text-lede text-white/90">
+            <p className="mt-4 max-w-[52ch] text-lede text-white">
               Every number on these pages was counted from real papers, across{' '}
               {BLOG_SUBJECT_NAMES.length} subjects. Nothing here is estimated.
             </p>
@@ -162,7 +162,7 @@ export default function Blog() {
                   key={s.label}
                   className="flex h-[92px] flex-col-reverse justify-center rounded-[18px] bg-white/10 p-[14px]"
                 >
-                  <dt className="mt-0.5 text-[13px] leading-[1.4] text-white/90">{s.label}</dt>
+                  <dt className="mt-0.5 text-[13px] leading-[1.4] text-white">{s.label}</dt>
                   <dd className="font-display text-[24px] font-black tabular-nums tracking-[-0.04em] text-white">
                     {s.value}
                   </dd>

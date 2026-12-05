@@ -1384,7 +1384,7 @@ export default function Index() {
                 2.52:1 and the /75 opacity variant 1.56:1 — the exact pair
                 index.css:112-123 documents as failing AA. The token is
                 near-black at 6.46:1. */}
-            <p className="text-[12px] font-bold uppercase tracking-[.04em] text-brand-foreground/75">
+            <p className="text-[12px] font-bold uppercase tracking-[.04em] text-brand-foreground/90">
               05 · Two minutes, start to finish
             </p>
             <h2 className="mt-2 font-display text-[28px] font-extrabold tracking-[-0.045em] text-brand-foreground">

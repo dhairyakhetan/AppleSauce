@@ -602,7 +602,7 @@ function CrosswordGame({ g, onNext, compact }: { g: Crossword } & Required<Props
                           cl === clue && 'bg-brand-blue-subtle hover:bg-brand-blue-subtle',
                           wrong ? 'text-destructive' : done ? 'text-success' : full && 'text-warm-secondary')}
                         onClick={() => goTo(cl)}>
-                        <b className="mr-1.5">{cl.n}</b>{cl.clue} <span className="text-warm-meta">{cl.enumeration}</span>
+                        <b className="mr-1.5">{cl.n}</b>{cl.clue} <span className="text-warm-secondary">{cl.enumeration}</span>
                       </button>
                     </li>
                   );

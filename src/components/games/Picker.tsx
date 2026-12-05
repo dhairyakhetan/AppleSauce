@@ -115,7 +115,7 @@ export function Picker({ label, value, options, onPick, searchable = options.len
           className={cn('group inline-flex items-center gap-2 text-foreground ring-1 ring-border', LOOK[look],
             `transition-[transform,box-shadow] duration-100 ${EASE} hover:ring-warm-hairline active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus`,
             'data-[state=open]:ring-2 data-[state=open]:ring-brand disabled:opacity-disabled disabled:active:scale-100', invalid && 'ring-2 ring-destructive', className)}>
-          <span className={cn('min-w-0 truncate', !current && look === 'field' && 'text-warm-label')}>{current?.label ?? placeholder ?? label}</span>
+          <span className={cn('min-w-0 truncate', !current && look === 'field' && 'text-warm-secondary')}>{current?.label ?? placeholder ?? label}</span>
           <ChevronDown aria-hidden className={`size-4 shrink-0 text-warm-meta transition-transform duration-150 ${EASE} group-data-[state=open]:rotate-180`} />
         </button>
       </PopoverPrimitive.Trigger>

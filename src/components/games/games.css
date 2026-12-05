@@ -171,7 +171,7 @@
 .games-cw-cell.is-block { border-color: transparent; background: transparent; }
 .games-cw-cell.word { background: hsl(var(--brand-blue-subtle)); }
 .games-cw-cell.cur { background: hsl(var(--brand-blue)); color: hsl(var(--brand-blue-foreground)); }
-.games-cw-cell.cur .games-cw-n { color: hsl(var(--brand-blue-foreground) / 0.8); }
+.games-cw-cell.cur .games-cw-n { color: hsl(var(--brand-blue-foreground) / 0.95); }
 .games-cw-cell.bad .games-cw-l { color: hsl(var(--destructive)); text-decoration: line-through; }
 .games-cw-cell.done { background: var(--mint); color: hsl(var(--foreground)); }
 .games-cw-n {
