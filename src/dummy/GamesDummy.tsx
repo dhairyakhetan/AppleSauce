@@ -20,7 +20,7 @@ const ROLES: { role: RoleCheck; label: string }[] = [
 const PILL = 'min-h-9 rounded-full px-3 font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white';
 
 export default function GamesDummy() {
-  const [api] = useState(createFakeGamesApi);
+  const [api] = useState(() => createFakeGamesApi(true, true, new URLSearchParams(window.location.search).has('legacy'))); // ?dummy=1&legacy=1: a database without the update
   const [role, setRole] = useState<RoleCheck>(() => api.role());
   /** Bumped to start the page afresh (a new role, or "Start over"). */
   const [round, setRound] = useState(0);

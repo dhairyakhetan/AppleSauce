@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 
 /** The site's one-time pop-ups (the introduction, "What's new") can open over a page a moment after it loads: close them. */
 export async function dismissPopups(page: Page) {
-  for (const name of ['How Shikshaq works', /What's new|New on Shikshaq/]) {
+  for (const name of ['How Shikshaq works', /What's new|New on Shikshaq|New: /]) {
     const dialog = page.getByRole('dialog', { name }).or(typeof name === 'string' ? page.locator('nothing') : page.getByRole('dialog').filter({ hasText: name }));
     if (await dialog.first().waitFor({ timeout: 2_500 }).then(() => true, () => false)) {
       await page.keyboard.press('Escape');

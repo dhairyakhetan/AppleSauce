@@ -76,7 +76,9 @@ const readChecked = () => {
 const writeChecked = (n: number) => { try { localStorage.setItem(CHECKED, JSON.stringify({ n: Math.max(0, n), at: Date.now() })); } catch { /* private window: counted for this page only */ } };
 
 /** `canDownload`: admins can download a chapter's approved questions. */
-export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi; canDownload: boolean;
+export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api: GamesApi; canDownload: boolean;
+  /** The database hasn't had games_update.sql (true), has it (false), or isn't known yet (undefined). Without it there is no Get questions: everything waiting is shown, as it was before. */
+  noUpdate?: boolean;
   /** The fixed list of chapters, for the boards, grades and subjects in "Your details" (without it, what the questions here have). */
   catalog?: ListChapter[] }) {
   /** The page's copy: the person's waiting questions, and the approved and rejected pages loaded so far. */
@@ -135,16 +137,17 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
 
   /** Asks the database what the person holds now (keeping what is on screen until it answers). */
   const load = useCallback(() => {
+    if (noUpdate === undefined) return; // not known yet which functions the database has
     setError('');
     api.loadMine().then((m) => setBank((b) => withWaiting(b, m)), (e: Error) => setError(e.message));
-  }, [api]);
+  }, [api, noUpdate]);
   useEffect(load, [load]);
 
   // Renew the person's hold while they are here and working; let it go when they are not (tab hidden or untouched for a while):
   // the batches then go back to the pool, and the person is told to fetch again. Closing the tab gives them back at once when it can.
   const holding = waitingBatches.length > 0;
   useEffect(() => {
-    if (!holding) return;
+    if (!holding || noUpdate) return;
     let last = Date.now();
     const touch = () => { last = Date.now(); };
     const events = ['pointerdown', 'keydown', 'scroll', 'touchstart'] as const;
@@ -168,14 +171,14 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
       document.removeEventListener('visibilitychange', back);
       window.removeEventListener('pagehide', leave);
     };
-  }, [holding, api, load]);
+  }, [holding, noUpdate, api, load]);
 
   // the first time after the update, with no details yet: the Details popup opens by itself, once
   useEffect(() => {
-    if (!bank || details || flag(DETAILS_ASKED)) return;
+    if (noUpdate || !bank || details || flag(DETAILS_ASKED)) return;
     setFlag(DETAILS_ASKED);
     setDetailsOpen(true);
-  }, [bank, details]);
+  }, [noUpdate, bank, details]);
 
   // the first time batches are in: what each button does
   useEffect(() => {
@@ -280,7 +283,7 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
     const touched = [...new Set(old.filter((q) => q.status === 'pending').map((q) => q.batch))];
     const finishedNow = status === 'pending' ? 0 : touched.filter((b) => !before.questions.some((q) => q.batch === b && q.status === 'pending' && !ids.includes(q.id))).length;
     if (status !== 'pending') writeChecked(readChecked()); // any decision is activity: the session goes on for another hour
-    if (finishedNow) {
+    if (finishedNow && !noUpdate) {
       const was = readChecked(); // an hour with nothing checked has started it again from 0
       checked.current = was + finishedNow;
       writeChecked(checked.current);
@@ -417,9 +420,11 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
             </button>
           ))}
         </div>
-        <button type="button" data-tour="details" className={cn(chip('card'), 'min-h-11 px-4 text-[14px]')} aria-haspopup="dialog" onClick={() => setDetailsOpen(true)}>
-          <SlidersHorizontal aria-hidden /> Details
-        </button>
+        {!noUpdate && (
+          <button type="button" data-tour="details" className={cn(chip('card'), 'min-h-11 px-4 text-[14px]')} aria-haspopup="dialog" onClick={() => setDetailsOpen(true)}>
+            <SlidersHorizontal aria-hidden /> Details
+          </button>
+        )}
       </div>
 
       {gotNote && <p className="rounded-2xl bg-card px-4 py-3 text-center text-[14px] text-foreground" role="status" aria-live="polite">{gotNote}</p>}
@@ -470,7 +475,12 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
         {tab === 'pending' && (
           <>
             {/* what they hold, in one line; or, with nothing to check, the main event: Get questions */}
-            {working > 0 ? (
+            {noUpdate ? (
+              <p className="rounded-2xl bg-muted px-4 py-3 text-[14px] text-warm-prose" role="status">
+                <b className="text-foreground">{working > 0 ? `${plural(working, 'batch', 'batches')} waiting.` : 'Nothing is waiting right now.'}</b>{' '}
+                The database hasn't had its latest update yet, so this shows everything that is waiting. Get questions turns on once the moderator runs games_update.sql.
+              </p>
+            ) : working > 0 ? (
               <div data-tour="get" className="flex items-center gap-3 rounded-2xl bg-muted px-4 py-3">
                 <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-subtle text-brand-deep"><Inbox className="size-[18px]" aria-hidden /></span>
                 <p data-tour="time" className="text-[14px] text-warm-prose">

@@ -160,6 +160,15 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   Stats: every claim is also in `games.claim_log`; admins read `select jsonb_pretty(games.claim_stats());` (batches and questions given,
   approved and rejected, per reviewer). Until the SQL is run, Get questions says it isn't set up and nobody holds anything. Tests: the end of
   `database.test.ts` (including the paste file on an older install), `games-fake-api.test.ts`, `reviewer-details.test.ts`, `e2e/games/getquestions.e2e.ts`.
+- **A database that hasn't had `games_update.sql` still works (5 December 2026):** merging this code to the live site before the SQL is run breaks
+  nothing. `realGamesApi.hasUpdate()` (`api.ts`) asks once, by calling the update's harmless `claims_keepalive`, whether the update's functions
+  are there (`NOT_THERE` matches the database's "could not find the function / schema cache" words and nothing else; a refusal or a lost
+  connection counts as "there" and is asked again). Without them: Approve questions (HoDs and admins, as before the update) shows everything that is
+  waiting from the older `hod_questions` and `hod_approved`, with one line saying the update isn't installed, and no Get questions, Details, tour,
+  holds or ten-batch cheer (`ApproveQuestions` `old`); members can't approve then, so `/games` opens Write questions for them and they have no
+  Approve tab (`Games.tsx`, `GAMES_PARTS` `may(r, old)`); the Team page's numbers are left out; Write questions, Try the games, Chapters and the rest
+  need nothing from the update. Dummy mode shows it with `?dummy=1&legacy=1`. Tests: `lib/games/api-old-database.test.ts`,
+  `e2e/games/old-database.e2e.ts`. Run `games_update.sql` once and everything switches over by itself (a reload).
 - **Try the games** (`TryGames.tsx`, `Revise.tsx` full size): the same Board, Class, Subject and Chapter dropdowns as Write
   questions (`Picker`), listing only chapters with enough approved questions for at least one game (`playable`), highest
   class first and opening there. With none, it plays the page's own example (its good questions) and says "(demo mode)"
