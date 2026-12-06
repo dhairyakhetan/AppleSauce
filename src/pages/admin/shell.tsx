@@ -107,7 +107,7 @@ function Badge({ badge, on }: { badge: NonNullable<NavBadge>; on: boolean }) {
     <span
       className={cn(
         'inline-flex h-[19px] min-w-[19px] items-center justify-center rounded-full px-[5px] text-[11px] font-bold tabular-nums',
-        badge.kind === 'unknown' ? 'bg-card text-warm-secondary' : on ? 'bg-brand text-foreground' : 'bg-card text-warm-secondary',
+        badge.kind === 'unknown' ? 'bg-card text-warm-secondary' : on ? 'bg-brand text-brand-foreground' : 'bg-card text-warm-secondary',
       )}
       {...(badge.kind === 'unknown' ? { title: 'Count unavailable' } : {})}
     >

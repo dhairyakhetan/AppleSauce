@@ -8,9 +8,13 @@ import { usableIn } from '@/lib/games/engine';
 import { asText, doubts, EXAMPLE, format, lineLevels, missing, problemsByRow, visibleIssues, type Issue } from '@/lib/games/format';
 import { chatbotPrompt, fixPrompt } from '@/lib/games/prompt';
 import { tidyText } from '@/lib/games/tidy';
-import { sentTogether, type ListChapter, type ListTopic, type Row, type SentBack } from '@/lib/games/rows';
+import { type Attached, describe as describeFile, describeAll, fingerprint, fixFilesPrompt, joinFiles, readDropped, chapterCounts, vetFiles } from '@/lib/games/subject-files';
+import { readSentFiles, rememberSentFiles } from '@/lib/games/sent-files';
+import { type BankQuestion, type ListChapter, type ListTopic, type Row } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { DropOverlay, FilesPanel, Processing, Rejected } from './AttachFiles';
+import { ignoredRows } from '@/lib/games/merge';
 import { GamePreview } from './GamePreview';
 import { Guide } from './Guide';
 import { btn, chip, copyText, day, FIELD, GAME_NAMES, lineKind, LINKISH, offerUndo, plural, useLatch } from './helpers';
@@ -22,8 +26,7 @@ import './games.css';
    Wrong:, Level:, under detail and Topic lines), check them strictly, see a game made from them, and send them for
    approval. A question with any problem isn't sent: Send then offers to leave those out, or to copy a prompt that asks
    the chatbot to fix them. Only what writing and sending needs is on the page: no IDs, no exports. The example's
-   questions can't be sent while the example is loaded. Questions sent back by an HoD show at the top, with the reason,
-   and can be put back in the box to fix. */
+   questions can't be sent while the example is loaded. */
 
 const HINT: Record<DetailKey, string> = { board: 'CBSE', class: '10', subject: 'Science', chapter: '1: Chemical Reactions' };
 /** The example's questions: they are only for trying the page, so they are never sent while the example is loaded. */
@@ -62,21 +65,19 @@ function scrollToEl(el: HTMLElement | null) {
   el.focus({ preventScroll: true });
 }
 
-export interface Alerts { list?: SentBack[]; error?: string }
 /** The fixed list of chapters, with their topics (no list while loading). */
 export interface Catalog { list?: ListChapter[]; error?: string }
 
-export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onRetryAlerts, onSent, catalog, onRetryCatalog }: {
+export function WriteQuestions({ api, canAttach, active, onFilesChange, discard, onSent, catalog, onRetryCatalog }: {
   api: GamesApi;
-  /** An HoD or admin, who can open Approve questions. */
-  canApprove: boolean;
-  /** Questions sent back to this person (no list while loading). */
-  alerts: Alerts;
-  /** The sent-back list was opened: these are now seen. */
-  onSeen: (ids: string[]) => void;
-  /** Removes sent-back questions from the list for good (`gone` false puts them back: Undo). */
-  onDismiss: (ids: string[], gone?: boolean) => void;
-  onRetryAlerts: () => void;
+  /** The moderator: the only person who can drop question files on the page. For anyone else a drop does nothing. */
+  canAttach: boolean;
+  /** This part is the one on screen: files can only be dropped on it (parts stay mounted when left, hidden). */
+  active: boolean;
+  /** How many question files are attached now: the page above asks before this part is left while any are. */
+  onFilesChange: (n: number) => void;
+  /** Goes up each time the files are to be removed (the part was left); the text typed in the box stays. */
+  discard: number;
   /** Questions were sent: the counts elsewhere on the page go up. */
   onSent: () => void;
   /** Questions can only be sent for a chapter and topic on this list, under its names. */
@@ -142,31 +143,24 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
   /** The line being typed on in the Questions box, and the detail box being typed in: problems there wait until they move on. */
   const [typingLine, setTypingLine] = useState<number | null>(null);
   const [typingBox, setTypingBox] = useState<DetailKey | null>(null);
-  /** The sent-back list: open or not, and the questions to point at ("See why"). */
-  const [backOpen, setBackOpen] = useState(false);
-  const [backFocus, setBackFocus] = useState<string[]>([]);
   /** "Copy chatbot prompt" is asking which chapter the prompt is for. */
   const [picking, setPicking] = useState(false);
   /** Send was pressed with questions that need fixing. */
   const [stopped, setStopped] = useState(false);
   const boxTimer = useRef(0);
   /** How many approved questions each chapter has (shown in the Chapter dropdown); null until loaded, or if it can't be. */
-  const [inBank, setInBank] = useState<Map<string, number> | null>(null);
+  const [bankList, setBankList] = useState<BankQuestion[] | null>(null);
+  const inBank = useMemo(() => (bankList ? chapterCounts(bankList) : null), [bankList]);
   /** Counted again after each send (an HoD may have approved some since). */
   const [bankTry, setBankTry] = useState(0);
   useEffect(() => {
-    api.loadQuestionBank().then((qs) => {
-      const m = new Map<string, number>();
-      for (const q of qs) if (q.chapter_id) m.set(q.chapter_id, (m.get(q.chapter_id) ?? 0) + 1);
-      setInBank(m);
-    }, () => setInBank(null));
+    api.loadQuestionBank().then(setBankList, () => setBankList(null));
   }, [api, bankTry]);
   const box = useRef<HTMLTextAreaElement>(null);
   const results = useRef<HTMLElement>(null);
   /** The list of questions on the right, which scrolls by itself (side by side only). */
   const tableBox = useRef<HTMLDivElement>(null);
   const followTimer = useRef(0);
-  const backPanel = useRef<HTMLElement>(null);
 
   // on a phone the results are below the box: a small pill points to them while they are out of sight
   useEffect(() => {
@@ -181,7 +175,9 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
   // while a pick is typing its line in, everything that reads the text (the checks, the dropdowns, the problem list)
   // reads the finished text, so a half-typed "Board: CB" never shows an error for a moment
   const settledText = animating && typing.current ? typing.current.final : raw;
-  const text = useDeferredValue(settledText);
+  const deferred = useDeferredValue(settledText);
+  // emptied (files removed, Clear): empty at once, not the old text for one more draw, which would build every old row again
+  const text = settledText === '' ? '' : deferred;
   const { rows, issues: formatIssues } = useMemo(() => format(text), [text]);
   /** Moving the cursor to another line ends "still typing" there; arriving on a line shows its problems. */
   const moveCaret = (line: number) => {
@@ -303,47 +299,125 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
   const exampleBtn = useRef<HTMLButtonElement>(null);
   const loadExample = () => { setAskExample(false); steady(exampleBtn.current, () => replaceAll(EXAMPLE, 'Example loaded', true)); };
 
-  /** "Fix it" on a sent-back question: it goes in the Questions box with its details (the text before it can be had back with Undo). */
-  const fix = (as: SentBack[]) => {
-    replaceAll(asText(as), as.length === 1 ? 'Question loaded' : `${as.length} questions loaded`);
-    setSent(null);
-    box.current?.scrollIntoView({ behavior: motion(), block: 'center' });
-    box.current?.focus({ preventScroll: true });
-  };
-
   /** The questions that can be sent as they are (not the example's), and those that need fixing first. Nothing can be
    * sent until the list has loaded. */
+  /** Question files dropped on the page (see below). */
+  const [files, setFiles] = useState<{ name: string; text: string }[]>([]);
   const examples = rows.filter(fromExample).length;
-  const mine = rows.map((r, i) => ({ r, i })).filter(({ r }) => !fromExample(r));
+  // with files attached: a question the site already has (same answer, or one like it) is ignored, so it is neither sent nor counted as broken
+  const merged = useMemo(() => (files.length && bankList ? ignoredRows(rows, bankList) : new Map<Row, string>()), [rows, bankList, files.length]);
+  const mine = rows.map((r, i) => ({ r, i })).filter(({ r }) => !fromExample(r) && !merged.has(r));
   const sendable = listCheck ? mine.filter(({ r, i }) => !status(r, i)).map(({ r }) => r) : [];
   const broken = mine.filter(({ r, i }) => status(r, i));
   const stray = problems.general.filter((x) => x.level === 'error');
   const ready = sendable.length;
   const stoppedSays = useLatch(stopped ? { broken: broken.length, mine: mine.length, stray: stray.length, ready } : null);
+  /** Question files dropped on the page: their text is the Questions box's text (as written), and while any are here the
+   * page shows them instead of the writing and checking sections. */
   // the text lives only on this page: closing or reloading it with questions not yet sent asks first
-  const unsaved = own.length > 0 && raw !== kept;
+  const unsaved = files.length > 0 || (own.length > 0 && raw !== kept);
   useEffect(() => {
     if (!unsaved) return;
     const ask = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
     addEventListener('beforeunload', ask);
     return () => removeEventListener('beforeunload', ask);
   }, [unsaved]);
-  const send = async (these: Row[], text = raw) => {
+  const send = async (these: Row[], text = raw): Promise<boolean> => {
     setSending(true);
     setSent(null);
     setSendError('');
+    setLeftOut(0);
     try {
       const result = await api.sendBatch(these);
       setSent(result);
-      // a sent-back question removed with the cross comes back only when it is sent again unchanged
-      if (result.sentBackIds.length) onDismiss(result.sentBackIds, false);
       setKept(text);
       if (result.sent) { flash('send'); onSent(); setBankTry((n) => n + 1); }
+      return true;
     } catch (e) {
       setSendError((e as Error).message);
+      return false;
     } finally {
       setSending(false);
     }
+  };
+  /** After dropped files were sent: how many questions with a problem were left out (they stay in the files on the person's computer). */
+  const [leftOut, setLeftOut] = useState(0);
+  /** Files turned away, each with its reason; they fade out by themselves (`Rejected`). */
+  const [refused, setRefused] = useState<{ id: number; text: string }[]>([]);
+  const refusals = useRef(0);
+  const refuse = (texts: string[]) => setRefused((r) => [...r, ...texts.map((text) => ({ id: ++refusals.current, text }))]);
+  /** The files and what the page knows, as they are right now: a drop that comes while another is being read must build on that one's result, not on the last drawn page. */
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  const live = useRef({ list: catalog.list ?? null, bank: bankList });
+  live.current = { list: catalog.list ?? null, bank: bankList };
+  /** Each file described once: the same file is not read again by the next drop, the list below or the send. */
+  const described = useRef(new Map<string, { text: string; list: ListChapter[] | null; a: Attached }>());
+  const one = (f: { name: string; text: string }) => {
+    const list = live.current.list;
+    const hit = described.current.get(f.name);
+    if (hit && hit.text === f.text && hit.list === list) return hit.a;
+    const a = describeFile(f.name, f.text, list);
+    described.current.set(f.name, { text: f.text, list, a });
+    return a;
+  };
+  useEffect(() => { for (const k of [...described.current.keys()]) if (!files.some((f) => f.name === k)) described.current.delete(k); }, [files]);
+  /** True from a drop until its files are read, merged with the site's questions and drawn. */
+  const [processing, setProcessing] = useState(false);
+  const takeNow = async (picked: File[]) => {
+    setProcessing(true);
+    await new Promise((r) => setTimeout(r, 30)); // lets the loading card paint before the heavy work starts
+    const current = filesRef.current;
+    const { next, refused: no } = await readDropped(picked, current);
+    const { keep, refused: more } = vetFiles(current, next, { sentBefore: readSentFiles(), one });
+    if (no.length || more.length) refuse([...no, ...more]);
+    if (keep.length !== current.length || keep.some((f, i) => f !== current[i])) { filesRef.current = keep; setFiles(keep); replaceAll(joinFiles(keep), `${plural(keep.length, 'file')} loaded`); }
+    else setProcessing(false);
+  };
+  // the card goes once the new text is drawn and merged (the checks run on the deferred text, a moment after the files arrive)
+  useEffect(() => { if (processing && files.length && text === settledText) setProcessing(false); }, [processing, files.length, text, settledText, merged]);
+  /** Drops are taken one after the other: two at once (or "Add files" over a drop) would each start from the same list and the first would be lost. */
+  const dropQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const takeFiles = (picked: File[]) => {
+    if (!canAttach) return; // only the moderator's drop does anything
+    dropQueue.current = dropQueue.current.then(() => takeNow(picked)).catch(() => setProcessing(false));
+  };
+  useEffect(() => { onFilesChange(files.length); }, [files.length, onFilesChange]);
+  const discarded = useRef(discard);
+  useEffect(() => {
+    if (discard === discarded.current) return;
+    discarded.current = discard;
+    if (!filesRef.current.length) return;
+    filesRef.current = [];
+    setFiles([]);
+    setRefused([]);
+    setRaw(remember(''));
+    setExample(false);
+    setBatch((b) => b + 1);
+    setSent(null);
+  }, [discard]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dropFile = (i: number) => {
+    const next = files.filter((_, k) => k !== i);
+    setFiles(next);
+    replaceAll(next.length ? joinFiles(next) : '', next.length ? 'File removed' : 'Files removed');
+  };
+  const fileInfo = useMemo(() => describeAll(files, catalog.list ?? null, one), [files, catalog.list]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Per file: how many of its questions are ignored because the site has them. */
+  const ignoredIn = useMemo(() => fileInfo.map((a) => [...merged.keys()].filter((r) => r.chapter_id && a.chapterIds.includes(r.chapter_id)).length), [fileInfo, merged]);
+  /** Dropped files are sent whole: every question without an error goes, the rest stay as written for the box. */
+  const sendFiles = async () => {
+    const skipped = broken.length;
+    if (!(await send(sendable))) return; // a failed send keeps the files here, to try again
+    filesRef.current = [];
+    rememberSentFiles(files.map((f) => ({ name: f.name, code: fingerprint(f.text) }))); // the same file dropped again is turned away at once
+    // sent: the files are removed and the page goes back to Write questions, with the result under Send for approval
+    setFiles([]);
+    setRefused([]);
+    setRaw(remember(''));
+    setExample(false);
+    setBatch((b) => b + 1);
+    setLeftOut(skipped);
+    scrollTo({ top: 0, behavior: motion() });
   };
   /** Send: straight away when nothing needs fixing; otherwise the questions that do are named first. */
   const trySend = () => {
@@ -360,13 +434,6 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
     setStopped(false);
     void send(sendable, next);
   };
-  /** "See why": opens the sent-back list at these questions. */
-  const seeWhy = (ids: string[]) => {
-    setBackOpen(true);
-    setBackFocus(ids);
-    requestAnimationFrame(() => scrollToEl(backPanel.current));
-  };
-
   // the chapter chosen in the boxes, when it is on the list as written there
   const listed = catalog.list ? chaptersFor(catalog.list, details.board, details.class, details.subject) : [];
   const typed = parseNumbered(details.chapter, 'chapter');
@@ -549,14 +616,35 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
     );
   };
 
+  const sentNote = sent && (
+            <p className={cn('animate-fade-slide-up rounded-2xl px-4 py-3 text-[14px] text-foreground', sent.sent ? 'bg-mint' : 'bg-brand-subtle')}>
+              {sent.sent ? <>Sent {plural(sent.sent, 'question')} for approval. </> : 'Nothing new to send. '}
+              {sent.already > 0 && <>{plural(sent.already, 'question was', 'questions were')} already sent, so {sent.already === 1 ? 'it was' : 'they were'} skipped. </>}
+              {sent.sent > 0 && <Link className={LINKISH} to="/games/approve">Open Approve questions</Link>}
+            </p>
+  );
+
   return (
     <div className="flex flex-col gap-4">
 
-      <SentBackPanel panelRef={backPanel} alerts={alerts} open={backOpen} setOpen={setBackOpen} focus={backFocus} onSeen={onSeen} onDismiss={onDismiss} onRetry={onRetryAlerts} onFix={fix} />
+      <DropOverlay on={active} allowed={canAttach} onFiles={(f) => takeFiles(f)} />
+      {processing && <Processing />}
+      {files.length > 0 ? (
+        <FilesPanel className={SECTION} info={fileInfo} ignored={ignoredIn} merging={processing} refused={refused} onGone={(id) => setRefused((r) => r.filter((x) => x.id !== id))}
+          sending={sending} ready={ready} withErrors={broken.length} canSend={!!listCheck} copied={done === 'files'}
+          onAdd={(f) => takeFiles(f)} onRemove={dropFile} onSend={() => void sendFiles()}
+          onClear={() => { setFiles([]); replaceAll('', 'Files removed'); setSent(null); }}
+          onCopy={() => void copy('files', fixFilesPrompt(fileInfo))}>
+          {sendError && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">Couldn't send: {sendError}</p>}
+          {sentNote}
+        </FilesPanel>
+      ) : <Rejected items={refused} onGone={(id) => setRefused((r) => r.filter((x) => x.id !== id))} />}
 
+      {/* With files attached none of this is built: it was only hidden, and still drawn every question of every file again on each change of page */}
+      {files.length === 0 && (<>
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         <section className={SECTION} aria-labelledby="in-h">
-          <h2 id="in-h" className="text-[15px] font-bold text-foreground">1. Write</h2>
+          <h2 id="in-h" className="text-[15px] font-semibold text-foreground">1. Write</h2>
           {/* Chapter gets a row of its own: its names are long. With the list of chapters loaded, the four are dropdowns of
               what is on it, each waiting for the one before; without it, boxes to type in. */}
           {lists ? (
@@ -659,7 +747,7 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
         </section>
 
         <section className={SECTION} aria-labelledby="out-h" ref={results} tabIndex={-1}>
-          <h2 id="out-h" className="text-[15px] font-bold text-foreground">2. Check</h2>
+          <h2 id="out-h" className="text-[15px] font-semibold text-foreground">2. Check</h2>
           <p className="text-[15px] text-foreground empty:hidden" role="status" aria-live="polite">
             {rows.length > 0 && <><b>{plural(rows.length, 'question')}</b> in {plural(chapters, 'chapter')} and {plural(topics, 'topic')}</>}
           </p>
@@ -677,8 +765,8 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
                     <div className="flex flex-wrap gap-1">
                       {g.lines.slice(0, LINE_CHIPS).map((line) => (
                         <button key={line} type="button" onClick={() => goTo(line)} aria-label={`Line ${line}: go to it`}
-                          className={cn('rounded-full px-2 py-0.5 text-[12px] font-bold tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
-                            g.level === 'error' ? 'bg-destructive text-destructive-foreground hover:bg-destructive/85' : 'bg-brand text-foreground hover:bg-brand/85')}>
+                          className={cn('rounded-full px-2 py-0.5 text-[12px] font-semibold tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+                            g.level === 'error' ? 'bg-destructive text-destructive-foreground hover:bg-destructive/85' : 'bg-brand text-brand-foreground hover:bg-brand/85')}>
                           Line {line}
                         </button>
                       ))}
@@ -695,7 +783,7 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
 
           <div ref={tableBox} className="rounded-2xl bg-card p-3 sm:p-4 lg:max-h-[640px] lg:overflow-y-auto lg:overscroll-contain">
             {rows.length ? (
-              <RowsTable key={batch} rows={rows} problem={status} doubts={(r) => doubts(r, rows)} doubtsLabel="Sent with a note for the HoD"
+              <RowsTable key={batch} rows={rows} problem={status} doubts={(r) => [...(r.forced ? [`Sent with --force. The checker said: ${r.forced.join(' ')}`] : []), ...doubts(r, rows)]} doubtsLabel="Sent with a note for the HoD"
                 games={(r) => usableIn({ id: String(r.line), question: r.question, answer: r.answer, also: r.also, fill: r.fill, wrong: r.wrong_options }).map((t) => GAME_NAMES[t])} />
             ) : <p className="py-6 text-center text-[14px] text-warm-secondary">Your questions will appear here.</p>}
           </div>
@@ -707,7 +795,7 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
           <GamePreview rows={playable} />
         </div>
         <form className={cn(SECTION, 'lg:sticky lg:top-24')} onSubmit={(e) => { e.preventDefault(); trySend(); }}>
-          <h2 className="text-[15px] font-bold text-foreground">4. Send for approval</h2>
+          <h2 className="text-[15px] font-semibold text-foreground">4. Send for approval</h2>
           {examples > 0 && (
             <p className="rounded-2xl bg-brand-subtle px-4 py-3 text-[14px] text-foreground" role="status">
               {examples === rows.length ? "The example's questions can't be sent." : `${plural(examples, 'question is', 'questions are')} from the example and won't be sent.`}
@@ -725,14 +813,8 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
           {!catalog.list && !catalog.error && <p className="text-[13px] text-warm-secondary">Loading the list of chapters…</p>}
           {catalog.list && !catalog.list.length && <p className="text-[13px] text-warm-secondary">The list of chapters is empty, so nothing can be sent yet. Ask an admin to add it.</p>}
           {listCheck && broken.length > 0 && <p className="text-[13px] text-warm-secondary">{plural(broken.length, 'question needs', 'questions need')} fixing first: Check says why.</p>}
-          {sent && (
-            <p className={cn('animate-fade-slide-up rounded-2xl px-4 py-3 text-[14px] text-foreground', sent.sent ? 'bg-mint' : 'bg-brand-subtle')}>
-              {sent.sent ? <>Sent {plural(sent.sent, 'question')} for approval. </> : 'Nothing new to send. '}
-              {sent.already > 0 && <>{plural(sent.already, 'question was', 'questions were')} already sent, so {sent.already === 1 ? 'it was' : 'they were'} skipped. </>}
-              {sent.sentBack > 0 && <>{plural(sent.sentBack, 'question was', 'questions were')} sent back to you before and {sent.sentBack === 1 ? "hasn't" : "haven't"} changed, so {sent.sentBack === 1 ? "it wasn't" : "they weren't"} sent again. <button type="button" className={LINKISH} onClick={() => seeWhy(sent.sentBackIds)}>See why</button> </>}
-              {canApprove && sent.sent > 0 && <Link className={LINKISH} to="/games/approve">Open Approve questions</Link>}
-            </p>
-          )}
+          {sentNote}
+          {leftOut > 0 && <p className="rounded-2xl bg-brand-subtle px-4 py-3 text-[14px] text-foreground">{plural(leftOut, 'question with a problem was', 'questions with problems were')} left out of the files you sent. Fix {leftOut === 1 ? 'it' : 'them'} in the files and drop the files here again.</p>}
           {sent && raw.trim() && (
             <button type="button" className={btn('card', 'w-fit')} onClick={() => { clearAll(); setSent(null); box.current?.focus({ preventScroll: true }); }}>Start a new batch</button>
           )}
@@ -784,11 +866,12 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
           </DialogContent>
         </Dialog>
       </div>
+      </>)}
 
       <div className="mt-4"><Guide /></div>
 
       <div className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex justify-center lg:hidden" aria-live="polite">
-        {rows.length > 0 && !resultsInView ? (
+        {rows.length > 0 && !resultsInView && !files.length ? (
           <button type="button" onClick={() => scrollToEl(results.current)}
             className={cn('pointer-events-auto flex min-h-11 items-center gap-1.5 rounded-full px-4 text-[14px] font-semibold shadow-pill', toFix ? 'bg-destructive text-destructive-foreground' : 'bg-panel text-background')}>
             {toFix ? `${plural(toFix, 'problem')} to fix · ` : ''}{plural(rows.length, 'question')} <ArrowDown className="size-4" aria-hidden />
@@ -796,117 +879,6 @@ export function WriteQuestions({ api, canApprove, alerts, onSeen, onDismiss, onR
         ) : null}
       </div>
     </div>
-  );
-}
-
-/** Questions an HoD sent back to this person, with why. Opening the list marks them seen. */
-function SentBackPanel({ panelRef, alerts, open, setOpen, focus, onSeen, onDismiss, onRetry, onFix }: {
-  panelRef: RefObject<HTMLElement>;
-  alerts: Alerts; open: boolean; setOpen: (o: boolean) => void; focus: string[];
-  onSeen: (ids: string[]) => void; onDismiss: (ids: string[], gone?: boolean) => void; onRetry: () => void; onFix: (as: SentBack[]) => void;
-}) {
-  const list = alerts.list ?? [];
-  const unseen = list.filter((a) => !a.seen);
-  const unseenIds = unseen.map((a) => a.id).join(',');
-  // the ones that were new when the list was opened keep their "New" label while it stays open
-  const [fresh, setFresh] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    if (!open || !unseenIds) return;
-    const ids = unseenIds.split(',');
-    setFresh((f) => new Set([...f, ...ids]));
-    onSeen(ids);
-  }, [open, unseenIds, onSeen]);
-  useEffect(() => { if (!open) setFresh(new Set()); }, [open]);
-  const pointAt = new Set(focus);
-  /** The batches whose questions are shown ("Show the N questions"). */
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-
-  if (alerts.error && !alerts.list) {
-    return (
-      <section ref={panelRef} tabIndex={-1} className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground outline-none" role="alert">
-        <b>Couldn't check for questions sent back to you.</b> {alerts.error}{' '}
-        <button type="button" className={LINKISH} onClick={onRetry}>Try again</button>
-      </section>
-    );
-  }
-  if (!list.length) return null;
-  const waitingFix = list.filter((a) => !a.now).length;
-
-  return (
-    <section ref={panelRef} tabIndex={-1} aria-labelledby="back-h" className="rounded-[24px] bg-brand-subtle p-4 outline-none sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="back-h" className="flex flex-wrap items-center gap-2 text-[15px] font-bold text-foreground">
-          {plural(list.length, 'question was', 'questions were')} sent back to you
-          {unseen.length > 0 && <span className="rounded-full bg-brand px-2 py-0.5 text-[12px] font-bold text-foreground">{unseen.length === list.length ? 'New' : `${unseen.length} new`}</span>}
-        </h2>
-        <button type="button" className={btn('card')} aria-expanded={open} aria-controls="back-list" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'See why'}</button>
-      </div>
-      {/* the summary shrinks away as the list grows, so nothing below jumps */}
-      <Reveal open={!open}>
-        <p className="mt-1 text-[14px] text-warm-prose">
-          {!waitingFix ? (list.length === 1 ? 'It has been sent again.' : 'All of them have been sent again.')
-            : waitingFix === list.length ? (list.length === 1 ? 'It needs fixing.' : list.length === 2 ? 'Both need fixing.' : `All ${list.length} need fixing.`)
-            : `${waitingFix} of ${list.length} ${waitingFix === 1 ? 'needs' : 'need'} fixing.`}
-        </p>
-      </Reveal>
-      <Reveal open={open}>
-        <ul id="back-list" className="mt-3 flex flex-col gap-2">
-          {sentTogether(list).map((g) => {
-            const a = g[0];
-            const ids = g.map((x) => x.id);
-            const toFix = g.filter((x) => !x.now);
-            const remove = () => { onSeen(ids); onDismiss(ids); offerUndo(g.length === 1 ? 'Removed from the list' : `${g.length} questions removed from the list`, () => onDismiss(ids, false)); };
-            const chapters = uniq(g.map((x) => [x.chapter_no !== null && `Chapter ${x.chapter_no}`, x.chapter].filter(Boolean).join(': ')));
-            return (
-              <li key={ids.join(',')} className={cn('relative flex flex-col gap-1 rounded-2xl bg-card p-4 pr-12 text-[14px]', g.some((x) => pointAt.has(x.id)) && 'ring-2 ring-brand')}>
-                <button type="button" aria-label="Remove from this list" title="Remove from this list"
-                  className="absolute right-2 top-2 flex size-9 items-center justify-center rounded-full text-warm-secondary transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                  onClick={remove}>
-                  <X className="size-4" aria-hidden />
-                </button>
-                <p className="text-[12px] text-warm-meta">
-                  {chapters.join(' · ')}{g.length === 1 && a.topic && ` · ${a.topic}`}
-                  {g.some((x) => fresh.has(x.id)) && <span className="ml-2 rounded-full bg-brand px-1.5 py-0.5 text-[11px] font-bold text-foreground">New</span>}
-                </p>
-                {g.length === 1 ? (
-                  <>
-                    <p className="text-foreground">{a.question}</p>
-                    <p className="font-semibold text-foreground">{a.answer}</p>
-                  </>
-                ) : (
-                  <p className="font-semibold text-foreground">{g.length} questions from one batch, sent back together</p>
-                )}
-                <p className="rounded-xl bg-brand-subtle px-3 py-2 text-foreground"><b>Why:</b> {a.note}</p>
-                {g.length > 1 && (
-                  <div className="text-[13px]">
-                    <button type="button" className={cn(LINKISH, 'flex items-center gap-1')} aria-expanded={expanded.has(ids[0])}
-                      onClick={() => setExpanded((e) => { const n = new Set(e); if (n.has(ids[0])) n.delete(ids[0]); else n.add(ids[0]); return n; })}>
-                      <ChevronDown aria-hidden className={cn('size-3.5 transition-transform duration-200', expanded.has(ids[0]) && 'rotate-180')} />
-                      {expanded.has(ids[0]) ? 'Hide' : 'Show'} the {g.length} questions
-                    </button>
-                    <Reveal open={expanded.has(ids[0])}>
-                      <ol className="mt-1 flex list-decimal flex-col gap-0.5 pl-5 text-warm-prose">
-                        {g.map((x) => <li key={x.id}>{x.question} <b className="text-foreground">{x.answer}</b>{x.now && <span className="text-warm-meta"> (sent again)</span>}</li>)}
-                      </ol>
-                    </Reveal>
-                  </div>
-                )}
-                <p className="text-[12px] text-warm-meta">
-                  Sent back by {a.reviewer}{a.reviewedAt && `, ${day(a.reviewedAt)}`}.
-                  {g.length === 1 ? (a.now && (a.now === 'approved' ? ' Since sent again, and approved.' : ' Since sent again, and waiting for an HoD.'))
-                    : toFix.length < g.length && ` ${g.length - toFix.length} of them since sent again.`}
-                </p>
-                {toFix.length > 0 && (
-                  <button type="button" className={chip('dark', 'mt-1 w-fit')} onClick={() => onFix(toFix)}>
-                    {toFix.length === 1 ? 'Fix it in the Questions box' : `Fix ${toFix.length === g.length ? 'them' : `the ${toFix.length} still to fix`} in the Questions box`}
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </Reveal>
-    </section>
   );
 }
 

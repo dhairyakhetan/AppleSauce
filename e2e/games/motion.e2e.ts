@@ -32,7 +32,7 @@ async function approveTabs(page: Page) {
 test('the tabs\' highlight glides to the tab chosen', async ({ page }) => {
   const row = await approveTabs(page);
   const from = await pillX(row);
-  await row.getByRole('tab', { name: /Sent back/ }).click();
+  await row.getByRole('tab', { name: /Rejected/ }).click();
   await page.waitForTimeout(70);
   const mid = await pillX(row);
   await page.waitForTimeout(500);
@@ -45,41 +45,11 @@ test('the tabs\' highlight glides to the tab chosen', async ({ page }) => {
 test('with reduced motion the highlight moves at once', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const row = await approveTabs(page);
-  await row.getByRole('tab', { name: /Sent back/ }).click();
+  await row.getByRole('tab', { name: /Rejected/ }).click();
   await page.waitForTimeout(40);
   const now = await pillX(row);
   await page.waitForTimeout(400);
   expect(await pillX(row)).toBe(now);
-});
-
-test('the sent-back list grows open, and turns around mid-way without a jump', async ({ page }) => {
-  await writePage(page);
-  const panel = page.locator('section[aria-labelledby="back-h"]');
-  await panel.getByRole('button', { name: 'See why' }).click();
-  const list = panel.locator('#back-list').locator('..');
-  await page.waitForTimeout(80);
-  const opening = await list.evaluate((n) => n.getBoundingClientRect().height);
-  await page.waitForTimeout(500);
-  const open = await list.evaluate((n) => n.getBoundingClientRect().height);
-  expect(opening).toBeGreaterThan(0);
-  expect(opening).toBeLessThan(open); // growing, not all at once
-  // close, and open again half-way: it carries on from where it was. Timed in the page itself (a frame at a time), so a
-  // slow machine can't make the test miss the half-way point.
-  const { closing, turned } = await panel.evaluate(async (section, full) => {
-    const box = section.querySelector('#back-list')!.parentElement!;
-    const button = (name: string) => [...section.querySelectorAll('button')].find((b) => b.textContent?.trim() === name)!;
-    const frame = () => new Promise((r) => requestAnimationFrame(r));
-    button('Hide').click();
-    let h = full;
-    for (let i = 0; i < 60 && !(h < full * 0.8 && h > full * 0.2); i++) { await frame(); h = box.getBoundingClientRect().height; }
-    button('See why').click();
-    await frame();
-    return { closing: h, turned: box.getBoundingClientRect().height };
-  }, open);
-  expect(closing).toBeLessThan(open * 0.8);
-  expect(closing).toBeGreaterThan(open * 0.2);
-  expect(Math.abs(turned - closing)).toBeLessThan(open * 0.25); // no jump back to the top or bottom
-  await expect.poll(() => list.evaluate((n) => Math.round(n.getBoundingClientRect().height)), { timeout: 2000 }).toBe(Math.round(open));
 });
 
 /** Every frame's top, from the frame before `act` to when it settles, measured in the page. */
@@ -102,22 +72,21 @@ const smooth = (tops: number[], most: number) => {
 const press = (label: string, within = 'document') =>
   `const b = [...${within}.querySelectorAll('button')].find((x) => x.textContent.trim().startsWith(${JSON.stringify(label)})); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); b.click();`;
 
-test('opening and closing "See why" moves what is below it smoothly, with no jump at the start or end', async ({ page }) => {
-  await writePage(page);
-  await page.waitForTimeout(400);
-  const below = 'section[aria-labelledby="back-h"] + *';
-  const open = await framesOf(page, below, press('See why'));
-  smooth(open, 260);
-  await page.waitForTimeout(300);
-  smooth(await framesOf(page, below, press('Hide')), 260);
-});
-
 test('approving a batch slides the batches below it up, instead of a jump', async ({ page }) => {
-  await writePage(page);
+  // two batches of the person's own, sent from Write questions (in dummy mode what you send is held by you, so both are waiting)
+  const box = await writePage(page);
+  const send = async (head: string, text: string) => {
+    await box.fill(`${head}\n\nQ: ${text}\nA: True\nLevel: easy`);
+    await page.locator('form button[type=submit]').click();
+    await expect(page.getByText(/Sent \d+ questions? for approval/).first()).toBeVisible();
+  };
+  await send('Board: CBSE\nClass: 7\nSubject: Science\nChapter 7: Heat Transfer in Nature\nTopic 1: Hot and Cold', 'Metals conduct heat well');
+  await send('Board: CBSE\nClass: 7\nSubject: Science\nChapter 3: Electricity: Circuits and their Components\nTopic 1: Circuits', 'Wires carry current in a circuit');
   await page.getByRole('link', { name: 'Approve questions' }).first().click();
-  await expect(page.locator('section[aria-label="Batch from Rohan Mehta"]')).toBeVisible();
+  const first = 'section[aria-label^="Batch: Chapter 7"]';
+  const second = 'section[aria-label^="Batch: Chapter 3"]';
+  await expect(page.locator(second)).toBeVisible();
   await page.waitForTimeout(500);
-  const tops = await framesOf(page, 'section[aria-label="Batch from Rohan Mehta"]',
-    press('Approve all', 'document.querySelector(\'section[aria-label="Batch from Priya Das"]\')'));
+  const tops = await framesOf(page, second, press('Approve all', `document.querySelector(${JSON.stringify(first)})`));
   smooth(tops, 400);
 });

@@ -471,7 +471,7 @@ function EyesPanel({
             onChange={onSlotChange}
             onSubmit={onSubmit}
             count={count}
-            className="mt-[18px] items-center text-center [&_p]:justify-center [&_p]:text-[26px] [&_p]:font-black [&_p]:leading-[1.25] [&_p]:tracking-[-0.03em] [&_p]:text-card"
+            className="mt-[18px] items-center text-center [&_p]:justify-center [&_p]:text-[26px] [&_p]:font-black [&_p]:leading-[1.25] [&_p]:tracking-[-0.03em]"
           />
 
           {hint && (

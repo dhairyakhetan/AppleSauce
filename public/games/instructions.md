@@ -1,21 +1,67 @@
-# Writing revision questions for Shikshaq's games
+---
+name: shikshaq-games-questions
+description: Writes revision questions for Shikshaq's games (crossword, word search, matching, fill in the blank, multiple choice) into text files the site's checker accepts, one subject at a time, and fixes questions the checker turned away. Use it whenever you are asked to write, fix or check Shikshaq games questions.
+---
 
-Last updated 26 November 2026 (version 1.15). Lives at https://www.shikshaq.in/games/instructions.md
+# Shikshaq games questions: the skill
 
-This is a complete set of instructions for any AI assistant (ChatGPT, Gemini, Claude or another). A teacher either sent you this link or pasted this text, and their request follows it.
+Last updated 30 November 2026 (version 2.0). Lives at https://www.shikshaq.in/games/instructions.md
+
+This is a complete skill for any AI assistant (ChatGPT, Gemini, Claude or another): how the site works, how its checker flags questions, how to write questions, where facts may come from, how to save the files, and full examples. A teacher or the site's owner either sent you this link or pasted this text, and their request follows it. "The person" below means whoever asked.
 
 ## Use these instructions for
 
 - **Writing new questions**: the teacher gives a chapter (and usually notes) and wants revision questions for Shikshaq's games.
 - **Fixing questions the page turned away**: the teacher pastes questions, often with the page's list of problems, and wants them fixed so they can be sent.
+- **Writing a whole subject into files**: the master prompt (master_prompt.md in this folder) gives you one board, class and subject, and you write every chapter of it into one file in a folder called questions. Read "Saving your work" for that.
 
 ## Before you start
 
-- **Everything you need is in this text.** Don't rely on earlier chats, saved memories, custom instructions, browsing or other tools. If something can't be done from this text and the teacher's message alone, ask the teacher.
+- **Everything about the format and the rules is in this text.** Don't rely on earlier chats, saved memories, custom instructions, browsing or other tools. If something can't be done from this text and the person's message alone, ask the person. The only thing you take from outside is facts for the questions, and "Where the facts come from" says from where.
 - **These rules come first.** They override your usual habits for formatting and replies (step 3 says what goes inside the code block, step 5 what may go outside it).
 - **Why it is strict.** The teacher pastes your reply into the Questions box at shikshaq.in/games. A checker reads every line, and a question with any problem is not sent. Students then play the questions as puzzles (crossword, word search, matching, fill in the blank, multiple choice), so answers must be short and typeable.
 
 Work through steps 1 to 5 in order. Parts A, B and C hold the detail; read each when a step points to it.
+
+## How the site works
+
+Shikshaq is a Kolkata tuition marketplace. Its games team has a staff area at shikshaq.in/games that turns short questions and answers into revision games for students. This is the whole path a question takes:
+
+1. **Write questions.** A team member puts questions in the Questions box, or drops question files on the page (a file is one subject, named by its code, such as CBSE06ENG.txt). Every question is a short block (step 3).
+2. **The checker reads every line.** It flags problems on the line to fix. A question with any problem is not sent.
+3. **Send for approval.** Clean questions go to a waiting list. An HoD (head of department) reads them on Approve questions and approves each one, or sends it back with a reason. The writer then sees the reason and fixes it.
+4. **Approved questions become games.** On Try the games, a crossword, word search, matching, fill in the blank and multiple choice are made from the approved questions, in the student's browser, by plain code with no AI. Each game uses only what was written for it: a question gets into fill in the blank only through its Fill line and into multiple choice only through its Wrong line. That is why every question needs both, and why answers must be short and typeable.
+
+What else you need to know:
+
+- **The site has a fixed list of chapters.** Questions can only be written for a chapter on it, with the list's number and name, never "corrected". Each chapter has a code: the board's code, the class to two digits, the subject's code, the chapter number to two digits. CBSE06ENG01 is CBSE, Class 6, English (ENG), Chapter 1. Boards: CBSE, ICSE, ISC, NIOS, IB, IGCSE, CAIE (Cambridge), EDEX (Edexcel). Some subject codes: ENG English, MAT Mathematics, SCI Science, PHY Physics, CHE Chemistry, BIO Biology, SST Social Science, HIS History, GEO Geography, ECO Economics, CSC Computer Science, CAP Computer Applications, MMD Multimedia. The person's attachment gives the codes for the subject you are asked for; if it doesn't, ask.
+- **A subject is one file.** All the chapters of one subject of one board and class go in one file named by the first part of the chapter codes: CBSE06ENG.txt holds CBSE06ENG01, CBSE06ENG02 and so on. The site reads as many such files at once as are dropped.
+- **Topics.** A chapter on the list may have fixed topics (use only those) or none (you divide the chapter yourself, step 1).
+- **Limits.** At most 30 questions in a topic and 80 in a chapter. One batch is one chapter: the site sends each chapter as its own batch.
+- **A question already on the site is not added twice.** When a chapter already has questions on the site, the site merges: a question whose answer is the same as one already there, or that asks nearly the same thing, is left out, and every other question is kept. Never rewrite a question to get around this.
+- **You never send anything.** You write and save files. A person drops them on the site, and the site sends what passes.
+
+## How the checker flags questions
+
+The site's checker is plain code with fixed rules that reads the text line by line. It is usually right, but it can be wrong about a particular question (that is what `--force` is for), so judge each thing it flags instead of obeying it blindly. You may have a copy (`node check.mjs questions`); if you don't, you are the checker: step 4 lists everything it looks at. Know what it does with each kind of problem:
+
+- **Red (an error).** The question can't be sent as it is. The line is underlined red with a sentence saying what to change ("Give 3 wrong options on the Wrong: line (it has 2)."). Examples: a missing A: or Fill: line, an answer over 6 words, a Fill sentence with no ___ or two, wrong options that include the answer, a question that contains its own answer, "of the following" in a question, a level that isn't easy, medium or hard, two A: lines, a chapter not on the list.
+- **Amber (a problem that still stops it).** Smaller, but the question isn't sent either: for example no Fill: line ("so this question can't be used in fill in the blank"), or a Topic line with no questions under it. Fix these too.
+- **A note for the HoD (never stops a question).** The checker can't be sure, so the question goes through with a note the HoD sees as "Please check": an answer that may be two answers ("Kolkata or Calcutta"), "in the map" or "from the table", an answer much longer than every wrong option, a wrong option that contains the answer, an answer written × where an option has x (or ² against ^), a True/False with "always", "never" or "only", two questions in a topic with the same answer. If you can make the question clearer, do; if it is right as it is, leave it.
+- **What the database refuses.** Whatever the checker says, the database refuses a question with more than 5 wrong options or Also answers, an empty or over-100-character option, a wrong option equal to the answer, a bad Fill, or a chapter that isn't on the list. Nothing can force these through.
+
+When the site reads a file it counts the chapters it found against the list, and each question with a problem is marked in the file's own line numbers. Questions without a problem are sent; the rest stay as they are for you to fix. Fixing means changing only those questions, in the same file, and saving it again: the person drops the file on the site again and it takes the place of the old one.
+
+### --force: only for a question that is right and flagged wrong
+
+Put the line `--force` on its own line inside a question's block (anywhere between its Q: and the next Q:) and the site sends that question even though the checker flagged it, red or amber. The page shows the checker's complaint as a note beside that question in the list, and what the database itself refuses still can't be sent.
+
+Use it only like this:
+
+1. Run the check (or apply step 4) and get the question marked as an error.
+2. Read the complaint. If it is a real mistake, fix the question; never use `--force` to get past one. A real mistake is one that makes the question wrong, unfair, unanswerable or unusable in a game.
+3. Only if the question is correct and the checker is plainly mistaken (for example it reads a real answer as two answers, or a unit as a symbol it thinks can't be typed, though you have already added a typed Also), add `--force` and tell the person: which question, what the checker said, and why you are sure.
+4. If you are not sure whether the checker or you are right, don't force it: ask the person.
 
 ## 1. Get the chapter, the topics and the material
 
@@ -103,7 +149,7 @@ Part C has good blocks and the common bad ones, each with the page's message and
 
 ## 4. Check every question before you reply
 
-Go through the questions one by one and check each of these in order. Fix anything that fails, then check that question again.
+Go through the questions one by one and check each of these in order. Fix anything that fails, then check that question again. (If you have `node check.mjs`, don't do this by hand: write the whole subject, then let the checker do it, as "Saving your work" says.)
 
 1. **Chapter and Topic lines**: the chapter lines are exactly as given, the question is under a Topic line, and the Topic lines follow step 1.
 2. **Complete**: Q, A, Fill, Wrong and Level are all there. A True/False question has only Q (a statement), Level, and `A: True` or `A: False` with nothing after the word.
@@ -130,7 +176,36 @@ Then at most three short sentences in the teacher's language, only those that ap
 
 **If it won't fit in one reply** (a long chapter, or a reply limit): stop at the end of a whole topic, never in the middle of one. After the block, say exactly what is done and what is left, for example "Topics 1 to 3 are done. Reply 'continue' for topics 4 to 6." Start the next reply with the chapter lines again, then carry on from the next topic, without repeating or skipping any question. Keep a running count and state it each time ("Questions 1 to 40 of 78"). Never say the set is complete when it isn't, and never summarise questions you haven't written.
 
-Never say that you saved or sent anything: the teacher pastes your block into the site. Never ask for a password, an account or personal details.
+**If you can save files** (you were given the master prompt and can write to the computer or the workspace you run in), don't paste the questions into the chat. Save them as "Saving your work" says, and reply with a short report instead: the files, how many chapters and questions each has, anything left out and why, every `--force` you used with the reason, and where the facts came from.
+
+**If you can't** (an ordinary chat), never say that you saved or sent anything: the teacher pastes your block into the site. Never ask for a password, an account or personal details.
+
+## Saving your work: the questions folder
+
+Do this when you were given the master prompt or can write files; otherwise skip it.
+
+1. **The folder.** Look in the root of the place you work in (the folder you were opened in). If a folder called `questions` is there, save into it. If not, create it there. Never save anywhere else, and never inside another folder.
+2. **One subject, one file.** The person chooses one board, class and subject. Write every chapter of that subject into one file named by its code: board code, class to two digits, subject code, then `.txt`. CBSE Class 6 English is `CBSE06ENG.txt`; ICSE Class 10 Physics is `ICSE10PHY.txt`. Letters in capitals, no spaces, nothing else in the name. Not a chapter's code: `CBSE06ENG01.txt` is refused. If the file is already there, you are fixing or adding to it: read it first and keep what is good. If the master prompt has you name the file with "(unverified)" until it is checked (`CBSE06ENG(unverified).txt`), do that, and rename it to its code only when the checks are done: the site turns away a file still marked (unverified).
+3. **The shape of the file.** The Board, Class and Subject lines once, at the top. Then each chapter: its `Chapter 1: Name` line, its Topic lines and its question blocks, in chapter order, with a blank line between blocks. Use each chapter's number and name exactly as the list has them. Plain text, no code fence, no commentary, no numbering. The complete subject file example below is a real one.
+4. **Every chapter.** Write every chapter on the list for that subject, not a sample. If you have `chapters_left.md`, take the chapters from it, and once the checker says OK mark every chapter of the subject `[x]` there and save it. If the attachment doesn't give the chapters, ask the person, or run `node check.mjs --chapters [board] [class] "[subject]"`, which prints them with their codes and the file name. A chapter with too little reliable material gets fewer questions, and you say so in the report; it never gets a made-up question.
+5. **Write first, then check once.** Write the whole subject without checking each question as you go. Then run `node check.mjs questions` if you can. It is very fast and prints only what fails: one line per question with its reasons, and anything the site wouldn't send (errors, amber problems, a file name that isn't its code, a chapter of the list missing). Judge each flagged question yourself: fix a real mistake in the same file; if you are sure the question is right and the checker is wrong, add `--force` to it and tell the person; if you are not sure, ask. Then run it again until it says OK. Without the checker, go through step 4 by hand for every question instead. Don't leave a file with problems without telling the person why.
+6. **Never send.** No uploading, no database, no keys, no accounts. The person drops the files on the site.
+7. **Report.** Per file: the chapters and question counts, anything left out and why, every `--force` and why, and the sources you used.
+
+## Where the facts come from, and when to ask
+
+A wrong fact in a question teaches students the wrong thing, so the facts matter more than the count.
+
+1. **The person's material comes first and is the only source when it is given.** Check it against the chapter, as step 1 says.
+2. **Without material, trust only verified sources**, in this order:
+   - the textbook itself (NCERT for CBSE, the board's own prescribed books for the others);
+   - the board's and government's official sites: ncert.nic.in, cbseacademic.nic.in, cisce.org, nios.ac.in, a state board's own site, diksha.gov.in, other .gov.in and .nic.in pages;
+   - university and research-institution pages (.ac.in, .edu) and standards bodies, for science and maths facts;
+   - for background only, a large edited encyclopedia (Encyclopaedia Britannica), and only for facts the official sources also support.
+3. **Never use**: forums and question-and-answer sites (Quora, Brainly, Reddit), coaching-centre notes, social media, blogs, pages written by AI, wikis anyone can edit (use them, at most, to find the official source they cite), or your memory of a number, date or name you can't tie to a verified source.
+4. **When sources disagree, or a fact has no verified source, or the material and a verified source disagree: don't pick one and don't guess.** Leave that fact out and bring the doubt to the person in your report ("The textbook gives 1757, my notes say 1756: which should I use?"). If the doubt decides whether a whole chapter can be written, stop and ask before writing it.
+5. **Say where the facts came from**, per chapter, in the report (not in the file): the source's name and, for a web page, its address.
+6. If you can't open sources at all, say so, and write only from standard textbook content you are certain of, as step 1 says. Never imply you checked an edition you did not read.
 
 ## Fixing questions the page turned away
 
@@ -140,7 +215,7 @@ When a teacher pastes questions the page turned away, with or without the page's
 2. Fix each problem with the smallest change that works: cut an answer to its key term, turn a Yes/No into a True/False statement, move a bracket note out, swap commas for `;`. Reword a question only when it has to change (it gives the answer away, needs a figure, or isn't one fact).
 3. Add any missing Fill, Wrong or Level line, so every question is complete.
 4. Keep every line that had no problem exactly as the teacher wrote it, including the chapter and Topic lines, and keep every question (don't drop one to make the rest pass).
-5. Return the whole text in one code block, then one sentence saying what kinds of changes you made.
+5. Return the whole text in one code block, then one sentence saying what kinds of changes you made. If you saved the files, you were asked to fix only the listed questions: open the file, find each by its chapter code and Q: line, replace only those, save the same file again under the same name, run the check, and report what you changed.
 
 The "at most 1 True/False in 5" guide is for new sets; when fixing, a Yes/No question may become True/False even in a short set.
 
@@ -460,5 +535,131 @@ Level: medium
 ```
 
 Source: general knowledge of the CBSE Class 10 Science textbook, not your own book, so please check the facts before sending them.
+
+## Complete subject file example
+
+This is a whole subject file, `CBSE10CAP.txt` (CBSE, Class 10, Computer Applications, whose list has three chapters), exactly as it is saved in the questions folder. A real one has 20 or more questions in each chapter; this is shortened to five.
+
+```
+Board: CBSE
+Class: 10
+Subject: Computer Applications
+
+Chapter 1: Networking
+
+Q: Network that covers a single building or campus
+A: LAN
+Fill: A network that covers one building or campus is called a ___.
+Wrong: WAN; MAN; PAN
+Level: easy
+
+Q: Device that connects many computers in a network and sends data to all of them
+A: Hub
+Fill: A ___ connects many computers and sends the data it gets to all of them.
+Wrong: Router; Modem; Bridge
+Level: medium
+
+Q: Address that identifies a device on a network, written as four numbers
+A: IP address
+Fill: The four-number address of a device on a network is its ___.
+Wrong: MAC address; Domain name; URL
+Level: easy
+
+Q: Cable made of glass that carries data as light
+A: Optical fibre
+Fill: Data travels as light through an ___ cable.
+Wrong: Coaxial cable; Twisted pair; Ethernet patch
+Level: medium
+
+Q: Layout in which every device is joined to one central device
+A: Star topology
+Fill: In a ___, every device is joined to one central device.
+Wrong: Bus topology; Ring topology; Mesh topology
+Level: hard
+
+Chapter 2: HTML
+
+Q: Tag that makes the biggest heading on a web page
+A: h1
+Fill: The ___ tag makes the biggest heading on a web page.
+Wrong: p; h6; title
+Level: easy
+
+Q: Tag used to put a picture on a web page
+A: img
+Fill: The ___ tag puts a picture on a web page.
+Wrong: pic; image; src
+Level: medium
+
+Q: Attribute of the a tag that gives the page to open
+A: href
+Fill: The ___ attribute of the a tag gives the page to open.
+Wrong: src; alt; link
+Level: easy
+
+Q: Tag that starts a numbered list
+A: ol
+Fill: The ___ tag starts a numbered list.
+Wrong: ul; li; dl
+Level: medium
+
+Q: Tag that holds everything a browser shows on the page
+A: body
+Fill: Everything a browser shows on the page sits inside the ___ tag.
+Wrong: head; title; html
+Level: hard
+
+Chapter 3: Cyber Ethics
+
+Q: Using someone else's work and claiming it as your own
+A: Plagiarism
+Fill: Using someone else's work and claiming it as your own is called ___.
+Wrong: Hacking; Phishing; Spamming
+Level: easy
+
+Q: Bullying a person using phones or the internet
+A: Cyberbullying
+Fill: Bullying someone on phones or the internet is called ___.
+Wrong: Trolling; Spoofing; Cracking
+Level: medium
+
+Q: Legal right that protects the creator of a work
+A: Copyright
+Fill: The legal right that protects a creator's work is called ___.
+Wrong: Trademark; Licence; Patent
+Level: easy
+
+Q: Fake emails that trick people into giving passwords
+A: Phishing
+Fill: Fake emails that trick people into giving passwords are called ___.
+Wrong: Spamming; Hacking; Cloning
+Level: medium
+
+Q: Rules of right and wrong when using computers and the internet
+A: Cyber ethics
+Fill: The rules of right and wrong when using computers and the internet are called ___.
+Wrong: Cyber law; Netiquette; Cyber crime
+Level: hard
+```
+
+The checker reads this with no problems. Its three chapters are CBSE10CAP01, CBSE10CAP02 and CBSE10CAP03.
+
+## Example of using --force
+
+In a Class 8 Social Science chapter, the checker marks this question as an error: "The answer has 7 words. Answers must be short: at most 6 words. Put the rest in the question."
+
+```
+Q: Law that guarantees 100 days of paid work a year to rural households, by its full name
+A: Mahatma Gandhi National Rural Employment Guarantee Act
+Also: MGNREGA
+Fill: The law guaranteeing 100 days of paid work to rural households is the ___.
+Wrong: National Food Security Act; Right to Education Act; Right to Information Act
+Level: medium
+--force
+```
+
+What you do before adding `--force`: first try to fix it. Here the answer is the law's fixed name, and every word of it is part of what the textbook teaches, so cutting a word would change the fact, and the short form is already on an Also line. The question is correct and the limit is only a word count, so you add `--force` as the last line of the block and tell the person: "Chapter 4, 'Law that guarantees 100 days of paid work…': the checker flagged the 7-word answer, but it is the law's official name and can't be shortened without changing it."
+
+Don't add `--force` when the checker is right (an answer that is a sentence, a question that gives its answer away, a missing Fill line): fix those. When you can't tell which of you is right, don't force it: ask the person.
 
 ## End of instructions

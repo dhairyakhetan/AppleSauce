@@ -30,7 +30,7 @@ export interface HodConfirmOptions {
 }
 
 /** The orange confirm button: the same fill and edge as the desk's main buttons. */
-export const HOD_CONFIRM_BRAND = 'bg-brand text-foreground shadow-solid [--tactile-edge:var(--brand-deep)]';
+export const HOD_CONFIRM_BRAND = 'bg-brand text-brand-foreground shadow-solid [--tactile-edge:var(--brand-deep)]';
 
 export function HodConfirmBox({ options, onAnswer }: { options: HodConfirmOptions | null; onAnswer: (yes: boolean) => void }) {
   return (

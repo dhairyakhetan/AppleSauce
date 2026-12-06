@@ -37,7 +37,7 @@ export function GamePreview({ rows }: { rows: Row[] }) {
   return (
     <section aria-labelledby="preview-h" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="preview-h" className="text-[15px] font-bold text-foreground">3. See how it plays</h2>
+        <h2 id="preview-h" className="text-[15px] font-semibold text-foreground">3. See how it plays</h2>
         {/* how the preview is viewed, apart from the buttons that change the puzzle */}
         {questions.length > 0 && (
           <button type="button" className={btn('card')} onClick={() => setBig(true)}>

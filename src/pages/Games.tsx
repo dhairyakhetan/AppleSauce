@@ -1,13 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { BentoPanel, BentoStack } from '@/components/layout/PageContainer';
 import { ApproveQuestions } from '@/components/games/ApproveQuestions';
 import { Chapters } from '@/components/games/Chapters';
-import { btn, useEnter, useSmoothLayout } from '@/components/games/helpers';
+import { btn, useEnter, useLatch, useSmoothLayout } from '@/components/games/helpers';
 import { LoadFailed, SlidingPill } from '@/components/games/shared';
 import { Team } from '@/components/games/Team';
 import { TryGames } from '@/components/games/TryGames';
-import { WriteQuestions, type Alerts } from '@/components/games/WriteQuestions';
+import { WriteQuestions } from '@/components/games/WriteQuestions';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { useAuth } from '@/lib/auth-context';
 import { isDummyMode } from '@/lib/dummy-mode';
@@ -16,22 +17,14 @@ import type { GamesRole, ListChapter, RoleCheck } from '@/lib/games/rows';
 import { PREVIEW_TOOLS } from '@/lib/preview-tools';
 import { cn } from '@/lib/utils';
 
-/** Where the sent-back questions the person removed from their list are kept (this browser only). */
-const DISMISSED = 'games.sentBack.dismissed';
-function readDismissed(): Set<string> {
-  try {
-    const v: unknown = JSON.parse(localStorage.getItem(DISMISSED) ?? '[]');
-    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-  } catch { return new Set(); }
-}
-
 /* /games: the games team's pages. People on the team write questions for the revision games, HoDs approve them, and
    everyone on the team can try the games made from the approved ones. Admins manage who is on the team.
 
-     /games           Write questions   everyone on the team
+     /games           Approve questions for HoDs and admins; Write questions for members
+     /games/write     Write questions   everyone on the team
      /games/approve   Approve questions HoDs and admins
      /games/play      Try the games     everyone on the team
-     /games/team      Team              admins
+     /games/team      Team              admins manage it; HoDs see what each person has decided
      /games/chapters  Chapters          admins: the list of chapters and topics questions can be written for
 
    Only people on the team's list get in (the `games` schema decides, on every call). Everyone else gets a polite
@@ -55,17 +48,24 @@ export default function Games() {
 }
 
 type Part = 'write' | 'approve' | 'play' | 'team' | 'chapters';
-const GAMES_PARTS: { key: Part; path: string; label: string; may: (r: GamesRole) => boolean }[] = [
-  { key: 'write', path: '/games', label: 'Write questions', may: () => true },
-  { key: 'approve', path: '/games/approve', label: 'Approve questions', may: (r) => r !== 'member' },
+/* Approving is the main job: /games opens Approve questions for HoDs and admins, who see it first in the tabs; people who can
+   only write (members) land on Write questions at /games. Write questions has its own address, /games/write, for everyone;
+   /games/approve keeps working. */
+/* `old`: the database hasn't had games_update.sql. Everything still works as it did before the update, except that approving is
+   then for HoDs and admins only (as it was), so members land on Write questions. */
+const GAMES_PARTS: { key: Part; path: string; label: string; may: (r: GamesRole, old?: boolean) => boolean }[] = [
+  { key: 'approve', path: '/games', label: 'Approve questions', may: (r, old) => !old || r !== 'member' },
+  { key: 'write', path: '/games/write', label: 'Write questions', may: () => true },
   { key: 'play', path: '/games/play', label: 'Try the games', may: () => true },
-  { key: 'team', path: '/games/team', label: 'Team', may: (r) => r === 'admin' },
+  { key: 'team', path: '/games/team', label: 'Team', may: (r) => r === 'admin' || r === 'hod' },
   { key: 'chapters', path: '/games/chapters', label: 'Chapters', may: (r) => r === 'admin' },
 ];
 
-/** The part an address is for; null for an address under /games that isn't one. */
-function partOf(pathname: string): Part | null {
+/** The part an address is for: 'home' for /games itself (which part that is depends on who you are), null for an address under /games that isn't one. */
+function partOf(pathname: string): Part | 'home' | null {
   const p = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  if (p === '/games') return 'home';
+  if (p === '/games/approve') return 'approve';
   return GAMES_PARTS.find((x) => x.path === p)?.key ?? null;
 }
 
@@ -84,7 +84,7 @@ function NotForYou({ banner, title, children }: { banner?: ReactNode; title: str
   return (
     <Shell banner={banner}>
       <div className="mx-auto max-w-lg py-16 text-center">
-        <h1 className="text-balance text-xl font-bold text-foreground">{title}</h1>
+        <h1 className="text-balance text-xl font-semibold text-foreground">{title}</h1>
         <div className="mt-2 text-[14px] text-warm-secondary">{children}</div>
       </div>
     </Shell>
@@ -101,7 +101,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
   const { user, loading: authLoading, signOut } = useAuth();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const part = partOf(pathname);
+  const urlPart = partOf(pathname);
   const email = dummy ? me?.email ?? '' : user?.email ?? '';
 
   const [role, setRole] = useState<{ role?: RoleCheck; error?: string }>({});
@@ -122,9 +122,31 @@ export function GamesPage({ api, dummy = false, banner, me }: {
     // the role is asked once per visit (and on "Try again"), not on every move between parts
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid, authLoading, api, dummy, attempt]);
+  /** Whether this person is the moderator (the one admin the database marks as such): the only one who can drop question files. */
+  const [moderator, setModerator] = useState(false);
+  useEffect(() => {
+    setModerator(false);
+    if (role.role !== 'admin') return;
+    if (dummy) { setModerator(true); return; } // dummy mode: the made-up admin stands in for the moderator
+    if (!email) return;
+    let current = true;
+    api.loadPeople().then((list) => { if (current) setModerator(list.some((p) => p.moderator && p.email === email.toLowerCase())); }, () => {});
+    return () => { current = false; };
+  }, [api, role.role, email, dummy]);
   /** On the team (their role), not on it (null), or signed in with a password, which doesn't prove the email. */
   const reauth = role.role === 'reauth';
   const r: GamesRole | null | undefined = role.role === 'reauth' ? null : role.role;
+  /** Which part is open: /games itself is Approve questions for everyone on the team (Get questions is the main thing). */
+  // whether the database has the Get questions update (asked once the person is known to be on the team)
+  const [updated, setUpdated] = useState<boolean | undefined>(undefined);
+  useEffect(() => {
+    if (!r) return;
+    let current = true;
+    api.hasUpdate().then((u) => { if (current) setUpdated(u); }, () => { if (current) setUpdated(true); });
+    return () => { current = false; };
+  }, [api, r]);
+  const old = updated === false;
+  const part: Part | null = urlPart === 'home' ? (old && r === 'member' ? 'write' : 'approve') : urlPart;
 
   // the fixed list of chapters and topics, for Write questions
   const [catalog, setCatalog] = useState<{ list?: ListChapter[]; error?: string }>({});
@@ -137,54 +159,39 @@ export function GamesPage({ api, dummy = false, banner, me }: {
     return () => { current = false; };
   }, [api, r, catalogTry]);
 
-  // the number waiting, on the Approve link (HoDs and admins)
-  const [waiting, setWaiting] = useState(0);
-  const recount = useCallback(() => { if (r && r !== 'member') api.waitingCount().then(setWaiting, () => {}); }, [api, r]);
-  useEffect(recount, [recount]);
+  // a send can add topics to a chapter whose topics are open
+  const sent = useCallback(() => { setCatalogTry((n) => n + 1); }, []);
 
-  // questions sent back to this person: loaded with the role, again after each send, and each time Write questions is
-  // opened (an HoD who writes too may have just sent some of their own back on Approve questions)
-  const [alerts, setAlerts] = useState<Alerts>({});
-  const [alertsTry, setAlertsTry] = useState(0);
-  const onWrite = part === 'write';
-  const firstWrite = useRef(true);
-  useEffect(() => {
-    if (!onWrite) return;
-    if (firstWrite.current) { firstWrite.current = false; return; } // the first load is the one with the role
-    setAlertsTry((n) => n + 1);
-  }, [onWrite]);
-  useEffect(() => {
-    if (!r) { setAlerts({}); return; }
-    let current = true;
-    setAlerts((a) => ({ list: a.list }));
-    api.mySentBack().then((list) => { if (current) setAlerts({ list }); }, (e: Error) => { if (current) setAlerts((a) => ({ list: a.list, error: e.message })); });
-    return () => { current = false; };
-  }, [api, r, alertsTry]);
-  const seen = useCallback((ids: string[]) => {
-    setAlerts((a) => ({ ...a, list: a.list?.map((x) => (ids.includes(x.id) ? { ...x, seen: true } : x)) }));
-    api.markSentBackSeen(ids).catch(() => {});
-  }, [api]);
-  // and the list again: a send can add topics to a chapter whose topics are open
-  const sent = useCallback(() => { recount(); setAlertsTry((n) => n + 1); setCatalogTry((n) => n + 1); }, [recount]);
   /*
-   * Sent-back questions the person removed from their list (the cross on each one). Kept in this browser, as the
-   * database has no place for it: they stay gone on this device.
+   * Question files dropped on Write questions live only there. Leaving it (a tab, or any link that goes elsewhere) asks first, and the
+   * files are removed once it is left, so they have to be dropped again. A drop on any other part does nothing (Write is hidden then).
    */
-  const [dismissed, setDismissed] = useState(readDismissed);
-  const dismiss = useCallback((ids: string[], gone = true) => {
-    setDismissed((d) => {
-      const next = new Set(d);
-      for (const id of ids) { if (gone) next.add(id); else next.delete(id); }
-      try { localStorage.setItem(DISMISSED, JSON.stringify([...next])); } catch { /* private window: kept until the page closes */ }
-      return next;
-    });
-  }, []);
-  const shown = useMemo<Alerts>(() => (alerts.list ? { ...alerts, list: alerts.list.filter((a) => !dismissed.has(a.id)) } : alerts), [alerts, dismissed]);
-  const unseen = shown.list?.filter((a) => !a.seen).length ?? 0;
+  const [fileCount, setFileCount] = useState(0);
+  const [discard, setDiscard] = useState(0);
+  /** Where the person was heading and how many files they would lose (kept, so the words stay while the box closes). */
+  const [leaving, setLeaving] = useState<{ to: string; n: number } | null>(null);
+  const said = useLatch(leaving);
+  const lost = useRef(0);
+  lost.current = fileCount;
+  useEffect(() => {
+    if (!fileCount || part !== 'write') return;
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!a || a.target === '_blank' || a.origin !== location.origin || a.pathname === pathname) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setLeaving({ to: a.pathname + a.search + a.hash, n: lost.current });
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [fileCount, part, pathname]);
+  // left some other way (the back button): the files go all the same
+  useEffect(() => { if (fileCount && part !== 'write') setDiscard((n) => n + 1); }, [fileCount, part]);
 
   // a part stays mounted once opened
   const [opened, setOpened] = useState<Set<Part>>(new Set());
-  const here = part && r && GAMES_PARTS.find((x) => x.key === part)!.may(r) ? part : null;
+  const here = part && r && GAMES_PARTS.find((x) => x.key === part)!.may(r, old) ? part : null;
   useEffect(() => { if (here) setOpened((o) => (o.has(here) ? o : new Set(o).add(here))); }, [here]);
   // the tabs' highlight glides to the part chosen, and the part fades and rises in (kept mounted, so nothing in it is lost)
   const partBox = useRef<HTMLDivElement>(null);
@@ -240,38 +247,31 @@ export function GamesPage({ api, dummy = false, banner, me }: {
   if (!here) {
     return (
       <NotForYou banner={banner} title={part === 'team' || part === 'chapters' ? 'This part is for games admins' : 'This part is for HoDs and admins'}>
-        <Link to="/games" className={btn('quiet', 'mt-3')}>Go to Write questions</Link>
+        <Link to="/games/write" className={btn('quiet', 'mt-3')}>Go to Write questions</Link>
       </NotForYou>
     );
   }
 
   const parts: Record<Part, () => ReactNode> = {
-    write: () => <WriteQuestions api={api} canApprove={r !== 'member'} alerts={shown} onSeen={seen} onDismiss={dismiss} onRetryAlerts={() => setAlertsTry((n) => n + 1)} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
-    approve: () => <ApproveQuestions api={api} onWaiting={setWaiting} canDownload={r === 'admin'} />,
+    write: () => <WriteQuestions api={api} canAttach={moderator} active={here === 'write'} onFilesChange={setFileCount} discard={discard} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
+    approve: () => <ApproveQuestions api={api} canDownload={r === 'admin'} catalog={catalog.list} noUpdate={updated === undefined ? undefined : old} />,
     play: () => <TryGames api={api} />,
-    team: () => <Team api={api} me={email} />,
+    team: () => <Team api={api} me={email} canManage={r === 'admin'} />,
     chapters: () => <Chapters api={api} onChanged={() => setCatalogTry((n) => n + 1)} />,
   };
 
   return (
     <Shell banner={banner}>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <h1 className="text-lg font-bold text-foreground">{label}</h1>
+        <h1 className="text-lg font-semibold text-foreground">{label}</h1>
         <nav aria-label="Games team" className="relative flex max-w-full flex-wrap items-center gap-1 rounded-[20px] bg-muted p-1 sm:rounded-full">
           {here && <SlidingPill active={here} className="bg-card shadow-sm" />}
-          {GAMES_PARTS.filter((x) => x.may(r)).map((x) => {
-            const count = x.key === 'approve' ? waiting : x.key === 'write' ? unseen : 0;
+          {GAMES_PARTS.filter((x) => x.may(r, old)).map((x) => {
             return (
               <Link key={x.key} to={x.path} aria-current={x.key === here ? 'page' : undefined} data-pill={x.key}
-                className={cn('relative z-[1] flex h-10 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+                className={cn('relative z-[1] flex h-10 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
                   x.key === here ? 'text-foreground' : 'text-warm-secondary hover:text-foreground')}>
                 {x.label}
-                {count > 0 && (
-                  <>
-                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-[11px] font-bold tabular-nums text-foreground" aria-hidden="true">{count}</span>
-                    <span className="sr-only">{x.key === 'approve' ? `${count} waiting` : `${count} sent back to you`}</span>
-                  </>
-                )}
               </Link>
             );
           })}
@@ -281,6 +281,19 @@ export function GamesPage({ api, dummy = false, banner, me }: {
       {[...opened].map((k) => (
         <div key={k} ref={k === here ? attachPart : undefined} hidden={k !== here}>{parts[k]()}</div>
       ))}
+
+      <Dialog open={leaving !== null} onOpenChange={(o) => { if (!o) setLeaving(null); }}>
+        <DialogContent className="max-w-md rounded-2xl bg-card">
+          <DialogTitle className="pr-8">Do you want to close this page?</DialogTitle>
+          <DialogDescription>
+            You dropped {said?.n === 1 ? '1 file' : `${said?.n ?? 0} files`} on Write questions. If you leave, {said?.n === 1 ? 'it is' : 'they are'} removed and you will need to drop {said?.n === 1 ? 'it' : 'them'} again.
+          </DialogDescription>
+          <div className="flex flex-col gap-2 sm:flex-row-reverse">
+            <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => setLeaving(null)}>Stay on this page</button>
+            <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => { const to = leaving?.to; setLeaving(null); if (to) navigate(to); }}>Leave and remove the files</button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Shell>
   );
 }

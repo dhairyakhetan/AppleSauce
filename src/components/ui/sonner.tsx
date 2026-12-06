@@ -2,6 +2,7 @@ import { useTheme } from "next-themes";
 import { Toaster as Sonner, toast } from "sonner";
 import { Check, X } from "lucide-react";
 import { useIsChromelessRoute } from "@/components/layout/AppShell";
+import { useMediaQuery } from "@/hooks/use-mobile";
 
 type ToasterProps = React.ComponentProps<typeof Sonner>;
 
@@ -33,8 +34,12 @@ const Toaster = ({ ...props }: ToasterProps) => {
   // the nav pill), bottom-6 on chromeless routes. `offset` takes a per-side
   // object — passing a bare number offsets all four sides, which would also
   // crush the toast's horizontal room.
+  // The bottom nav pill (bottom-3, about 64px tall) only exists below lg, so
+  // 96px clears it there; on a wide screen, or a chromeless route, the toast
+  // sits low at 24px, like every other popup notification.
   const chromeless = useIsChromelessRoute();
-  const bottomOffset = chromeless ? 24 : 150;
+  const wide = useMediaQuery("(min-width: 1024px)");
+  const bottomOffset = chromeless || wide ? 24 : 96;
 
   return (
     <Sonner

@@ -4,7 +4,7 @@ import {
   SUBJECTS, titleCase, writeDetail,
 } from './details';
 import {
-  asText, baseName, blockOf, doubts, EXAMPLE, format, lineLevels, MAX_ANSWER_WORDS, MAX_PER_CHAPTER, MAX_PER_TOPIC, MAX_QUESTION, missing, NO_ANSWER, NO_FILL,
+  asText, baseName, blockOf, dbRefuses, doubts, EXAMPLE, format, lineLevels, MAX_ANSWER_WORDS, MAX_PER_CHAPTER, MAX_PER_TOPIC, MAX_QUESTION, missing, NO_ANSWER, NO_FILL,
   problemsByRow, visibleIssues,
 } from './format';
 import { counts, setStatus, toCSV, toJSON, toRecord, toTSV, type Bank } from './rows';
@@ -516,7 +516,7 @@ describe('the question bank (behind the HoD desk)', () => {
 
   it('approves, sends back with a reason, and moves back to waiting, on the page\'s copy', () => {
     const bank: Bank = {
-      batches: [{ id: 'B20261009-01', by: 'A', email: '', at }],
+      batches: [{ id: 'B20261009-01', at }],
       questions: format(EXAMPLE).rows.map((r, i) => ({ ...r, id: `q${i}`, batch: 'B20261009-01', status: 'pending', note: '', reviewedAt: null })),
     };
     const [a, b, c] = bank.questions.map((q) => q.id);
@@ -685,6 +685,11 @@ describe('what the page is unsure of goes to the HoD, without stopping the quest
     expect(read(block('Look at the figure and name the bulb', 'Bulb', 'Stem; Cap; Scale')).issues[0]).toMatch(/can't use a figure/);
   });
 
+  it('operator answers: = and != are different, so != can be a wrong option for =', () => {
+    const r = read(block('Symbol used to assign a value to a variable', '=', '==; !=; <=', 'Python uses the symbol ___ for assignment.'));
+    expect(r.issues).toEqual([]);
+  });
+
   it('a full stop on only some of the answer and options', () => {
     expect(read(block('Lightest gas', 'Hydrogen.', 'Oxygen; Nitrogen; Helium')).doubts[0]).toMatch(/Some choices end with a full stop \("Hydrogen\."\) and others don't/);
     expect(read(block('Lightest gas', 'Hydrogen', 'Oxygen; Nitrogen; Helium')).doubts).toEqual([]);
@@ -741,6 +746,9 @@ describe('what the page is unsure of goes to the HoD, without stopping the quest
     const { rows } = format(two);
     expect(doubts(rows[0], rows)).toEqual(['Another question in this topic, "Unit named after a French physicist", has the same answer ("coulomb"). Check that the two don\'t ask the same thing.']);
     expect(doubts(rows[0])).toEqual([]); // with no other questions given, nothing to compare
+    // answers made only of symbols are different answers, not "the same answer" with nothing left to compare
+    const ops = format(`${head}Q: Operator used for remainder\nA: %\nFill: The ___ operator gives the rest after division.\nWrong: //; **; /\nLevel: easy\n\nQ: Operator used for powers\nA: **\nFill: The ___ operator raises to a power.\nWrong: %; //; *\nLevel: easy`).rows;
+    expect(doubts(ops[0], ops)).toEqual([]);
     const other = format(two.replace('Level: easy\n\nQ: Unit named', 'Level: easy\n\nTopic 2: Transfer of Heat\n\nQ: Unit named')).rows;
     expect(doubts(other[0], other)).toEqual([]); // another topic
   });
@@ -753,5 +761,48 @@ describe('what the page is unsure of goes to the HoD, without stopping the quest
   it('formulas are not "two answers", and a formula option holding the answer\'s formula is plainly wrong', () => {
     expect(read(block('Field and potential gradient', 'E = -dV/dr', 'E = +dV/dr; E = Vr; E = V/r', 'The field is the negative potential gradient, written ___.')).doubts).toEqual([]);
     expect(read(block('Potential of a point charge', 'kq/r', 'kq/r^2; kqr; kr/q', 'Potential due to a point charge is ___.')).doubts).toEqual([]);
+  });
+});
+
+describe('--force', () => {
+  const head = 'Board: CBSE\nClass: 8\nSubject: Social Science\nChapter 4: Colonialism\n\n';
+  const good = 'Q: Battle of 1757 in which Clive won\nA: Plassey\nFill: In 1757 Clive won at ___ against the Nawab.\nWrong: Buxar; Panipat; Haldighati\nLevel: easy\n';
+
+  it('sets aside the checker\'s errors on that question, which then counts as clean, with what the checker said kept on the row', () => {
+    const bad = good.replace('Wrong: Buxar; Panipat; Haldighati', 'Wrong: Buxar; Panipat; Haldighati\nA: Plassey again'); // two A lines: an error
+    expect(format(head + bad).issues.some((x) => x.level === 'error')).toBe(true);
+    const forced = format(`${head}${bad}--force\n`);
+    expect(forced.issues.filter((x) => x.level === 'error')).toEqual([]);
+    expect(forced.rows).toHaveLength(1);
+    expect(forced.rows[0].forced?.[0]).toMatch(/already has a A: line/);
+  });
+
+  it('leaves a clean question alone (nothing to force), and only that question is forced', () => {
+    const two = `${head}${good}--force\n\n${good.replace('Plassey', 'Buxar').replace('Buxar; Panipat', 'Plassey; Panipat').replace('1757', '1764')}`;
+    const r = format(two);
+    expect(r.rows[0].forced).toBeUndefined();
+    expect(r.rows[1].forced).toBeUndefined();
+  });
+
+  it('cannot send what the database itself refuses: too many wrong options, a wrong option equal to the answer, a bad Fill', () => {
+    const six = `${head}Q: Largest planet of the solar system\nA: Jupiter\nFill: The largest planet is ___ by far.\nWrong: Mars; Venus; Saturn; Earth; Mercury; Neptune\nLevel: easy\n--force\n`;
+    const r = format(six);
+    expect(r.issues.some((x) => x.level === 'error' && /--force can't send this question: the database would refuse it \(more than 5 wrong options\)/.test(x.text))).toBe(true);
+    expect(dbRefuses({ chapter_id: 'CBSE08SOC04', question: 'q', answer: 'Plassey', also: [], fill: null, wrong_options: ['plassey.', 'a', 'b'] })).toMatch(/same as the answer/);
+    expect(dbRefuses({ chapter_id: 'CBSE08SOC04', question: 'q', answer: 'x', also: [], fill: 'two ___ and ___ blanks', wrong_options: [] })).toMatch(/exactly one ___/);
+    expect(dbRefuses({ chapter_id: null, question: 'q', answer: 'x', also: [], fill: null, wrong_options: [] })).toMatch(/no chapter code/);
+    expect(dbRefuses({ chapter_id: 'CBSE08SOC04', question: 'q', answer: 'x', also: [], fill: 'The answer is ___ here.', wrong_options: ['a', 'b', 'c'] })).toBeNull();
+  });
+
+  it('also sets aside an amber problem, which would stop the question just the same', () => {
+    const noFill = `${head}Q: Network that covers one building\nA: LAN\nWrong: WAN; MAN; PAN\nLevel: easy\n`;
+    expect(format(noFill).issues.map((x) => x.level)).toEqual(['warn']);
+    const r = format(`${noFill}--force\n`);
+    expect(r.issues).toEqual([]);
+    expect(r.rows[0].forced?.[0]).toMatch(/No Fill: line/);
+  });
+
+  it('a --force with no question above it is an error', () => {
+    expect(format(`${head}--force\n`).issues.some((x) => x.level === 'error' && /no Q: line above/.test(x.text))).toBe(true);
   });
 });

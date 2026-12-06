@@ -94,7 +94,7 @@ export function AdminTabs({
                     ?
                   </span>
                 ) : typeof t.count === 'number' && t.count > 0 ? (
-                  <span className="inline-flex h-[19px] min-w-[19px] items-center justify-center rounded-full bg-brand px-[5px] text-[11px] font-bold tabular-nums text-foreground">
+                  <span className="inline-flex h-[19px] min-w-[19px] items-center justify-center rounded-full bg-brand px-[5px] text-[11px] font-bold tabular-nums text-brand-foreground">
                     {t.count}
                   </span>
                 ) : null}

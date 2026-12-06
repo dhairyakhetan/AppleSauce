@@ -55,7 +55,7 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, ro
       const meta = [r.board, r.class && `Class ${r.class}`, r.subject].filter(Boolean).join(' · ');
       out.push(
         <div className="animate-fade-slide-up flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 pt-3 first:pt-0" style={delay(shown++)} key={`c${i}`}>
-          <span className="text-[15px] font-bold text-foreground">{title}</span>
+          <span className="text-[15px] font-semibold text-foreground">{title}</span>
           {meta && <span className="text-[12px] text-warm-meta">{meta}</span>}
         </div>,
       );
@@ -67,7 +67,7 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, ro
       const has = r.topic || r.topic_no !== null;
       out.push(
         <div className="animate-fade-slide-up mt-1 border-b border-border pb-1 pt-2" style={delay(shown++)} key={`t${i}`}>
-          <span className={cn('text-[12px] font-bold uppercase tracking-[0.06em]', has ? 'text-warm-secondary' : 'text-warm-label')}>
+          <span className={cn('text-[12px] font-semibold', has ? 'text-warm-secondary' : 'text-warm-label')}>
             {has ? [r.topic_no !== null && `Topic ${r.topic_no}`, r.topic].filter(Boolean).join(': ') : 'No topic'}
           </span>
         </div>,
@@ -221,7 +221,7 @@ export function SlidingPill({ active, className }: { active: string; className?:
   }, [active]);
   useEffect(() => { if (box) placed.current = true; }, [box]);
   return (
-    <span ref={self} aria-hidden className={cn('pointer-events-none absolute left-0 top-0 rounded-full', placed.current && 'games-pill', !box && 'invisible', className)}
+    <span ref={self} aria-hidden className={cn('pointer-events-none absolute left-0 top-0 rounded-full contrast-more:ring-2 contrast-more:ring-foreground', placed.current && 'games-pill', !box && 'invisible', className)}
       style={box ? { transform: `translate(${box.x}px, ${box.y}px)`, width: box.w, height: box.h } : undefined} />
   );
 }

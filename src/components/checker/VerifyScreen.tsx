@@ -2325,7 +2325,7 @@ export function VerifyScreen({
                 {nextProblem === 'no_access' ? (
                   <>
                     <p className="max-w-[40ch] text-[14px] text-warm-secondary">Your sign-in no longer lets you check papers. Sign in again, or ask an admin or the HOD.</p>
-                    <a href="/auth" className="tap-44 inline-flex items-center rounded-full bg-brand px-5 text-[15px] font-bold text-foreground">
+                    <a href="/auth" className="tap-44 inline-flex items-center rounded-full bg-brand px-5 text-[15px] font-bold text-brand-foreground">
                       Sign in again
                     </a>
                   </>
@@ -2533,7 +2533,7 @@ export function VerifyScreen({
                 onClick={() => setHelpReason(r)}
                 className={cn(
                   'tap-44 rounded-full px-3 py-1.5 text-[13px] font-semibold transition-transform duration-150 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
-                  helpReason === r ? 'bg-brand text-foreground' : 'bg-muted text-warm-secondary',
+                  helpReason === r ? 'bg-brand text-brand-foreground' : 'bg-muted text-warm-secondary',
                 )}
               >
                 {r}

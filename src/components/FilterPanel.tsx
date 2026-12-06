@@ -293,7 +293,7 @@ export function FilterPanel({ open, onOpenChange, filters, onFilterChange, onCle
             <div className="mb-4 flex items-center justify-between gap-3">
               <h3 className="text-lg font-medium">Areas</h3>
               {filters.areas.length > 0 && (
-                <span className="rounded-full bg-brand px-2.5 py-0.5 text-label font-bold tabular-nums text-foreground">
+                <span className="rounded-full bg-brand px-2.5 py-0.5 text-label font-bold tabular-nums text-brand-foreground">
                   {filters.areas.length}
                 </span>
               )}
@@ -473,7 +473,7 @@ export function FilterPanel({ open, onOpenChange, filters, onFilterChange, onCle
             )}
             <Button
               onClick={handleApplyFilters}
-              className={`flex-1 bg-brand text-foreground hover:brightness-95 ${!hasActiveFilters ? 'w-full' : ''}`}
+              className={`flex-1 bg-brand text-brand-foreground hover:brightness-95 ${!hasActiveFilters ? 'w-full' : ''}`}
             >
               Apply filters
             </Button>

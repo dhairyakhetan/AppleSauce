@@ -63,7 +63,7 @@ export function BulkAdd({ api, list, blocked, onSaved }: {
   return (
     <section aria-labelledby="bulk-h" className="mt-4 flex flex-col gap-3 rounded-[24px] bg-muted p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="bulk-h" className="text-[15px] font-bold text-foreground">Bulk add</h2>
+        <h2 id="bulk-h" className="text-[15px] font-semibold text-foreground">Bulk add</h2>
         <button type="button" className={btn('card', 'text-destructive ring-1 ring-destructive/40 hover:bg-destructive hover:text-destructive-foreground')} onClick={() => switchTo('remove')}>
           <Trash2 aria-hidden />Switch to Bulk remove
         </button>
@@ -188,7 +188,7 @@ function BulkRemove({ api, list, blocked, onSaved, text, setText, onBack }: {
   return (
     <section aria-labelledby="bulk-h" className="mt-4 flex flex-col gap-3 rounded-[24px] bg-destructive/10 p-4 ring-2 ring-destructive sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="bulk-h" className="flex items-center gap-2 text-[15px] font-bold text-destructive"><Trash2 aria-hidden className="size-5" />Bulk remove</h2>
+        <h2 id="bulk-h" className="flex items-center gap-2 text-[15px] font-semibold text-destructive"><Trash2 aria-hidden className="size-5" />Bulk remove</h2>
         <button type="button" className={btn('card')} disabled={saving} onClick={onBack}>Back to Bulk add</button>
       </div>
       <p role="note" className="flex items-start gap-2 rounded-[18px] bg-destructive px-4 py-3 text-[14px] font-semibold text-destructive-foreground">
@@ -259,7 +259,7 @@ function BulkRemove({ api, list, blocked, onSaved, text, setText, onBack }: {
             </div>
             <button type="button" className={btn('card')} disabled={saving} onClick={() => { if (armed) setArmed(false); else { setText(''); setError(''); } }}>{armed ? 'Cancel' : 'Clear'}</button>
             <button type="button" disabled={saving || blocked || tooMany} onClick={() => void remove()}
-              className={btn('card', cn('font-bold text-destructive ring-2 ring-destructive-foreground', armed && 'bg-panel text-destructive-foreground'))}>
+              className={btn('card', cn('font-semibold text-destructive ring-2 ring-destructive-foreground', armed && 'bg-panel text-destructive-foreground'))}>
               <Trash2 aria-hidden />{saving ? 'Deleting' : armed ? `Yes, delete ${plural(total, 'chapter')}` : `Delete ${plural(total, 'chapter')}`}
             </button>
           </div>

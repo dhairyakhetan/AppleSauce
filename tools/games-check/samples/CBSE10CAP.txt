@@ -1,0 +1,100 @@
+Board: CBSE
+Class: 10
+Subject: Computer Applications
+
+Chapter 1: Networking
+
+Q: Network that covers a single building or campus
+A: LAN
+Fill: A network that covers one building or campus is called a ___.
+Wrong: WAN; MAN; PAN
+Level: easy
+
+Q: Device that connects many computers in a network and sends data to all of them
+A: Hub
+Fill: A ___ connects many computers and sends the data it gets to all of them.
+Wrong: Router; Modem; Bridge
+Level: medium
+
+Q: Address that identifies a device on a network, written as four numbers
+A: IP address
+Fill: The four-number address of a device on a network is its ___.
+Wrong: MAC address; Domain name; URL
+Level: easy
+
+Q: Cable made of glass that carries data as light
+A: Optical fibre
+Fill: Data travels as light through an ___ cable.
+Wrong: Coaxial cable; Twisted pair; Ethernet patch
+Level: medium
+
+Q: Layout in which every device is joined to one central device
+A: Star topology
+Fill: In a ___, every device is joined to one central device.
+Wrong: Bus topology; Ring topology; Mesh topology
+Level: hard
+
+Chapter 2: HTML
+
+Q: Tag that makes the biggest heading on a web page
+A: h1
+Fill: The ___ tag makes the biggest heading on a web page.
+Wrong: p; h6; title
+Level: easy
+
+Q: Tag used to put a picture on a web page
+A: img
+Fill: The ___ tag puts a picture on a web page.
+Wrong: pic; image; src
+Level: medium
+
+Q: Attribute of the a tag that gives the page to open
+A: href
+Fill: The ___ attribute of the a tag gives the page to open.
+Wrong: src; alt; link
+Level: easy
+
+Q: Tag that starts a numbered list
+A: ol
+Fill: The ___ tag starts a numbered list.
+Wrong: ul; li; dl
+Level: medium
+
+Q: Tag that holds everything a browser shows on the page
+A: body
+Fill: Everything a browser shows on the page sits inside the ___ tag.
+Wrong: head; title; html
+Level: hard
+
+Chapter 3: Cyber Ethics
+
+Q: Using someone else's work and claiming it as your own
+A: Plagiarism
+Fill: Using someone else's work and claiming it as your own is called ___.
+Wrong: Hacking; Phishing; Spamming
+Level: easy
+
+Q: Bullying a person using phones or the internet
+A: Cyberbullying
+Fill: Bullying someone on phones or the internet is called ___.
+Wrong: Trolling; Spoofing; Cracking
+Level: medium
+
+Q: Legal right that protects the creator of a work
+A: Copyright
+Fill: The legal right that protects a creator's work is called ___.
+Wrong: Trademark; Licence; Patent
+Level: easy
+
+Q: Fake emails that trick people into giving passwords
+A: Phishing
+Fill: Fake emails that trick people into giving passwords are called ___.
+Wrong: Spamming; Hacking; Cloning
+Level: medium
+
+Q: Rules of right and wrong when using computers and the internet
+A: Cyber ethics
+Fill: The rules of right and wrong when using computers and the internet are called ___.
+Wrong: Cyber law; Netiquette; Cyber crime
+Level: hard
+

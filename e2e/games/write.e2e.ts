@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { clickAway, lineOf, open, PAUSE, writePage } from './helpers';
 
-/* Write questions in a real browser: the autocorrect, Undo, the dropdowns, sent-back questions and the preview. */
+/* Write questions in a real browser: the autocorrect, Undo, the dropdowns and the preview. */
 
 test.describe('the autocorrect', () => {
   test('tidies labels and levels after a pause, never the words', async ({ page }) => {
@@ -115,55 +115,6 @@ test.describe('the dropdowns', () => {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.wheel(0, 300);
     await expect.poll(() => list.evaluate((n) => n.scrollTop)).toBeGreaterThan(0);
-  });
-});
-
-test.describe('questions sent back', () => {
-  test('one removed with the cross stays gone, also after a reload', async ({ page }) => {
-    const box = await writePage(page);
-    const panel = page.locator('section[aria-labelledby="back-h"]');
-    await panel.getByRole('button', { name: 'See why' }).click();
-    const items = panel.getByRole('button', { name: 'Remove from this list' });
-    const before = await items.count();
-    expect(before).toBeGreaterThan(0);
-    // put it in the box, unchanged, before removing it
-    await panel.getByRole('button', { name: 'Fix it in the Questions box' }).first().click();
-    await expect(box).toHaveValue(/Q: /);
-    await items.first().click();
-    await expect(items).toHaveCount(before - 1);
-    await page.reload();
-    await page.addStyleTag({ content: '[aria-label^="Preview role toggle"] { display: none !important }' });
-    // removed for good on this device: not back after a reload
-    const after = page.locator('section[aria-labelledby="back-h"]');
-    if (await after.count()) {
-      await after.getByRole('button', { name: 'See why' }).click();
-      await expect(after.getByRole('button', { name: 'Remove from this list' })).toHaveCount(before - 1);
-    }
-  });
-
-  test('sending a removed one again unchanged brings it back, with See why', async ({ page }) => {
-    const box = await writePage(page);
-    const panel = page.locator('section[aria-labelledby="back-h"]');
-    await panel.getByRole('button', { name: 'See why' }).click();
-    const items = panel.getByRole('button', { name: 'Remove from this list' });
-    const before = await items.count();
-    // a question sent back on its own: put it in the box, unchanged, then remove it from the list
-    const one = panel.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Fix it in the Questions box' }) }).first();
-    await one.getByRole('button', { name: 'Fix it in the Questions box' }).click();
-    await expect(box).toHaveValue(/Q: /);
-    await one.getByRole('button', { name: 'Remove from this list' }).click();
-    await expect(items).toHaveCount(before - 1);
-    // keep only the first question block (the one sent back), unchanged
-    const text = await box.inputValue();
-    const firstQ = text.indexOf('\nQ: ');
-    const secondQ = text.indexOf('\nQ: ', firstQ + 1);
-    const head = text.slice(0, firstQ);
-    const block = text.slice(firstQ, secondQ < 0 ? undefined : secondQ).replace(/\n+Topic[^\n]*\s*$/, '');
-    await box.fill(`${head}${block}`.trim());
-    await page.locator('form button[type=submit]').click();
-    await expect(page.getByText(/sent back to you before and hasn't changed/)).toBeVisible();
-    await page.getByRole('button', { name: 'See why' }).last().click();
-    await expect(panel.getByRole('button', { name: 'Remove from this list' })).toHaveCount(before);
   });
 });
 

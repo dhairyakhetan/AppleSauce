@@ -1,9 +1,23 @@
 import { expect, type Page } from '@playwright/test';
 
-/** A /games page in dummy mode, with the test build's preview panel out of the way. */
-export async function open(page: Page, path = '/games') {
+/** The site's one-time pop-ups (the introduction, "What's new") can open over a page a moment after it loads: close them. */
+export async function dismissPopups(page: Page) {
+  for (const name of ['How Shikshaq works', /What's new|New on Shikshaq|New: /]) {
+    const dialog = page.getByRole('dialog', { name }).or(typeof name === 'string' ? page.locator('nothing') : page.getByRole('dialog').filter({ hasText: name }));
+    if (await dialog.first().waitFor({ timeout: 2_500 }).then(() => true, () => false)) {
+      await page.keyboard.press('Escape');
+      await expect(dialog.first()).toHaveCount(0, { timeout: 5_000 }).catch(() => undefined);
+    }
+  }
+}
+
+/** A /games page in dummy mode, with the test build's preview panel out of the way. `fresh`: as a first visit after the update (the popup and the tour show). */
+export async function open(page: Page, path = '/games/write', fresh = false) {
+  // the first-visit Details popup and tour on Approve questions stay out of the way, unless a test is about them (`fresh`)
+  if (!fresh) await page.addInitScript(() => { try { localStorage.setItem('games.detailsAsked', '1'); localStorage.setItem('games.approveTourSeen', '1'); } catch { /* none */ } });
   await page.goto(`${path}?dummy=1`);
   await page.addStyleTag({ content: '[aria-label^="Preview role toggle"] { display: none !important }' });
+  await dismissPopups(page);
 }
 
 /** Write questions, ready to type in. */

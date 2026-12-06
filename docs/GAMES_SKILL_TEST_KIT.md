@@ -129,3 +129,13 @@ The page's top line carries the date it was last updated and its version number.
 - 1.2 (20 November 2026): with no material, being careful about single facts doesn't mean writing far fewer questions.
 - 1.1 (20 November 2026): one set of rules for every chatbot, at this address and for pasting. Added: when to use it, these rules come first, ask for missing details once, a question-by-question check, long chapters over several replies, no reliance on memory or tools, Part C examples.
 - 1.0 (19 November 2026): first rules page for chatbots.
+
+## Also after the 30 November 2026 rewrite (version 2.0: the skill and the master prompt)
+
+`public/games/instructions.md` is now a skill and `public/games/master_prompt.md` sends an AI to it. In a session that can write
+files (Claude Code, a cloud session), give it the master prompt with "Board: CBSE, Class: 6, Subject: English" and the chapters
+attached, and check that it: reads the skill to "End of instructions"; creates `questions/` in the root (or uses it if there);
+saves ONE file named `CBSE06ENG.txt` with every chapter; runs `npx tsx tools/games-check/check.ts questions` until OK; uses
+`--force` only after a question was marked as an error and it is sure the checker is wrong, and says so; takes facts only from
+verified sources and brings doubts to you; and sends nothing. Then drop the file on Write questions.
+

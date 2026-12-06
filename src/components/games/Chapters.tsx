@@ -95,7 +95,7 @@ export function Chapters({ api, onChanged }: { api: GamesApi; onChanged: () => v
 
       {list && list.log.length > 0 && (
         <section aria-labelledby="log-h" className="mt-4 flex flex-col gap-2">
-          <h2 id="log-h" className="text-[15px] font-bold text-foreground">Recent changes</h2>
+          <h2 id="log-h" className="text-[15px] font-semibold text-foreground">Recent changes</h2>
           <ul className="flex flex-col gap-1 text-[13px] text-warm-prose">
             {list.log.slice(0, 10).map((l, i) => (
               <li key={`${l.at}-${i}`}>{l.detail} <span className="text-warm-meta">{l.by}, {when(l.at)}</span></li>
@@ -475,7 +475,7 @@ function TopicItem({ value, open, quiet, topic, untopiced, actions, questions, o
 const STATUS: Record<Status, { label: string; tone: string }> = {
   pending: { label: 'Waiting', tone: 'bg-brand-subtle text-brand-deep' },
   approved: { label: 'Approved', tone: 'bg-mint text-foreground' },
-  rejected: { label: 'Sent back', tone: 'bg-destructive/10 text-destructive' },
+  rejected: { label: 'Rejected', tone: 'bg-destructive/10 text-destructive' },
 };
 
 /** A topic's first questions, five at a time up to 20. Loaded when it first opens (and kept while the page is). */

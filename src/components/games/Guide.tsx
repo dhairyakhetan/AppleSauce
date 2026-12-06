@@ -39,7 +39,7 @@ const CODE = 'rounded-md bg-muted px-1 py-0.5 font-mono text-[13px]';
 function Card({ title, span = 1, children }: { title: string; span?: 1 | 2 | 3; children: ReactNode }) {
   return (
     <article className={cn('flex flex-col gap-2 rounded-2xl bg-card p-4 shadow-border sm:p-6', span === 2 && 'lg:col-span-2', span === 3 && 'lg:col-span-3')}>
-      <h3 className="text-[15px] font-bold text-foreground">{title}</h3>
+      <h3 className="text-[15px] font-semibold text-foreground">{title}</h3>
       {children}
     </article>
   );
@@ -55,7 +55,7 @@ const C = ({ children }: { children: ReactNode }) => {
 export function Guide() {
   return (
     <section id="guide" tabIndex={-1} aria-labelledby="guide-h" className="scroll-mt-24 outline-none">
-      <h2 id="guide-h" className="mb-4 text-lg font-bold text-foreground">How to write your questions</h2>
+      <h2 id="guide-h" className="mb-4 text-lg font-semibold text-foreground">How to write your questions</h2>
       <div className="grid grid-cols-1 gap-3 text-[14px] leading-relaxed text-warm-prose lg:grid-cols-3">
         <Card title="The format" span={2}>
           <ol className="flex list-decimal flex-col gap-1.5 pl-5">

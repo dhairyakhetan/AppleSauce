@@ -327,11 +327,14 @@
     --accent: 230 7% 17.6%;
     --accent-foreground: 220 8% 93%;
     /* Text on card 4.8:1; as a fill it carries the page ink (5.0:1), not white. */
-    --destructive: 0 75% 64%;
+    --destructive: 0 75% 66%;
     --destructive-foreground: 0 0% 12.2%;
     --border: 231 7% 19.8%;               /* #2F3036 */
     --input: 231 7% 19.8%;
     --ring: 225 8% 80%;
+
+    /* The admin/search-facet red as text: #E5484D was 4.35:1 on the dark card. */
+    --facet-destructive: #F26B70;
 
     --warm-page: #111214;
     --warm-card: #1B1C1F;
@@ -372,6 +375,7 @@
     --mosaic-mint-text: 168 50% 78%;
     --mosaic-purple-bg: 262 16% 17%;
     --mosaic-purple-text: 262 60% 84%;
+    --games-topic-text: 262 60% 80%;      /* /games Questions box: Topic lines, 8:1 on the card */
 
     --success: #4CAF50;
     --success-subtle-bg: #1B2A20;

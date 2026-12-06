@@ -42,15 +42,15 @@ function topicsPart(ch: ListChapter): string {
 }
 
 /** "Copy chatbot prompt": the link to the rules, this chapter, its topics, and a place for the teacher's material. */
-export const chatbotPrompt = (ch: ListChapter) => `Write revision questions for this chapter. First open ${INSTRUCTIONS_URL} and read all of it, down to the heading "End of instructions": it gives every rule, the format and how to reply. Follow it exactly. If you can't open it, or get only part of it, tell me instead of guessing the rules.
+export const chatbotPrompt = (ch: ListChapter) => `Write revision questions for the chapter below. First open ${INSTRUCTIONS_URL} and read all of it, down to the heading "End of instructions". That page gives every rule, the format and how to reply; follow it exactly. If you can't open the page, or can read only part of it, tell me instead of guessing the rules.
 
-The chapter (copy these lines exactly):
+The chapter (use these lines exactly as written):
 
 ${block(chapterLines(ch))}
 
 ${topicsPart(ch)}
 
-My material (notes or questions; if there is nothing here, write from the standard textbook):
+My material (my notes or questions; if this is empty, write from the standard textbook):
 
 `;
 

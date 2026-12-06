@@ -336,15 +336,15 @@ export interface StopLook {
   pill: string;
 }
 
-const SLATE: StopLook = { bar: 'bg-slate-400', pill: 'bg-slate-100 text-slate-900' };
+const SLATE: StopLook = { bar: 'bg-slate-400', pill: 'bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100' };
 
 export const STOP_LOOK: Record<StopId, StopLook> = {
-  computer: { bar: 'bg-slate-500', pill: 'bg-slate-100 text-slate-900' },
+  computer: { bar: 'bg-slate-500', pill: 'bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100' },
   leftOut: SLATE,
-  read: { bar: 'bg-teal-500', pill: 'bg-teal-100 text-teal-900' },
+  read: { bar: 'bg-teal-500', pill: 'bg-teal-100 text-teal-900 dark:bg-teal-950 dark:text-teal-100' },
   pictures: STATE_LOOK.ocr_queued,
-  students: { bar: 'bg-orange-400', pill: 'bg-orange-100 text-orange-900' },
-  needsYou: { bar: 'bg-pink-500', pill: 'bg-pink-100 text-pink-900' },
+  students: { bar: 'bg-orange-400', pill: 'bg-orange-100 text-orange-900 dark:bg-orange-950 dark:text-orange-100' },
+  needsYou: { bar: 'bg-pink-500', pill: 'bg-pink-100 text-pink-900 dark:bg-pink-950 dark:text-pink-100' },
   data: SLATE,
   renderer: SLATE,
   none: SLATE,

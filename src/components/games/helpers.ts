@@ -21,7 +21,7 @@ export const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, 
 const BTN =
   'tap-44 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-4 text-[14px] font-semibold transition-transform duration-150 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-disabled disabled:active:scale-100 [&_svg]:size-4 [&_svg]:shrink-0';
 const TONES = {
-  brand: 'bg-brand text-foreground',
+  brand: 'bg-brand text-brand-foreground',
   dark: 'bg-panel text-background',
   /** On a card. */
   quiet: 'bg-muted text-warm-prose hover:text-foreground',
@@ -29,6 +29,9 @@ const TONES = {
   card: 'bg-card text-foreground',
   danger: 'bg-destructive text-destructive-foreground',
   mint: 'bg-mint text-foreground',
+  /** Approve and Reject: two solid fills of equal strength (green and red); under the pointer or the keyboard each gets brighter and richer. */
+  approve: 'bg-mint-solid text-[#06210F] shadow-sm transition-[transform,filter] hover:brightness-105 focus-visible:brightness-105',
+  reject: 'bg-destructive text-destructive-foreground shadow-sm transition-[transform,filter] hover:brightness-105 focus-visible:brightness-105',
 } as const;
 export const btn = (tone: keyof typeof TONES, extra?: string) => cn(BTN, TONES[tone], extra);
 /** Smaller chips for actions under each row. */
@@ -69,7 +72,10 @@ export async function copyText(text: string): Promise<boolean> {
 
 /** "Undo" for a few seconds after an action, instead of asking "are you sure?". */
 export function offerUndo(what: string, restore: () => void) {
-  toast(`${what}.`, { duration: 7000, action: { label: 'Undo', onClick: restore } });
+  // the toast's own timer stops while the pointer is anywhere over its strip along the bottom, and a button just pressed
+  // often leaves the pointer there, so it is closed from here instead
+  const id = toast(`${what}.`, { duration: 7000, action: { label: 'Undo', onClick: restore } });
+  setTimeout(() => toast.dismiss(id), 7000);
 }
 
 export const GAME_NAMES: Record<GameType, string> = { crossword: 'Crossword', wordsearch: 'Word search', matching: 'Matching', fill: 'Fill in the blank', choice: 'Multiple choice' };

@@ -19,9 +19,8 @@ describe('Write questions: guards', () => {
     expect(write).toMatch(/if \(focused && composing\.current\) return;/);
   });
 
-  it('brings a removed sent-back question back only when it is sent again unchanged', () => {
-    expect(write).toContain('if (result.sentBackIds.length) onDismiss(result.sentBackIds, false);');
-    expect(write.match(/onDismiss\([^)]*, false\)/g)).toHaveLength(2); // that, and the cross's own Undo
+  it('has nothing for questions sent back to the writer: a rejected question just stays in the Rejected tab', () => {
+    expect(write).not.toMatch(/sentBack|SentBack|onDismiss|See why/);
   });
 
   it('says under the tabs what a tapped greyed-out game needs (a hover note never shows on a phone)', () => {

@@ -158,7 +158,7 @@ export function Revise({ questions, compact = false, written = false, heading, e
       <Picker id={`${uid}-${name}`} look="field" label={name} value={value} options={options} onPick={onPick} />
     </div>
   );
-  const pill = cn('rounded-full font-bold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus', compact ? 'min-h-9 px-3 text-[12px]' : 'min-h-11 md:min-h-10 px-3.5 text-[13px]');
+  const pill = cn('rounded-full font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus', compact ? 'min-h-9 px-3 text-[12px]' : 'min-h-11 md:min-h-10 px-3.5 text-[13px]');
   const label = cn('font-semibold text-warm-secondary', compact ? 'text-[11px]' : 'text-[12px]');
   // the small preview sits on a muted step card of Write questions, so its boxes are white there
   const box = cn('flex flex-col rounded-[24px]', compact ? 'gap-3 bg-card p-3 sm:p-4' : 'gap-4 bg-muted p-4 sm:p-6');
@@ -171,7 +171,7 @@ export function Revise({ questions, compact = false, written = false, heading, e
       <section aria-label="What are you revising?" className={box}>
         {!written && (
           <div className="flex flex-col gap-0.5">
-            <h2 className="text-[15px] font-bold text-foreground">What are you revising?{demo && <span className="ml-1.5 font-semibold text-warm-secondary">(demo mode)</span>}</h2>
+            <h2 className="text-[15px] font-semibold text-foreground">What are you revising?{demo && <span className="ml-1.5 font-semibold text-warm-secondary">(demo mode)</span>}</h2>
             {demo && <p className="text-[13px] text-warm-secondary">{questions.length ? "None of the approved questions make a game yet" : 'No questions are approved yet'}, so these are sample questions. Approved ones show here instead.</p>}
           </div>
         )}
@@ -238,7 +238,7 @@ export function Revise({ questions, compact = false, written = false, heading, e
                 compact ? 'min-h-9 px-3 text-[12px]' : 'min-h-11 md:min-h-10 px-3.5 text-[13px]',
                 chosen.includes(t.key) ? 'bg-brand-blue-subtle text-brand-blue-deep' : 'bg-card text-warm-secondary')}>
                 <input type="checkbox" className="sr-only" checked={chosen.includes(t.key)} onChange={() => toggle(t.key)} />
-                {t.no !== null && <b>{t.no}</b>} {t.name} <span className="font-normal opacity-70">({t.count})</span>
+                {t.no !== null && <b>{t.no}</b>} {t.name} <span className="font-normal opacity-90">({t.count})</span>
               </label>
             ))}
           </div>
@@ -254,7 +254,7 @@ export function Revise({ questions, compact = false, written = false, heading, e
             {GAME_TYPES.map((t) => (
               <button key={t} type="button" role="tab" data-pill={t} aria-selected={t === type} aria-disabled={!games[t] || undefined} onClick={() => { if (games[t]) { setWant(t); setAsked(null); } else setAsked(t); }}
                 title={whyNot(t, items, !!games[t]) ?? undefined}
-                className={cn('relative z-[1] flex shrink-0 items-center whitespace-nowrap rounded-full font-bold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus aria-disabled:cursor-not-allowed aria-disabled:text-warm-label aria-disabled:line-through',
+                className={cn('relative z-[1] flex shrink-0 items-center whitespace-nowrap rounded-full font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus aria-disabled:cursor-not-allowed aria-disabled:text-warm-label aria-disabled:line-through',
                   compact ? 'h-8 px-2.5 text-[12px]' : 'h-9 px-3 text-[13px]',
                   t === type ? 'text-foreground' : 'text-warm-secondary hover:text-foreground')}>
                 {GAME_NAMES[t]}

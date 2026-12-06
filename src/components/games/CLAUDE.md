@@ -27,8 +27,13 @@ on it write short questions and answers, HoDs approve them, and the games
 ones on the device, with no AI. Brought in from the games site (`main` of
 `dhairyakhetan/AppleSauce`, shikshaq-games.vercel.app).
 
-- **One route, five parts:** `/games` Write questions (everyone on the team),
-  `/games/approve` Approve questions (HoDs, admins), `/games/play` Try the games
+- **One route, five parts:** Approve questions is the main one (30 November 2026): `/games` opens it for everyone on the team, first in the tabs
+  (`/games/approve` still works); **since 1 December 2026 every member can approve too**
+  (the Approve tab and Get questions are theirs as well; `games.can_approve()` is the one rule, and the database says
+  "Only people on the games team can approve questions" to anyone else). A member never approves or sends back their own questions
+  (`hod_set_status` refuses; Get questions never gives it to them, so they never see it on Approve).
+  HoDs and admins can still approve their own. Write questions is
+  `/games/write` (everyone on the team); `/games/play` Try the games
   (everyone on the team), `/games/team` Team (admins), `/games/chapters`
   Chapters (admins). `pages/Games.tsx` picks
   the part; `RouteTransition` in `App.tsx` keeps `/games/*` mounted, so the text
@@ -89,8 +94,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   the made-up Heat is the list's Heat Transfer in Nature), and their header lines are rewritten to match (`MOVED`).
   It starts with something for every part: approved questions the games play with; waiting batches, one of them
   (Meera Iyer's ISC Class 12 Physics, `WAITING_PHYSICS`) mostly fine but with one of each "Please check" note, so
-  Approve all asks first and the flagged box has work; and questions sent back to you, two on their own and three sent
-  back together with one reason (`SENT_BACK_REACTIONS`), which Write questions shows as one batch.
+  Approve all asks first and the flagged box has work; and a few rejected questions with their reasons (`REJECTED_HEAT`, `REJECTED_REACTIONS`) for the Rejected tab.
   The tests start with the made-up chapters only (`createFakeGamesApi(false, false)`).
   Dummy mode is in its own chunk loaded only in the test build, so none of this reaches the live site.
   Its banner switches between admin, HoD, member, not on the team, and signed
@@ -131,6 +135,40 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   one popup whose steps change in place (`Morph` in `shared.tsx`: the box eases to its new size and the new step rises
   in), so nothing closes and opens again in between. Each batch has Copy batch (its
   questions as text, any size: a browser can't put a file on the clipboard).
+- **Unused topics are replaced quietly (2 December 2026):** when a question's topic is not one its chapter has, and the chapter's topics have no questions (of any status), those topics are deleted and the topics the file brings take their place, with no error (`submit_batch` does it and notes it in the list's log; `catalog()` now gives each topic's `questions` count; `checkList` in `catalog.ts` and the dummy `onTheList` do the same, treating the chapter as one that takes topics of its own). Topics that do have questions stay, and a chapter that was replaced is no longer held to the list (`from_list` false). Without the count (an old database) it is as strict as before. **Dummy mode:** the made-up starting questions (`demo`) never hold a topic, so the made-up topics sitting on real chapters ("Polygons", "Mountains"...) are always replaced by a file's own; only questions someone sends in the dummy session hold topics. A file with no topic under such a chapter is fine too.
+- **Team page numbers (2 December 2026):** `/games/team` is open to HoDs as well as admins. Everyone who opens it sees "What each person has decided": per person (members first, then HoDs, then admins; the moderator is left out), questions approved and rejected in the last 7 days and all time (`games.team_activity()`, HoDs and admins only; it counts what they hold now, so a question moved back to waiting stops counting). Only admins also get Add someone and the role and remove controls (`Team` takes `canManage`). Tests: the end of `database.test.ts`, `games-fake-api.test.ts`, `e2e/games/team.e2e.ts`.
+- **Rejected (2 December 2026):** the tab and every button that said "Sent back" / "Send back" now say **Rejected** / **Reject** (Reject all, Reject N). There is NO "questions sent back to you" for the writer: no panel, no notification, no "See why", no `my_sent_back` / `mark_sent_back_seen`, no unseen count on Write questions. A rejected question just sits in the Rejected tab with its reason (the reason is still required); sending the same question again sends it as new; `hod_set_status` still keeps a rejected question rejected while an identical one waits or is approved (the unique index would otherwise refuse it).
+- **Get questions** (Approve questions, 1 December 2026; `GetQuestions.tsx`, `lib/games/reviewer-details.ts`, `supabase/games/claims` in `install.sql`;
+  already-installed databases need `supabase/games/games_update.sql`, run once): copies the checker's "My details"
+  and hand-out without the school and without an HoD handing out. **Get questions is the main event**: a big button in the middle of Approve questions. **Details** (a small button on the right of the
+  tabs) opens "Your details" as a popup (`Dialog`: board, grade, subjects wanted first, optional); it also **opens by itself once**, the first
+  time someone arrives with no details saved (`games.detailsAsked`), and pressing Get questions with none asks for them and goes on; they are kept
+  in this browser (`games.reviewerDetails`). The first time batches arrive, a **tour** points at each real button in turn like `/checker`'s
+  walkthrough (`Tour.tsx`, `APPROVE_TOUR`, `data-tour` attributes; seen once, `games.approveTourSeen`). **The flow is final (2 December 2026), dummy mode included:** the person opens Approve, the Details popup opens by itself the first time, and NOTHING is given until they press Get questions (with no details saved, it opens the popup and goes on once saved). They may keep asking for batches. `claim_batches(board, grade, subjects, want, p_other)` gives batches of their board in **their class and every class below it, never above** (subject match first, then the highest class). When their board has nothing left it returns `next_board` (the other board with the most batches for them, a name only) and the page asks "The questions for ISC Class 11 and below are finished. Would you like to check CBSE Class 11 and below?" with **Yes, continue** (`p_other`: that board, the lowest class first going up to theirs; remembered for the page's life and tried after their own board on every later press) and **No, leave** (back to the empty page; pressing Get questions asks again); when no board has anything it says so in a line. Every ten batches checked in a session (`localStorage` `games.batchesChecked` = `{n, at}`; counted when a decision leaves a batch with nothing waiting; **a session ends after an hour with nothing decided**, then the count starts at 0) a dialog with confetti (`Confetti.tsx`: a burst thrown up and out from the middle of the screen that then falls, none for reduced motion), a green medal with the count and a short double buzz on phones says "You've checked 10 batches in one session!!" and asks "Would you like to continue?" (**Yes, continue** gets more if nothing is held; **Leave** gives the holds back). In dummy mode only, what the dummy "you" sends is held by them at once (the real database never gives anyone their own batch), so write, send and approve can be tried alone.
+  **Approve questions shows a person only their own (2 December 2026, the main new thing):** Waiting is just the batches they were given (`games.my_waiting()`), Approved and Rejected are what THEY approved or rejected
+  (`games.my_decided(status, ...)`, a page at a time, on `reviewed_by`). Nobody sees the whole waiting pile, how many are waiting, who wrote a batch (no name or email anywhere in Approve) or what others decided: no counts on the tabs
+  or the Approve link, and `waiting_count`, `hod_questions`, `hod_approved`, `bank_count`, `claims_now` no longer exist. `hod_set_status` lets a non-admin decide only questions in a batch they hold (even a lapsed lease nobody took over) or that they decided themselves
+  ("not in a batch you were given": one message for every refusal, so it never says who holds what; and only a WAITING question in a held batch, never someone else's decision), returns only `changed` and `skipped`, and a moved-back question shows in Waiting again only while its batch is still theirs. The page asks the database first and shows a loading state; the empty Waiting page is the hero with Get questions
+  (or "All checked. Nice work!"). Tests: the Get questions block of `database.test.ts`, `getquestions.e2e.ts` ("only what they approved and rejected themselves"). `games.claim_batches(board, grade, subjects, want=3)` gives up to three batches, **and only when none of the batches the person holds has a question still waiting** (the page hides the Get questions button until every question they were given is decided, and says so)
+  whose every waiting question is of that board and at or below that grade, never their own batch, subject match first, then the highest grade,
+  then the oldest. It takes a lock first, so two people pressing together are served one after the other and **a batch never goes to two people**
+  (`games.claims`, one row per batch, is the one place a hold lives). **A hold is a 15 minute lease** (`seen_at`): the page renews it every 2
+  minutes (`games.claims_keepalive()`) only while the tab is visible and was touched in the last 10 minutes, and gives the holds back at once as
+  the tab closes (`games.release_claims()`, best effort). Closed, hidden or left alone, it lapses, the batch goes back to the pool (its questions
+  never left Supabase), and the page, noticing on its next renewal or when the tab is back, says "Press Get questions to fetch again".
+  Waiting shows only the person's own batches, oldest first, with no tag (the Reject buttons are red); `hod_set_status` refuses a batch held by someone else unless the caller is an admin. Taking someone off the team gives their held batches back at once.
+  Stats: every claim is also in `games.claim_log`; admins read `select jsonb_pretty(games.claim_stats());` (batches and questions given,
+  approved and rejected, per reviewer). Until the SQL is run, Get questions says it isn't set up and nobody holds anything. Tests: the end of
+  `database.test.ts` (including the paste file on an older install), `games-fake-api.test.ts`, `reviewer-details.test.ts`, `e2e/games/getquestions.e2e.ts`.
+- **A database that hasn't had `games_update.sql` still works (5 December 2026):** merging this code to the live site before the SQL is run breaks
+  nothing. `realGamesApi.hasUpdate()` (`api.ts`) asks once, by calling the update's harmless `claims_keepalive`, whether the update's functions
+  are there (`NOT_THERE` matches the database's "could not find the function / schema cache" words and nothing else; a refusal or a lost
+  connection counts as "there" and is asked again). Without them: Approve questions (HoDs and admins, as before the update) shows everything that is
+  waiting from the older `hod_questions` and `hod_approved`, with one line saying the update isn't installed, and no Get questions, Details, tour,
+  holds or ten-batch cheer (`ApproveQuestions` `old`); members can't approve then, so `/games` opens Write questions for them and they have no
+  Approve tab (`Games.tsx`, `GAMES_PARTS` `may(r, old)`); the Team page's numbers are left out; Write questions, Try the games, Chapters and the rest
+  need nothing from the update. Dummy mode shows it with `?dummy=1&legacy=1`. Tests: `lib/games/api-old-database.test.ts`,
+  `e2e/games/old-database.e2e.ts`. Run `games_update.sql` once and everything switches over by itself (a reload).
 - **Try the games** (`TryGames.tsx`, `Revise.tsx` full size): the same Board, Class, Subject and Chapter dropdowns as Write
   questions (`Picker`), listing only chapters with enough approved questions for at least one game (`playable`), highest
   class first and opening there. With none, it plays the page's own example (its good questions) and says "(demo mode)"
@@ -177,7 +215,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   (Ctrl+Z or that Undo) keeps it from being made again, including a blank line put before a Q: or a chapter line put
   back. Undo on Try an example, Fix it or Clear brings back the old text's own chapter lines too.
 - **Colours in the Questions box:** each kind of line has its own colour (chapter lines grey, Topic purple, Q dark,
-  A green, Also teal, Fill blue, Wrong orange-brown, Level light grey; labels a little lighter). The textarea's text is
+  A green, Also teal, Fill blue, Wrong orange-brown, Level grey; a label has its line's colour: a lighter label fell under 4.5:1 in both themes, 4 December 2026). The textarea's text is
   see-through and the copy behind it (`games-backdrop` in `WriteQuestions.tsx`, `lineKind` in `helpers.ts`) is what shows, so the copy
   must keep exactly the textarea's font, padding and width: no bold, no other font size.
 - **Write questions, small behaviours:** a dropdown pick or a topic button types its line into the box a letter at a
@@ -189,27 +227,73 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   lines; Try an example asks first when the box has questions of your own (Undo works either way); both keep the
   pressed button where it was on screen (`steady`), so the page never jumps. Topic buttons show a tick and how many
   questions are under each topic. In the preview, a greyed-out game's tab says on hover what it needs, and tapping it says so under the tabs (for phones).
-- **Write questions, the layout pass (unslop):** a cross on each sent-back question removes it from the list for good
-  on that device (kept in `localStorage` under `games.sentBack.dismissed` by `pages/Games.tsx`, which leaves them out
-  of the list and the tab's count; the database has no place for it). A removed one comes back only when the same question is sent again unchanged (the send says so, with "See why"). Questions of one batch sent back together with one reason (same reason, same moment: `sentTogether` in `rows.ts`)
-  are one entry, with the reason, "Show the N questions" and "Fix them in the Questions box". The list is checked again
-  each time Write questions is opened. The problem list has one entry per line, the
+- **Write questions, the layout pass (unslop):** The problem list has one entry per line, the
   line number coloured red or amber and the text dark; clicking it centres the whole question in the box (measured on
   the copy behind the box, as lines wrap). Under each result only the games it is left out of ("Not in: Word search").
   Step 3 has the same card colour as the others, with a Full screen button by its heading; the small preview's
   crossword uses at most 8 answers. Send for approval stays in view (sticky) beside the preview. The phone's "problems
   to fix" button shows only while the results are still below.
+- **Writing questions with an AI (no keys, no database)** (`public/games/instructions.md`, `tools/games-check/`): the AI never talks to
+  Supabase and nothing is sent by it. `bash tools/games-check/build-kit.sh out.zip` builds the kit: a zip with its files at the top level
+  (`CLAUDE.md`, `master_prompt.md` from `tools/games-check/kit/`, `instructions.md`, `check.mjs` and an empty `questions/`), to unpack into an
+  empty folder and open Claude in. The master prompt is short and plain: read `instructions.md`; get the chapters with
+  `node check.mjs --chapters [board] [class] "[subject]"`; write every chapter into ONE file `questions/CBSE06ENG.txt` (board code, class
+  to two digits, subject code); run `node check.mjs questions` until OK; `--force` only after a question is marked as an error and the AI is
+  sure; facts from the owner's notes, textbooks and official board, government or university sites only, doubts to the owner; never send.
+  `instructions.md` is the skill (version 2.0): how the site works, how the checker flags questions, the five steps, saving, sources, parts
+  A, B and C, and complete examples (a whole subject file, which is `tools/games-check/samples/CBSE10CAP.txt` and is tested to match, and a
+  `--force` example). It is also what the site's copied chatbot prompts link to (the online page), so it names only the kit's commands.
+  `check.ts` (bundled as `check.mjs`) is the site's own checker as a command: `--subjects`, `--chapters`, and a folder or file; it passes a
+  file only when the site would send everything in it (no red error, no amber problem, a name that is its code, every chapter of the list,
+  one subject), and prints the notes an HoD would see. Its list is `src/dummy/games-sample-chapters.json` (25 November 2026). Tests that keep
+  the prompt, the skill and the checker matching: `prompt.test.ts` and `kit.test.ts` (builds the zip, unpacks it and runs it with no
+  repository around). The API generator, the bot-door SQL, the key tool and the sender were removed.
+- **`--force`** (`format.ts`, `dbRefuses`): a line `--force` inside a question's block makes the site send that question although the
+  checker called it an error: the errors and amber problems on its own lines are set aside (kept on `Row.forced`, shown as a note in the list: "Sent with
+  --force. The checker said: ..."). What the database itself refuses (`dbRefuses`: the same checks as `games.submit_batch` and the table's
+  limits: more than 5 wrong options or Also answers, empty or over-100 options, an option equal to the answer, a bad Fill, no chapter
+  code, a question over 300 or answer over 100 characters) stays an error with "--force can't send this question". Errors on the Board,
+  Class, Subject, Chapter or Topic lines, and the list's own refusals (a chapter not on it), are not forced. The skill says to use it
+  only after a question is marked as an error and the AI is sure the checker is wrong, and to tell the owner.
+- **Question files** (`components/games/AttachFiles.tsx`, `lib/games/subject-files.ts`): dragging files over Write questions blurs the
+  page and says "Drop files here" in a dashed border (`DropOverlay`; the browser shows only a file's type while dragging, so any file
+  type shows it, with "Only .txt files can be dropped" when every file has another type). A drop is read on the device (no server):
+  only `.txt` files named by their code are taken (`CBSE06ENG.txt`: board, class to two digits and subject code, the start of every
+  chapter's code, `CBSE06ENG01`; `subjectId`/`namedId`, so no two subjects share a name and a name must be a board, class 1 to 12 and
+  subject on the site), any number of files, each at most 2 MB; anything else, including a chapter's code, is refused with a reason. The dropped text becomes the Questions box's text as
+  written (`joinFiles`, with Undo) and, while files are here, `FilesPanel` replaces the Write, Check, preview and Send sections with: counts
+  of files, subjects, chapters and questions; each file's board, class, subject, chapters against the list and each chapter's own code
+  (`CBSE10CAP01`; every chapter of the list has a unique one, tested); its errors and notes; and "Send all N questions", which sends every
+  question without a problem through the usual `send`. Questions with a problem stay as written and aren't sent. Once the send worked, the files are removed, the box is emptied and the page goes back to the top of Write questions with the result under Send for approval (and "N questions with problems were left out", which stay in the files on the person's computer); a failed send keeps the files here; "Copy prompt to fix the errors" copies a prompt that names each file, each
+  chapter by its exact code (`CBSE10MMD01`) and each question with a problem (its lines and what to change) and asks the AI to replace only
+  those in the file it saved in `questions/`, save it again under the same name and check; dropping that file again takes the place of the
+  old one (a file with the same name replaces it). A file is never turned away because the site has questions for its subject: it is **merged** (3 December 2026). `ignoredRows` in `lib/games/merge.ts` leaves out, per chapter, each question whose answer (or an accepted other answer, but never True/False/Yes/No) equals one already approved on the site or whose words overlap 80% or more with an approved question (`WriteQuestions` `merged`); the rest are sent unchanged, and the files panel says how many were left out. A "Reading and checking your files…" card (`Processing`) shows from the drop until the merged text is drawn. **One batch is one chapter**: `batchesOf` in `api.ts` groups rows by chapter before `submit_batch` (real and dummy), a chapter over 500 questions is cut into several batches; the database itself does not enforce it. Approve questions names a batch by its chapter, never by who sent it (the name and email are not shown). Names
+  and files turned away show their reason, hold a few seconds, then fade while the rest slides up and they remove themselves (`Fading`).
+  **Leaving with files dropped (2 December 2026):** the files live only on Write questions. Leaving it (a tab, or any link that goes elsewhere) asks "Do you want to close this page?" (`Games.tsx`: a capture-phase click listener while `fileCount` > 0, a `Dialog`); Leave removes the files (`discard` goes up, `WriteQuestions` clears them and keeps the typed text), Stay keeps them. The back button can't be asked, but the files go all the same; closing or reloading the tab asks through `beforeunload` (`unsaved` is true while any file is attached). Files can only be dropped while Write is the part on screen (`active`): it stays mounted but hidden on other parts, and used to take drops there. Drops are taken one after the other (`dropQueue`), each file is described once (`described` cache) and the decision for each new file is `vetFiles` in `subject-files.ts`, unit-tested. **Only the moderator** (the one admin the database marks `moderator`, found by `loadPeople()` in `pages/Games.tsx`; in dummy mode the
+  made-up admin stands in) can drop files: for anyone else `DropOverlay` shows nothing and `takeFiles` returns at once (the drop is still
+  caught, so the browser doesn't open the file). **No limit on how many files.** Each new file is turned away, quickest first, when: it
+  was named with "(unverified)" (`whyNot`: a file is named that while it is still being checked, and gets its code as its name only once the checks are done; the kit's prompt says so), it
+  was sent from this browser unchanged (`sent-files.ts` keeps name to `fingerprint`, a short code of the text, after each send; sent
+  questions only reach the site's list once approved, so the list can't say yet), it has no chapter or question or a name that isn't its
+  chapters' code (`contentProblem`), a chapter in it is already in another attached
+  file (`chapterClash`). While files show, the Write, check, preview and send sections are not built at all (they used to be hidden with CSS and were still drawn for every question of every file on each change of page: 50 files took 6.7 s to leave, now 0.5 s), and emptying the text is immediate (no deferred stale text). Earlier the same slowness: React was slow
+  adding thousands of lines (about 41 s for 50 files of 300 questions, 1.7 s without it, measured in the dev build). Warnings: a chapter of the list missing, two subjects in one
+  file, the same subject twice. Samples: `tools/games-check/samples/CBSE10CAP.txt` (clean: Class 10 Computer Applications, 3 chapters) and
+  `CBSE10MMD.txt` (Class 10 Multimedia, 4 mistakes on purpose). Tests: `subject-files.test.ts`, `e2e/games/attach.e2e.ts`.
+- **"Undo" messages** (`offerUndo`) are closed by the page after 7 seconds: the toast's own timer stops while the pointer is over its strip
+  along the bottom, and a button just pressed often leaves it there.
+
 - **Browser tests:** `npm run e2e` (Playwright, `playwright.config.ts`, files in `e2e/games/*.e2e.ts`) starts the dev
   server with the preview tools on and a placeholder Supabase address, and drives Write questions and Chapters in dummy
   mode: the autocorrect and its Undo, the dropdowns (typed in, and asking before a change clears questions), the merged
-  problem list, flagged batches on Approve questions (`flagged.e2e.ts`), Try the games (`play.e2e.ts`), sent-back questions, the preview's greyed-out games, Bulk add and
+  problem list, flagged batches on Approve questions (`flagged.e2e.ts`), Try the games (`play.e2e.ts`), the preview's greyed-out games, Bulk add and
   Bulk remove. No database or keys needed. `@playwright/test` is pinned to the Playwright version whose browser is
   installed. Not in `npm test` or CI (vitest runs in node with no browser); run it after changing these pages.
 - **Motion (Apple's fluid-interface rules: settle with no bounce, start from where things are, turn around mid-way):**
-  the tab rows (the parts, Approve's Waiting/Approved/Sent back, the games) have one highlight that glides to the tab
+  the tab rows (the parts, Approve's Waiting/Approved/Rejected, the games) have one highlight that glides to the tab
   chosen (`SlidingPill` in `shared.tsx`, inside a `relative` row; tabs carry `data-pill`); a new part, tab or puzzle
-  fades and rises in without being mounted again (`useEnter` in `helpers.ts`); parts that open and close (the sent-back
-  list, "Show the N questions", Approve's chapter rows and "Why is this going back?") grow and shrink from their
+  fades and rises in without being mounted again (`useEnter` in `helpers.ts`); parts that open and close ("Show the N questions",
+  Approve's chapter rows and "Why is this being rejected?") grow and shrink from their
   current height (`Reveal` in `shared.tsx`; a `flow-root`, so its margins are counted the same while it moves and after,
   and nothing shifts when it settles). When a part's height changes, the blocks below the change (sections, list rows,
   anything `data-flip`) slide to their new place instead of jumping (`useSmoothLayout` in `helpers.ts`, on the part's

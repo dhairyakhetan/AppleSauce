@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
-import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type GamesRole, type ListChapter, type ListSave, type Person, type RoleCheck, type Row, type SentBack, type Status, type TopicQuestions } from './rows';
+import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type RoleCheck, type ReviewerDetails, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
 
 /*
  * Everything the games pages ask the database, as one object, so the same pages run against the real database or,
@@ -11,37 +11,44 @@ import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, typ
  * every call fails, so nobody is shown the games team: the account menu's check reads a failure as "not on the team".
  */
 
-/** What "Send" gives back: the new batch IDs, and how many were sent, skipped as already sent, or skipped because
- * they were sent back to this person before and haven't changed (`sentBackIds`: the notifications to show). */
-export interface SendResult { batchIds: string[]; sent: number; already: number; sentBack: number; sentBackIds: string[] }
-/** What a saved decision gives back: what changed, what stayed sent back (the same question is already waiting or
- * approved), and how many are waiting and approved now. */
-export interface SaveResult { changed: string[]; skipped: string[]; waiting: number; approved: number }
+/** What "Send" gives back: the new batch IDs, and how many were sent or skipped as already sent. */
+export interface SendResult { batchIds: string[]; sent: number; already: number }
+/** What a saved decision gives back: what changed, and what stayed rejected (the same question is already waiting or approved). */
+export interface SaveResult { changed: string[]; skipped: string[] }
 
 export interface GamesApi {
+  /**
+   * Whether the database has the Get questions update (supabase/games/games_update.sql). A database without it is still
+   * fully usable: Write questions, Try the games, the Team and Chapters pages work as before, and Approve questions shows what
+   * is waiting the way it used to (HoDs and admins only, no Get questions). Asked once and remembered.
+   */
+  hasUpdate(): Promise<boolean>;
   /** The signed-in person's role on the games team; null when they aren't on it; 'reauth' when this sign-in (a
    * password) doesn't prove their email. Asked every time a page opens. */
   myRole(): Promise<RoleCheck>;
   /** The fixed list of chapters and their topics: questions can only be written for these. */
   loadCatalog(): Promise<ListChapter[]>;
-  /** Sends questions to wait for an HoD: one batch per `BATCH_MAX`. */
+  /** Sends questions to wait for an HoD: one batch per chapter. */
   sendBatch(rows: Row[]): Promise<SendResult>;
-  /** HoDs and admins: every question waiting or sent back, with its batch. */
-  loadForHod(): Promise<Bank>;
-  /** HoDs and admins: approved questions, newest first, `APPROVED_PAGE` at a time: those approved before `after`. */
-  loadApproved(after?: BankQuestion): Promise<Bank>;
-  /** How many questions the bank holds. */
-  approvedCount(): Promise<number>;
-  /** HoDs and admins: approve, send back (with a reason) or move back to waiting. */
+  /** The questions this person is checking now: the waiting ones of the batches Get questions gave them. Nobody else's, and no counts. */
+  loadMine(): Promise<Bank>;
+  /** What this person approved or rejected themselves, newest first, `APPROVED_PAGE` at a time: those decided before `after`. */
+  loadDecided(status: 'approved' | 'rejected', after?: BankQuestion): Promise<Bank>;
+  /** Approve, reject (with a reason) or move back to waiting; only questions they were given or decided themselves. */
   saveStatus(ids: string[], status: Status, reason?: string): Promise<SaveResult>;
-  /** The number on the Approve tab. HoDs and admins only. */
-  waitingCount(): Promise<number>;
+  /** Get questions. Gives the person a few batches (up to `want`, counting any they still hold) that fit their
+   * details: their board, their class and the ones below it, never one above (`other`: a board they said yes to instead of their own, lowest class first); no batch
+   * ever goes to two people. */
+  claimBatches(details: ReviewerDetails, want?: number, other?: boolean): Promise<ClaimResult>;
+  /** Renews the person's holds (a 15 minute lease, asked every couple of minutes while the page is open and in use) and
+   * gives back the batches still held: one that lapsed is gone, and the person fetches again. */
+  keepClaims(): Promise<string[]>;
+  /** Gives the person's holds back at once (the tab is closing). */
+  releaseClaims(): Promise<void>;
   /** Every approved question, in order: the games and the download. */
   loadQuestionBank(): Promise<BankQuestion[]>;
-  /** The signed-in person's questions that were sent back, newest first. */
-  mySentBack(): Promise<SentBack[]>;
-  /** The person has seen these notifications. */
-  markSentBackSeen(ids: string[]): Promise<void>;
+  /** HoDs and admins: what each person on the team has approved and rejected, in the last 7 days and all time. */
+  loadTeamActivity(): Promise<TeamActivity[]>;
   /** Admins: the team. */
   loadPeople(): Promise<Person[]>;
   /** Admins: add someone, or change their role. */
@@ -62,7 +69,14 @@ export interface GamesApi {
 
 /** The most questions the database takes in one batch; more are sent as several batches, one after another. */
 export const BATCH_MAX = 500;
-/** Approved questions load this many at a time on the HoD desk. */
+
+/** One batch is one chapter: the rows grouped by chapter (a chapter over BATCH_MAX questions is cut into more batches). */
+export function batchesOf<T extends { chapter_id: string | null }>(rows: T[]): T[][] {
+  const by = new Map<string, T[]>();
+  for (const r of rows) by.set(r.chapter_id ?? '', [...(by.get(r.chapter_id ?? '') ?? []), r]);
+  return [...by.values()].flatMap((all) => Array.from({ length: Math.ceil(all.length / BATCH_MAX) }, (_, i) => all.slice(i * BATCH_MAX, (i + 1) * BATCH_MAX)));
+}
+/** A person's approved or rejected questions load this many at a time. */
 export const APPROVED_PAGE = 200;
 
 // ---------------------------------------------------------------- the real database
@@ -90,7 +104,7 @@ async function ask<T>(call: PromiseLike<{ data: T | null; error: { message: stri
 /** A row from the questions or question_bank table, with the batch's teacher and date where there is one. */
 interface DbQuestion extends Omit<Row, 'line'> {
   question_id: string; batch_id?: string; status?: Status; note?: string; reviewed_at?: string | null;
-  approved_at?: string; teacher?: string; teacher_email?: string | null; sent_at?: string;
+  approved_at?: string; teacher?: string; sent_at?: string;
 }
 const fromDb = (r: DbQuestion): BankQuestion => ({
   ...r, line: 0, also: r.also ?? [], fill: r.fill ?? null, wrong_options: r.wrong_options ?? [], id: r.question_id, batch: r.batch_id ?? '', status: r.status ?? 'approved', note: r.note ?? '', reviewedAt: r.reviewed_at ?? r.approved_at ?? null,
@@ -99,21 +113,46 @@ const fromDb = (r: DbQuestion): BankQuestion => ({
 /** Questions from the HoD desk's functions, with their batches. */
 function toBank(rows: DbQuestion[]): Bank {
   const batches = new Map<string, Batch>();
-  for (const r of rows) if (r.batch_id && !batches.has(r.batch_id)) batches.set(r.batch_id, { id: r.batch_id, by: r.teacher ?? '', email: r.teacher_email ?? '', at: r.sent_at ?? '' });
+  for (const r of rows) if (r.batch_id && !batches.has(r.batch_id)) batches.set(r.batch_id, { id: r.batch_id, at: r.sent_at ?? '' });
   return { batches: [...batches.values()], questions: rows.map(fromDb) };
 }
 
+/** The database's words for a function (or the whole `games` schema) that isn't there: the update hasn't been run. */
+export const NOT_THERE = /could not find the function|schema cache|PGRST202|PGRST106|42883|function [^ ]+ does not exist|schema "?games"? does not exist/i;
+
+let updateKnown: Promise<boolean> | null = null;
+/** Asks once whether the update is on the database, by calling one of its harmless functions; the answer is kept. A failed
+ * connection or a refusal says nothing about it, so it counts as "yes" and is asked again next time. */
+export function hasUpdate(): Promise<boolean> {
+  updateKnown ??= (async () => {
+    try {
+      const r = await db().rpc('claims_keepalive');
+      if (r.error && NOT_THERE.test(r.error.message)) return false;
+      return true;
+    } catch {
+      updateKnown = null;
+      return true;
+    }
+  })();
+  return updateKnown;
+}
+/** Forgets the answer (a test, or after the update has just been run). */
+export const forgetUpdate = () => { updateKnown = null; };
+
+const NEEDS_UPDATE = "Get questions isn't set up on the database yet. Ask the moderator to run games_update.sql.";
+
 export const realGamesApi: GamesApi = {
+  hasUpdate,
   myRole: () => ask<RoleCheck>(db().rpc('my_role')),
   loadCatalog: () => ask<ListChapter[]>(db().rpc('catalog')),
 
   async sendBatch(rows) {
-    const ready = rows.filter((r) => r.chapter_id && r.chapter).map(toRecord);
-    const out: SendResult = { batchIds: [], sent: 0, already: 0, sentBack: 0, sentBackIds: [] };
-    for (let i = 0; i < ready.length; i += BATCH_MAX) {
-      let r: { batch_id: string | null; sent: number; already: number; sent_back: number; sent_back_ids: string[] };
+    const ready = rows.filter((r) => r.chapter_id && r.chapter);
+    const out: SendResult = { batchIds: [], sent: 0, already: 0 };
+    for (const part of batchesOf(ready)) {
+      let r: { batch_id: string | null; sent: number; already: number };
       try {
-        r = await ask(db().rpc('submit_batch', { questions: ready.slice(i, i + BATCH_MAX) }));
+        r = await ask(db().rpc('submit_batch', { questions: part.map(toRecord) }));
       } catch (e) {
         // more than one batch, and a later one failed: say that the earlier ones went through
         if (out.sent) throw new Error(`${(e as Error).message} The first ${out.sent} questions were sent before this; send again for the rest (those already sent are skipped).`);
@@ -122,27 +161,36 @@ export const realGamesApi: GamesApi = {
       if (r.batch_id) out.batchIds.push(r.batch_id);
       out.sent += r.sent;
       out.already += r.already;
-      out.sentBack += r.sent_back;
-      out.sentBackIds.push(...r.sent_back_ids);
     }
     return out;
   },
 
-  loadForHod: async () => toBank(await ask<DbQuestion[]>(db().rpc('hod_questions'))),
-  loadApproved: async (after) =>
-    toBank(await ask<DbQuestion[]>(db().rpc('hod_approved', { before_at: after?.reviewedAt ?? null, before_id: after?.id ?? null, take: APPROVED_PAGE }))),
-  approvedCount: () => ask<number>(db().rpc('bank_count')),
+  /* Without the update the older functions answer (HoDs and admins only, everything that is waiting, no names shown). */
+  loadMine: async () => {
+    if (!(await hasUpdate())) return toBank((await ask<DbQuestion[]>(db().rpc('hod_questions'))).filter((q) => q.status === 'pending'));
+    return toBank(await ask<DbQuestion[]>(db().rpc('my_waiting')));
+  },
+  loadDecided: async (status, after) => {
+    if (!(await hasUpdate())) {
+      if (status === 'rejected') return toBank(after ? [] : (await ask<DbQuestion[]>(db().rpc('hod_questions'))).filter((q) => q.status === 'rejected'));
+      return toBank(await ask<DbQuestion[]>(db().rpc('hod_approved', { before_at: after?.reviewedAt ?? null, before_id: after?.id ?? null, take: APPROVED_PAGE })));
+    }
+    return toBank(await ask<DbQuestion[]>(db().rpc('my_decided', { p_status: status, before_at: after?.reviewedAt ?? null, before_id: after?.id ?? null, take: APPROVED_PAGE })));
+  },
   saveStatus: (ids, status, reason = '') => ask<SaveResult>(db().rpc('hod_set_status', { ids, new_status: status, reason })),
-  waitingCount: () => ask<number>(db().rpc('waiting_count')),
+  claimBatches: async (d, want = 3, other = false) => {
+    if (!(await hasUpdate())) throw new Error(NEEDS_UPDATE);
+    const r = await ask<{ claimed: string[]; holding: string[]; next_board?: string | null }>(db().rpc('claim_batches', { p_board: d.board, p_grade: d.grade, p_subjects: d.subjects, p_want: want, p_other: other }));
+    return { claimed: r.claimed, holding: r.holding, nextBoard: r.next_board ?? null };
+  },
+  keepClaims: async () => ((await hasUpdate()) ? ask<string[]>(db().rpc('claims_keepalive')) : []),
+  releaseClaims: async () => { if (await hasUpdate()) await ask<number>(db().rpc('release_claims')); },
 
   /* The whole bank in one answer (a function, not a table read, so there is no 1,000-row page limit), in order. */
   loadQuestionBank: async () => (await ask<DbQuestion[]>(db().rpc('bank'))).map(fromDb),
 
-  mySentBack: async () =>
-    (await ask<(DbQuestion & { reviewer: string; seen: boolean; now: SentBack['now'] })[]>(db().rpc('my_sent_back')))
-      .map((r): SentBack => ({ ...fromDb(r), reviewer: r.reviewer, seen: r.seen, now: r.now })),
-  markSentBackSeen: async (ids) => { await ask<null>(db().rpc('mark_sent_back_seen', { ids })); },
-
+  loadTeamActivity: async () => (!(await hasUpdate()) ? [] : await ask<{ email: string; name: string | null; role: GamesRole; moderator: boolean; approved_week: number; rejected_week: number; approved_all: number; rejected_all: number }[]>(db().rpc('team_activity')))
+    .map((p): TeamActivity => ({ email: p.email, name: p.name, role: p.role, moderator: p.moderator, approvedWeek: p.approved_week, rejectedWeek: p.rejected_week, approvedAll: p.approved_all, rejectedAll: p.rejected_all })),
   loadPeople: () => ask<Person[]>(db().rpc('admin_people')),
   setPersonRole: async (email, role) => { await ask<null>(db().rpc('admin_set_role', { person: email, new_role: role })); },
   removePerson: async (email) => { await ask<null>(db().rpc('admin_remove', { person: email })); },
