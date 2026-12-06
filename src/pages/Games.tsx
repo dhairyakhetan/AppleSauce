@@ -84,7 +84,7 @@ function NotForYou({ banner, title, children }: { banner?: ReactNode; title: str
   return (
     <Shell banner={banner}>
       <div className="mx-auto max-w-lg py-16 text-center">
-        <h1 className="text-balance text-xl font-bold text-foreground">{title}</h1>
+        <h1 className="text-balance text-xl font-semibold text-foreground">{title}</h1>
         <div className="mt-2 text-[14px] text-warm-secondary">{children}</div>
       </div>
     </Shell>
@@ -263,13 +263,13 @@ export function GamesPage({ api, dummy = false, banner, me }: {
   return (
     <Shell banner={banner}>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <h1 className="text-lg font-bold text-foreground">{label}</h1>
+        <h1 className="text-lg font-semibold text-foreground">{label}</h1>
         <nav aria-label="Games team" className="relative flex max-w-full flex-wrap items-center gap-1 rounded-[20px] bg-muted p-1 sm:rounded-full">
           {here && <SlidingPill active={here} className="bg-card shadow-sm" />}
           {GAMES_PARTS.filter((x) => x.may(r, old)).map((x) => {
             return (
               <Link key={x.key} to={x.path} aria-current={x.key === here ? 'page' : undefined} data-pill={x.key}
-                className={cn('relative z-[1] flex h-10 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+                className={cn('relative z-[1] flex h-10 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
                   x.key === here ? 'text-foreground' : 'text-warm-secondary hover:text-foreground')}>
                 {x.label}
               </Link>

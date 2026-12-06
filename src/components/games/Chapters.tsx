@@ -95,7 +95,7 @@ export function Chapters({ api, onChanged }: { api: GamesApi; onChanged: () => v
 
       {list && list.log.length > 0 && (
         <section aria-labelledby="log-h" className="mt-4 flex flex-col gap-2">
-          <h2 id="log-h" className="text-[15px] font-bold text-foreground">Recent changes</h2>
+          <h2 id="log-h" className="text-[15px] font-semibold text-foreground">Recent changes</h2>
           <ul className="flex flex-col gap-1 text-[13px] text-warm-prose">
             {list.log.slice(0, 10).map((l, i) => (
               <li key={`${l.at}-${i}`}>{l.detail} <span className="text-warm-meta">{l.by}, {when(l.at)}</span></li>

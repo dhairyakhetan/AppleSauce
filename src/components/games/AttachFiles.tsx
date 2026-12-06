@@ -53,11 +53,11 @@ export function DropOverlay({ on, allowed, onFiles }: { on: boolean; allowed: bo
   }, [on, allowed]);
   if (!kind) return null;
   return (
-    <div className="pointer-events-none fixed inset-0 z-[60] grid place-items-center bg-foreground/20 p-4 backdrop-blur-md" role="presentation" aria-hidden>
-      <div className={cn('flex h-full max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100vw-2rem)] flex-col items-center justify-center gap-3 rounded-[32px] border-[3px] border-dashed bg-card/60 text-center',
+    <div className="pointer-events-none fixed inset-0 z-[60] grid place-items-center bg-foreground/20 p-4 backdrop-blur-md games-drop" role="presentation" aria-hidden>
+      <div className={cn('flex h-full max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100vw-2rem)] flex-col items-center justify-center gap-3 rounded-[32px] border-[3px] border-dashed bg-card/60 text-center games-drop-box',
         kind === 'ok' ? 'border-brand-blue' : 'border-destructive')}>
         <FileText className="size-12 text-foreground" aria-hidden />
-        <p className="text-2xl font-bold text-foreground">{kind === 'ok' ? 'Drop files here' : 'Only .txt files can be dropped'}</p>
+        <p className="text-2xl font-semibold text-foreground">{kind === 'ok' ? 'Drop files here' : 'Only .txt files can be dropped'}</p>
         <p className="max-w-sm px-4 text-[15px] text-warm-prose">As many files as you like, one subject each, named by its code, such as CBSE06ENG.txt.</p>
       </div>
     </div>
@@ -119,13 +119,13 @@ export function FilesPanel({ info, ignored, merging, refused, onGone, className,
   const left = ignored.reduce((n, k) => n + k, 0);
   const stat = (n: number, label: string, bad?: boolean) => (
     <div className="rounded-2xl bg-card px-4 py-3">
-      <p className={cn('text-2xl font-bold tabular-nums', bad ? 'text-destructive' : 'text-foreground')}>{n}</p>
+      <p className={cn('text-2xl font-semibold tabular-nums', bad ? 'text-destructive' : 'text-foreground')}>{n}</p>
       <p className="text-[13px] text-warm-secondary">{label}</p>
     </div>
   );
   return (
     <section className={className} aria-labelledby="files-h">
-      <h2 id="files-h" className="text-[15px] font-bold text-foreground">Your files</h2>
+      <h2 id="files-h" className="text-[15px] font-semibold text-foreground">Your files</h2>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {stat(info.length, info.length === 1 ? 'file' : 'files')}
         {stat(subjects, subjects === 1 ? 'subject' : 'subjects')}

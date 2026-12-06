@@ -106,7 +106,7 @@ export function Tour({ steps: all, label, onClose }: { steps: TourStep[]; label:
           <p className="text-[12px] font-semibold tabular-nums text-warm-meta">Step {i + 1} of {steps.length}</p>
           <button type="button" onClick={onClose} className="tap-44 rounded-full px-3 py-1 text-[13px] font-semibold text-warm-secondary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">Skip the tour</button>
         </div>
-        <h2 className="text-balance text-[16px] font-bold text-foreground">{step.title}</h2>
+        <h2 className="text-balance text-[16px] font-semibold text-foreground">{step.title}</h2>
         <p className="mt-1 text-pretty text-[14px] leading-snug text-warm-secondary">{step.body}</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {i > 0 && <button type="button" onClick={() => setI(i - 1)} className={btn('card')}>Back</button>}

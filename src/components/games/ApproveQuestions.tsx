@@ -119,6 +119,8 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
   const [celebrate, setCelebrate] = useState<number | null>(null);
   const shownFinished = useLatch(finished);
   const shownCelebrate = useLatch(celebrate);
+  // the milestone is felt as well as seen: one short double buzz on phones, on the same frame the medal and confetti appear
+  useEffect(() => { if (celebrate !== null) navigator.vibrate?.([14, 60, 22]); }, [celebrate]);
   useEffect(() => {
     if (!gotNote) return;
     const t = window.setTimeout(() => setGotNote(''), 8000);
@@ -414,7 +416,7 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
           {TABS.map((t) => (
             <button key={t.key} id={`games-tab-${t.key}`} type="button" role="tab" aria-selected={tab === t.key} aria-controls="games-approve-panel" tabIndex={tab === t.key ? 0 : -1}
               onClick={() => selectTab(t.key)} onKeyDown={onTabKeyDown} data-pill={t.key}
-              className={cn('relative z-[1] flex h-10 items-center rounded-full px-4 text-[14px] font-bold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+              className={cn('relative z-[1] flex h-10 items-center rounded-full px-4 text-[14px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
                 tab === t.key ? 'text-foreground' : 'text-warm-secondary hover:text-foreground')}>
               {t.label}
             </button>
@@ -461,6 +463,7 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
       {celebrate !== null && <Confetti />}
       <Dialog open={celebrate !== null} onOpenChange={(o) => { if (!o) setCelebrate(null); }}>
         <DialogContent className="max-w-md rounded-2xl bg-card text-center">
+          <div aria-hidden className="mx-auto grid size-16 place-items-center rounded-full bg-mint-solid text-2xl font-semibold tabular-nums text-[#06210F] shadow-sm motion-safe:animate-pop">{shownCelebrate}</div>
           <DialogTitle className="pr-0 text-xl">You've checked {shownCelebrate} batches in one session!!</DialogTitle>
           <DialogDescription>Would you like to continue?</DialogDescription>
           <div className="flex flex-col gap-2 sm:flex-row-reverse">
@@ -496,7 +499,7 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
               <div className="flex flex-col items-center gap-4 rounded-[24px] bg-muted px-6 py-12 text-center sm:py-16">
                 <span className="grid size-16 place-items-center rounded-full bg-brand-subtle text-brand-deep"><Inbox className="size-7" aria-hidden /></span>
                 <div className="flex max-w-md flex-col gap-1.5">
-                  <h2 className="text-xl font-bold text-foreground">{didSome ? 'All checked. Nice work!' : 'Ready to check some questions?'}</h2>
+                  <h2 className="text-xl font-semibold text-foreground">{didSome ? 'All checked. Nice work.' : 'Ready to check some questions?'}</h2>
                   <p className="text-[14px] text-warm-secondary">
                     {didSome ? 'Press Get questions for your next batches.' : 'Press Get questions and you are given a few batches, one chapter each, that fit your board, grade and favourite subjects. Nobody else is given the same ones.'}
                   </p>
@@ -512,9 +515,9 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
               <section key={b.id} aria-label={`Batch: ${t.title}`} className="animate-fade-slide-up flex flex-col gap-3 rounded-[24px] bg-muted p-4 sm:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div data-tour={bi === 0 ? 'batch' : undefined} className="flex min-w-0 flex-col gap-1.5">
-                    <h2 className="text-lg font-bold leading-snug text-foreground">{t.title}</h2>
+                    <h2 className="text-lg font-semibold leading-snug text-foreground">{t.title}</h2>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {t.chips.map((c) => <span key={c} className="rounded-full bg-card px-2.5 py-0.5 text-[12px] font-bold text-warm-secondary">{c}</span>)}
+                      {t.chips.map((c) => <span key={c} className="rounded-full bg-card px-2.5 py-0.5 text-[12px] font-semibold text-warm-secondary">{c}</span>)}
                       <span className="text-[12px] text-warm-meta">{plural(qs.length, 'question')} · Sent {when(b.at)}</span>
                     </div>
                   </div>

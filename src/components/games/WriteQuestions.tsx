@@ -644,7 +644,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
       {files.length === 0 && (<>
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         <section className={SECTION} aria-labelledby="in-h">
-          <h2 id="in-h" className="text-[15px] font-bold text-foreground">1. Write</h2>
+          <h2 id="in-h" className="text-[15px] font-semibold text-foreground">1. Write</h2>
           {/* Chapter gets a row of its own: its names are long. With the list of chapters loaded, the four are dropdowns of
               what is on it, each waiting for the one before; without it, boxes to type in. */}
           {lists ? (
@@ -747,7 +747,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
         </section>
 
         <section className={SECTION} aria-labelledby="out-h" ref={results} tabIndex={-1}>
-          <h2 id="out-h" className="text-[15px] font-bold text-foreground">2. Check</h2>
+          <h2 id="out-h" className="text-[15px] font-semibold text-foreground">2. Check</h2>
           <p className="text-[15px] text-foreground empty:hidden" role="status" aria-live="polite">
             {rows.length > 0 && <><b>{plural(rows.length, 'question')}</b> in {plural(chapters, 'chapter')} and {plural(topics, 'topic')}</>}
           </p>
@@ -765,7 +765,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
                     <div className="flex flex-wrap gap-1">
                       {g.lines.slice(0, LINE_CHIPS).map((line) => (
                         <button key={line} type="button" onClick={() => goTo(line)} aria-label={`Line ${line}: go to it`}
-                          className={cn('rounded-full px-2 py-0.5 text-[12px] font-bold tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+                          className={cn('rounded-full px-2 py-0.5 text-[12px] font-semibold tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
                             g.level === 'error' ? 'bg-destructive text-destructive-foreground hover:bg-destructive/85' : 'bg-brand text-brand-foreground hover:bg-brand/85')}>
                           Line {line}
                         </button>
@@ -795,7 +795,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
           <GamePreview rows={playable} />
         </div>
         <form className={cn(SECTION, 'lg:sticky lg:top-24')} onSubmit={(e) => { e.preventDefault(); trySend(); }}>
-          <h2 className="text-[15px] font-bold text-foreground">4. Send for approval</h2>
+          <h2 className="text-[15px] font-semibold text-foreground">4. Send for approval</h2>
           {examples > 0 && (
             <p className="rounded-2xl bg-brand-subtle px-4 py-3 text-[14px] text-foreground" role="status">
               {examples === rows.length ? "The example's questions can't be sent." : `${plural(examples, 'question is', 'questions are')} from the example and won't be sent.`}

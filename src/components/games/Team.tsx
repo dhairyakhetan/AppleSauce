@@ -32,8 +32,8 @@ function ActivityTable({ rows }: { rows: TeamActivity[] }) {
         <thead>
           <tr className="border-b border-border">
             <th scope="col" rowSpan={2} className="px-4 py-2 text-left align-bottom text-[12px] font-semibold text-warm-secondary">Person</th>
-            <th scope="colgroup" colSpan={2} className="px-3 pt-2 text-center text-[12px] font-bold text-foreground">Last 7 days</th>
-            <th scope="colgroup" colSpan={2} className="px-3 pt-2 text-center text-[12px] font-bold text-foreground">All time</th>
+            <th scope="colgroup" colSpan={2} className="px-3 pt-2 text-center text-[12px] font-semibold text-foreground">Last 7 days</th>
+            <th scope="colgroup" colSpan={2} className="px-3 pt-2 text-center text-[12px] font-semibold text-foreground">All time</th>
           </tr>
           <tr className="border-b border-border">
             <th scope="col" className={head}>Approved</th><th scope="col" className={head}>Rejected</th>
@@ -108,7 +108,7 @@ export function Team({ api, me, canManage = true }: { api: GamesApi; me: string;
 
   const stats = (
     <section aria-labelledby="stats-h" className="flex flex-col gap-3">
-      <h2 id="stats-h" className="text-[15px] font-bold text-foreground">What each person has decided</h2>
+      <h2 id="stats-h" className="text-[15px] font-semibold text-foreground">What each person has decided</h2>
       {!activity ? (error ? null : <Loading label="Loading what each person has decided" />) : <ActivityTable rows={activity} />}
       {!canManage && error && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">{error}</p>}
     </section>
@@ -123,7 +123,7 @@ export function Team({ api, me, canManage = true }: { api: GamesApi; me: string;
       </p>
 
       <section aria-labelledby="add-h" className="flex flex-col gap-3 rounded-[24px] bg-muted p-4 sm:p-6">
-        <h2 id="add-h" className="text-[15px] font-bold text-foreground">Add someone</h2>
+        <h2 id="add-h" className="text-[15px] font-semibold text-foreground">Add someone</h2>
         <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (email.trim()) void add(); }}>
           <label className="flex min-w-[220px] flex-1 flex-col gap-1">
             <span className="text-[12px] font-semibold text-warm-secondary">Their Google email</span>
@@ -141,7 +141,7 @@ export function Team({ api, me, canManage = true }: { api: GamesApi; me: string;
       </section>
 
       <section aria-labelledby="team-h" className="flex flex-col gap-3">
-        <h2 id="team-h" className="text-[15px] font-bold text-foreground">On the games team</h2>
+        <h2 id="team-h" className="text-[15px] font-semibold text-foreground">On the games team</h2>
         {!people ? (error ? null : <Loading label="Loading the team" />) : !people.length ? <Empty>Nobody is on the games team yet.</Empty> : (
           <ul className="flex flex-col gap-2">
             {people.map((p) => {

@@ -57,7 +57,7 @@ test('the crossword marks nothing until every square is filled, and Enter goes t
   await expect(puzzle.locator('.games-cw-cell.cur.bad')).toHaveCount(1);
   // put it right: complete
   await puzzle.getByRole('button', { name: 'Reveal word' }).click();
-  await expect(page.getByText('Crossword complete!')).toBeVisible();
+  await expect(page.getByText('Crossword complete.')).toBeVisible();
 });
 
 test('fill in the blank: Enter goes to the next empty gap, and answers are checked once every gap is filled', async ({ page }) => {
