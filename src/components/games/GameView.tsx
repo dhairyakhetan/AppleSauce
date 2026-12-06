@@ -85,7 +85,7 @@ function MatchingGame({ g, onNext, compact }: { g: Matching } & Required<Props>)
 
   const column = (side: 'left' | 'right') => (
     <div className="flex min-w-0 flex-col gap-2">
-      <h4 className="text-[12px] font-bold uppercase tracking-[0.06em] text-warm-secondary">{side === 'left' ? 'Questions' : 'Answers'}</h4>
+      <h4 className="text-[12px] font-semibold text-warm-secondary">{side === 'left' ? 'Questions' : 'Answers'}</h4>
       <ul aria-label={side === 'left' ? 'Questions' : 'Answers'} className="flex flex-col gap-2">
         {g[side].map((x) => {
           const n = matched.indexOf(x.id);
@@ -105,13 +105,13 @@ function MatchingGame({ g, onNext, compact }: { g: Matching } & Required<Props>)
                   n >= 0 ? `games-pair games-c${PAIR_COLOURS[n % PAIR_COLOURS.length]}`
                     : on ? 'border-brand-blue bg-brand-blue-subtle shadow-md'
                     : bad ? 'games-shake border-destructive bg-destructive/10'
-                    : waiting(side) ? 'border-dashed border-brand-blue text-foreground hover:bg-brand-blue-subtle'
+                    : waiting(side) ? 'border-dashed border-brand-blue text-foreground hover:bg-brand-blue-subtle contrast-more:border-2 contrast-more:border-foreground'
                     : 'border-border shadow-sm hover:border-brand-blue hover:shadow-md',
                 )}>
-                <span aria-hidden className={cn('grid size-7 shrink-0 place-items-center rounded-full text-[12px] font-bold transition-colors duration-200',
+                <span aria-hidden className={cn('grid size-7 shrink-0 place-items-center rounded-full text-[12px] font-semibold transition-colors duration-200',
                   n >= 0 ? 'games-pair-badge' : on ? 'bg-brand-blue text-brand-blue-foreground' : 'bg-muted text-warm-secondary')}>{own}</span>
                 <span className="min-w-0 flex-1">{x.text}</span>
-                {n >= 0 && <span aria-hidden className="games-pair-link shrink-0 animate-pop rounded-full px-2 py-0.5 text-[11px] font-bold">{side === 'left' ? '→' : '←'} {partner}</span>}
+                {n >= 0 && <span aria-hidden className="games-pair-link shrink-0 animate-pop rounded-full px-2 py-0.5 text-[11px] font-semibold">{side === 'left' ? '→' : '←'} {partner}</span>}
               </button>
             </li>
           );
@@ -128,7 +128,7 @@ function MatchingGame({ g, onNext, compact }: { g: Matching } & Required<Props>)
         {column('left')}
         {column('right')}
       </div>
-      {done && <Solved compact={compact} text={mistakes ? `All matched, with ${plural(mistakes, 'wrong try', 'wrong tries')}.` : 'All matched, first time!'} onNext={onNext} />}
+      {done && <Solved compact={compact} text={mistakes ? `All matched, with ${plural(mistakes, 'wrong try', 'wrong tries')}.` : 'All matched, first time.'} onNext={onNext} />}
     </>
   );
 }
@@ -194,7 +194,7 @@ function FillGame({ g, onNext, compact }: { g: FillIn } & Required<Props>) {
                 type="text" aria-label="Answer" autoComplete="off" autoCapitalize="off" spellCheck={false} enterKeyHint={allIn ? 'done' : 'next'}
                 className={cn(
                   // wrong to right (or back to typing) fades from one colour to the next
-                  'mx-1 inline-block h-10 max-w-full rounded-xl border px-2 text-center align-middle font-bold outline-none transition-[background-color,border-color,color] duration-300 ease-out focus-visible:ring-2 focus-visible:ring-focus',
+                  'mx-1 inline-block h-10 max-w-full rounded-xl border px-2 text-center align-middle font-semibold outline-none transition-[background-color,border-color,color] duration-300 ease-out focus-visible:ring-2 focus-visible:ring-focus',
                   compact ? 'h-8 text-[14px]' : 'text-[17px]',
                   st === 'right' ? 'border-success bg-success-subtle-bg text-success-subtle-text'
                     : st === 'almost' ? 'border-brand bg-brand-subtle text-brand-deep'
@@ -211,7 +211,7 @@ function FillGame({ g, onNext, compact }: { g: FillIn } & Required<Props>) {
               <span>{r.after}</span>
               {st === 'right' && <Check className="ml-1 inline size-5 animate-pop align-middle text-success" aria-label="Right" />}
               {st === 'almost' && (
-                <span className="ml-1 inline-flex animate-pop items-center gap-1 rounded-full bg-brand-subtle px-2 align-middle text-[13px] font-bold leading-6 text-brand-deep" aria-label="Almost: half a point for a spelling slip">½ Check the spelling</span>
+                <span className="ml-1 inline-flex animate-pop items-center gap-1 rounded-full bg-brand-subtle px-2 align-middle text-[13px] font-semibold leading-6 text-brand-deep" aria-label="Almost: half a point for a spelling slip">½ Check the spelling</span>
               )}
               {full && <span className={cn('ml-2 inline-block animate-fade-slide-up align-middle text-[13px] font-semibold', st === 'almost' ? 'text-brand-deep' : 'text-success-subtle-text')}>{shown}</span>}
               {st === 'wrong' && (tries[r.id] ?? 0) >= 2 && (
@@ -250,7 +250,7 @@ function ChoiceGame({ g, onNext, compact }: { g: Choice } & Required<Props>) {
             <li key={r.id} className={cn('flex flex-col rounded-2xl ring-1 transition-colors duration-300',
               compact ? 'gap-2 p-3' : 'gap-3 p-4 sm:p-5', finished ? 'bg-success-subtle-bg ring-transparent' : 'bg-muted/50 ring-border')}>
               <div className="flex items-start gap-2.5">
-                <span className={cn('mt-px shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums transition-colors duration-300',
+                <span className={cn('mt-px shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums transition-colors duration-300',
                   finished ? 'bg-success text-card' : 'bg-card text-warm-secondary ring-1 ring-border')}>
                   {finished ? <Check className="inline size-3 align-[-1px]" aria-hidden /> : null} {qi + 1} of {g.rows.length}
                 </span>
@@ -274,13 +274,13 @@ function ChoiceGame({ g, onNext, compact }: { g: Choice } & Required<Props>) {
                           : finished ? 'border-transparent text-warm-secondary opacity-50'
                           : 'border-border text-foreground shadow-sm hover:border-brand-blue hover:shadow-md',
                       )}>
-                      <span aria-hidden className={cn('grid size-7 shrink-0 place-items-center rounded-full text-[12px] font-bold transition-colors duration-200',
+                      <span aria-hidden className={cn('grid size-7 shrink-0 place-items-center rounded-full text-[12px] font-semibold transition-colors duration-200',
                         chosen && right ? 'bg-success text-card' : chosen ? 'bg-destructive text-destructive-foreground'
                           : 'bg-muted text-warm-secondary group-hover:bg-brand-blue-subtle group-hover:text-brand-blue-deep')}>
                         {chosen && right ? <Check className="size-4" /> : letter}
                       </span>
                       <span className="min-w-0 flex-1">{o}</span>
-                      {chosen && !right && <span className="shrink-0 animate-pop text-[12px] font-bold text-destructive">Not this one</span>}
+                      {chosen && !right && <span className="shrink-0 animate-pop text-[12px] font-semibold text-destructive">Not this one</span>}
                     </button>
                   );
                 })}
@@ -433,7 +433,7 @@ function WordSearchGame({ g, onNext, compact }: { g: WordSearch } & Required<Pro
           })}
         </ol>
       </div>
-      {done && <Solved compact={compact} text="All words found!" onNext={onNext} />}
+      {done && <Solved compact={compact} text="All words found." onNext={onNext} />}
     </>
   );
 }
@@ -557,7 +557,7 @@ function CrosswordGame({ g, onNext, compact }: { g: Crossword } & Required<Props
             // two lines, never more (a longer clue is cut short here; the list beside the grid has it whole)
             compact ? 'h-[3.25rem] text-[13px] leading-[1.35]' : 'h-[3.75rem] text-[15px] leading-[1.4]')} aria-live="polite">
             <span className="line-clamp-2">
-            <b className="mr-1.5 capitalize">{clue.n} {clue.dir}</b>{clue.clue} <span className="opacity-70">{clue.enumeration}</span>
+            <b className="mr-1.5 capitalize">{clue.n} {clue.dir}</b>{clue.clue} <span className="opacity-90">{clue.enumeration}</span>
             </span>
           </p>
           <div className="relative max-w-full overflow-x-auto">
@@ -590,7 +590,7 @@ function CrosswordGame({ g, onNext, compact }: { g: Crossword } & Required<Props
         <div className={cn('flex min-w-[220px] flex-1 flex-col gap-3', compact ? 'text-[13px]' : 'text-[15px]')}>
           {(['across', 'down'] as const).map((dir) => (
             <div key={dir}>
-              <h4 className="mb-1 text-[12px] font-bold uppercase tracking-[0.06em] text-warm-secondary">{dir === 'across' ? 'Across' : 'Down'}</h4>
+              <h4 className="mb-1 text-[12px] font-semibold text-warm-secondary">{dir === 'across' ? 'Across' : 'Down'}</h4>
               <ol className="flex flex-col gap-0.5">
                 {g.clues.filter((cl) => cl.dir === dir).map((cl) => {
                   const full = isFull(cl);
@@ -602,7 +602,7 @@ function CrosswordGame({ g, onNext, compact }: { g: Crossword } & Required<Props
                           cl === clue && 'bg-brand-blue-subtle hover:bg-brand-blue-subtle',
                           wrong ? 'text-destructive' : done ? 'text-success' : full && 'text-warm-secondary')}
                         onClick={() => goTo(cl)}>
-                        <b className="mr-1.5">{cl.n}</b>{cl.clue} <span className="text-warm-meta">{cl.enumeration}</span>
+                        <b className="mr-1.5">{cl.n}</b>{cl.clue} <span className="text-warm-secondary">{cl.enumeration}</span>
                       </button>
                     </li>
                   );
@@ -612,7 +612,7 @@ function CrosswordGame({ g, onNext, compact }: { g: Crossword } & Required<Props
           ))}
         </div>
       </div>
-      {done && <Solved compact={compact} text="Crossword complete!" onNext={onNext} />}
+      {done && <Solved compact={compact} text="Crossword complete." onNext={onNext} />}
     </>
   );
 }

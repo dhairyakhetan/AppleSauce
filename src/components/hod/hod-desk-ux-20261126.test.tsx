@@ -224,7 +224,7 @@ describe('B6: the Auto assign confirm box', () => {
   it('confirms in the normal orange, and keeps the pale red only for taking away', () => {
     // The dialog is a portal and draws nothing on the server; its button classes are checked in the source.
     const src = read('src/components/hod/HodConfirm.tsx');
-    expect(src).toContain("export const HOD_CONFIRM_BRAND = 'bg-brand text-foreground shadow-solid");
+    expect(src).toContain("export const HOD_CONFIRM_BRAND = 'bg-brand text-brand-foreground shadow-solid");
     expect(src).toContain("className={(options?.tone ?? 'brand') === 'brand' ? HOD_CONFIRM_BRAND : undefined}");
     expect(src).toContain("{options?.cancelLabel ?? 'Cancel'}");
     expect(renderToStaticMarkup(<HodConfirmBox options={null} onAnswer={noop} />)).toBe('');

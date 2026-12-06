@@ -227,7 +227,7 @@ export function TrustBox({ trust }: { trust: TrustView }) {
           {trust.levels.map((l) => (
             <li key={l.key} className="text-[12px] leading-snug">
               <span className="block text-warm-secondary">{l.label}</span>
-              <span className={cn('block font-semibold', l.trusted ? 'text-[#24603D]' : 'text-warm-prose')}>{l.state}</span>
+              <span className={cn('block font-semibold', l.trusted ? 'text-[#24603D] dark:text-[#9FD8B5]' : 'text-warm-prose')}>{l.state}</span>
             </li>
           ))}
         </ul>

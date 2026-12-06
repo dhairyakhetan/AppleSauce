@@ -67,7 +67,7 @@ const NumberedHeading = React.forwardRef<HTMLElement, NumberedHeadingProps>(
                  last line, so measuring from the bottom centres it there at any
                  heading size. `pl-8` on line 2 keeps the gutter clear for it. */
               "absolute bottom-[0.47em] left-0 text-label font-bold tracking-[0.07em]",
-              onDark ? "text-background/55" : "text-warm-label",
+              onDark ? "text-background/75" : "text-warm-secondary",
             )}
           >
             {ordinal}

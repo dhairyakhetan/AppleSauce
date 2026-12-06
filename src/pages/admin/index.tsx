@@ -146,7 +146,7 @@ export function AdminHomePage({
                           <span
                             className={cn(
                               'inline-flex h-[19px] min-w-[19px] items-center justify-center rounded-full px-[5px] text-[11px] font-bold tabular-nums',
-                              badge.kind === 'unknown' ? 'bg-card text-warm-secondary' : 'bg-brand text-foreground',
+                              badge.kind === 'unknown' ? 'bg-card text-warm-secondary' : 'bg-brand text-brand-foreground',
                             )}
                             {...(badge.kind === 'unknown' ? { title: 'Count unavailable' } : {})}
                           >

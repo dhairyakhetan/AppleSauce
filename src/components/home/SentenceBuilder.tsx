@@ -56,11 +56,17 @@ function SlotChip({
   slot,
   index,
   onPick,
+  mode,
 }: {
   slot: SentenceSlot;
   index: number;
   onPick: (value: string) => void;
+  mode: SentenceBuilderProps["mode"];
 }) {
+  /* The strip sits on the dome's own fill: dark ink on the orange (teachers),
+     white on the indigo (papers), in both themes. text-background and text-card
+     both change with the theme and measured about 2.5:1 on one dome or the other. */
+  const onBlue = mode === "papers";
   const filled = Boolean(slot.value);
   /* Alternating tilt — decorative only. */
   const tilt = index % 2 === 0 ? "-rotate-[1.5deg]" : "rotate-[1.5deg]";
@@ -71,11 +77,15 @@ function SlotChip({
         <button
           type="button"
           className={cn(
-            "inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-xl px-3 align-middle transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-background focus-visible:ring-offset-2 focus-visible:ring-offset-panel active:scale-press",
+            "inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-xl px-3 align-middle transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current focus-visible:ring-offset-2 focus-visible:ring-offset-transparent active:scale-press",
             "backdrop-blur-md backdrop-saturate-150 shadow-[0_1px_0_0_rgba(255,255,255,0.25)_inset,0_8px_20px_-8px_rgba(0,0,0,0.5)]",
-            filled
-              ? "bg-white/[0.16] text-background ring-1 ring-inset ring-white/30 hover:bg-white/[0.22]"
-              : "bg-white/[0.08] text-background ring-1 ring-inset ring-white/20 hover:bg-white/[0.12]",
+            onBlue
+              ? filled
+                ? "bg-white/[0.16] text-white ring-1 ring-inset ring-white/40 hover:bg-white/[0.22]"
+                : "bg-white/[0.08] text-white ring-1 ring-inset ring-white/30 hover:bg-white/[0.12]"
+              : filled
+                ? "bg-black/[0.12] text-brand-foreground ring-1 ring-inset ring-black/40 hover:bg-black/[0.18]"
+                : "bg-black/[0.06] text-brand-foreground ring-1 ring-inset ring-black/30 hover:bg-black/[0.10]",
             tilt,
             /* D-007: tilt flattens at `lg` (34-desktop.md, explicitly calls
                out the sentence-builder slot chips, H-023) — a ±1.5deg
@@ -145,11 +155,13 @@ function SentenceBuilder({
 
   return (
     <div className={cn("flex flex-col gap-6", className)}>
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-3 font-display text-[26px] font-black leading-tight text-background lg:text-page-title">
+      <p className={cn("flex flex-wrap items-center gap-x-3 gap-y-3 font-display text-[26px] font-black leading-tight lg:text-page-title",
+        mode === "papers" ? "text-white" : "text-brand-foreground",
+      )}>
         {frame[0] ? <span>{frame[0]}</span> : null}
         {slots.map((slot, i) => (
           <React.Fragment key={slot.key}>
-            <SlotChip slot={slot} index={i} onPick={(v) => onChange(slot.key, v)} />
+            <SlotChip mode={mode} slot={slot} index={i} onPick={(v) => onChange(slot.key, v)} />
             {frame[i + 1] ? <span>{frame[i + 1]}</span> : null}
           </React.Fragment>
         ))}

@@ -41,6 +41,8 @@ export interface Row {
   /** Its last line, and the detail lines it is under (Board, Class, Subject, Chapter, Topic). Not exported. */
   end?: number;
   under?: number[];
+  /** Sent with `--force`: what the checker said was wrong with it, which was set aside. Not exported. */
+  forced?: string[];
 }
 
 // ---------------------------------------------------------------- rows as files
@@ -79,13 +81,18 @@ export const toTSV = (rows: Row[]) => table(rows, '\t', (v) => v.replace(/\t/g, 
 // ---------------------------------------------------------------- the question bank
 
 export type Status = 'pending' | 'approved' | 'rejected';
-/** A teacher's batch. `id` is its batch ID, such as B20261009-03 (the 3rd batch sent that day). */
-export interface Batch { id: string; by: string; email: string; at: string }
+/** A batch of questions, one chapter. `id` is its batch ID, such as B20261009-03 (the 3rd batch sent that day); `at` when it was sent. Never who sent it. */
+export interface Batch { id: string; at: string }
+/** What a reviewer tells Get questions about themselves (kept in this browser): board, grade, and subjects they'd like first. */
+export interface ReviewerDetails { board: string; grade: number; subjects: string[] }
+/** What Get questions gives back: the batches just given, all the batches the person holds, and (when there is nothing for them and they
+ * hold nothing) the name of another board that has batches for them. */
+export interface ClaimResult { claimed: string[]; holding: string[]; nextBoard: string | null }
 /** A question in the bank. `id` is its question ID, such as CBSE10SCI01T02Q003 (chapter, topic 02, question 003). */
 export interface BankQuestion extends Row { id: string; batch: string; status: Status; note: string; reviewedAt: string | null }
 export interface Bank { batches: Batch[]; questions: BankQuestion[] }
 
-/** Approve, send back (with the reason the teacher sees) or move back to waiting, on the page's copy of the bank. */
+/** Approve, reject (with a reason) or move back to waiting, on the page's copy of the bank. */
 export function setStatus(bank: Bank, ids: string[], status: Status, note: string, at: string): Bank {
   const pick = new Set(ids);
   return {
@@ -100,27 +107,10 @@ export const counts = (bank: Bank): Record<Status, number> => ({
   rejected: bank.questions.filter((q) => q.status === 'rejected').length,
 });
 
-/** A notification: one of the person's questions that was sent back, with why (`note`) and by whom. `now`: what
- * happened to it since (sent again and waiting or approved), or null. */
-export interface SentBack extends BankQuestion { reviewer: string; seen: boolean; now: 'pending' | 'approved' | null }
-
-/**
- * Sent-back questions as the HoD sent them back: questions from one batch sent back together with one reason (the same
- * reason at the same moment) are one entry; any other question is an entry of its own. Newest first, as given.
- */
-export function sentTogether<T extends Pick<SentBack, 'batch' | 'note' | 'reviewedAt'>>(list: T[]): T[][] {
-  const groups = new Map<string, T[]>();
-  for (const a of list) {
-    const k = `${a.batch}\u0000${a.note}\u0000${a.reviewedAt ?? ''}`;
-    groups.set(k, [...(groups.get(k) ?? []), a]);
-  }
-  return [...groups.values()];
-}
-
 // ---------------------------------------------------------------- the games team
 
 /**
- * What a person on the games team may do: member (write and send questions, and see which were sent back), hod (also
+ * What a person on the games team may do: member (write and send questions, and approve or reject what others wrote), hod (also
  * approve them) or admin (also manage the team). Only people on the team list get in; everyone else gets null.
  */
 export type GamesRole = 'admin' | 'hod' | 'member';
@@ -131,11 +121,14 @@ export const ROLE_NAMES: Record<GamesRole, string> = { admin: 'Admin', hod: 'HoD
 export type RoleCheck = GamesRole | 'reauth' | null;
 
 /** Someone on the games team. `moderator`: the admin who runs it, whom nobody can remove or demote. */
+/** What one person on the team has decided (what they hold now): questions approved and rejected in the last 7 days, and all time. */
+export interface TeamActivity { email: string; name: string | null; role: GamesRole; moderator: boolean; approvedWeek: number; rejectedWeek: number; approvedAll: number; rejectedAll: number }
 export interface Person { email: string; name: string | null; role: GamesRole; moderator: boolean; added_at: string; last_seen_at: string | null }
 
 // ---------------------------------------------------------------- the fixed list of chapters and topics
 
-export interface ListTopic { topic_id: string; topic_no: number; name: string }
+/** `questions`: how many the topic has, of any status (left out when not known). A topic with none is quietly replaced by the topics a file brings. */
+export interface ListTopic { topic_id: string; topic_no: number; name: string; questions?: number }
 /**
  * A chapter on the list, with its topics. `board` and `subject` are their names, as on the site's lists. `open`: the list
  * doesn't fix its topics, so its questions may go under topics of their own; `topics` are then the ones already used

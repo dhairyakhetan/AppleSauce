@@ -23,7 +23,7 @@ const ACTION_BUTTON_CLASS =
 const TONE_CLASS: Record<ActionTone, string> = {
   mint: 'bg-mint text-foreground shadow-button',
   dark: 'bg-panel text-background shadow-solid',
-  brand: 'bg-brand text-foreground shadow-solid [--tactile-edge:var(--brand-deep)]',
+  brand: 'bg-brand text-brand-foreground shadow-solid [--tactile-edge:var(--brand-deep)]',
   muted: 'bg-muted text-warm-secondary shadow-button',
   // Ask the HOD on the verify screen: an orange outline, the quietest way to say "not for me".
   outline: 'border-2 border-brand bg-card text-foreground hover:bg-brand-subtle',

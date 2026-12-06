@@ -109,7 +109,7 @@ export function PaperPageFlip({
   }
   if (pages.length === 0) {
     return (
-      <div className={cn('rounded-2xl bg-white p-6 text-center', className)} data-testid="paper-no-pages" role="note">
+      <div className={cn('rounded-2xl bg-white dark:bg-card p-6 text-center', className)} data-testid="paper-no-pages" role="note">
         <p className="text-[14px] font-semibold text-foreground">{NO_PAGES_TITLE}</p>
         <p className="mt-1 text-[13px] text-warm-secondary">{NO_PAGES_NOTE}</p>
       </div>

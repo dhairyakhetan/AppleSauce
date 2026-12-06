@@ -75,7 +75,7 @@ function StateBadge({ state }: { state: ProcessedState }) {
 
 function Headline({ label, value, sub, tone, wide }: { label: string; value: number; sub: string; tone: 'alert' | 'plain' | 'good'; wide?: boolean }) {
   const toneClass =
-    tone === 'alert' ? 'bg-rose-100 text-rose-950' : tone === 'good' ? 'bg-mint text-[#24603D]' : 'bg-muted text-foreground';
+    tone === 'alert' ? 'bg-rose-100 text-rose-950 dark:bg-rose-950/60 dark:text-rose-100' : tone === 'good' ? 'bg-mint text-[#24603D] dark:text-[#9FD8B5]' : 'bg-muted text-foreground';
   return (
     <div className={cn('min-w-0 rounded-2xl px-4 py-3 shadow-card', wide && 'col-span-2 sm:col-span-1', toneClass)}>
       <p className="text-[12px] font-semibold uppercase tracking-wide opacity-80">{label}</p>

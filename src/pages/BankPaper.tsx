@@ -699,7 +699,7 @@ export default function BankPaper() {
           <button
             type="button"
             onClick={() => { setFailed(false); setLoading(true); setRetryTick((n) => n + 1); }}
-            className="tap-44 mt-3 inline-flex items-center rounded-full bg-brand px-5 text-[15px] font-bold text-foreground"
+            className="tap-44 mt-3 inline-flex items-center rounded-full bg-brand px-5 text-[15px] font-bold text-brand-foreground"
           >
             Try again
           </button>

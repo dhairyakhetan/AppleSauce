@@ -25,7 +25,7 @@ export type PanelId = 'typed' | 'printed' | 'fix';
 
 /** Concentric corners: outer 20, inner 10 (outer minus the 10px frame). */
 const PAPER_RULES: React.CSSProperties = {
-  backgroundImage: 'repeating-linear-gradient(to bottom, transparent 0 27px, rgba(27, 26, 24, 0.045) 27px 28px)',
+  backgroundImage: 'repeating-linear-gradient(to bottom, transparent 0 27px, hsl(var(--foreground) / 0.045) 27px 28px)',
 };
 
 /** Bento tile corners: 20 on a phone (30 outside minus 10), 18 from md up (30 minus 12). */
@@ -178,7 +178,7 @@ export function PrintedFrame({
       )}
     >
       <header className={cn('flex items-center gap-x-2.5 gap-y-1.5 px-1', tile ? 'mb-1.5 shrink-0 flex-nowrap' : 'mb-2 flex-wrap pt-0.5')}>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-1 text-[12px] font-bold text-foreground">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-1 text-[12px] font-bold text-brand-foreground">
           <Camera className="h-3.5 w-3.5" aria-hidden="true" />
           {label}
         </span>
@@ -211,14 +211,14 @@ export interface PanelTabSpec {
 
 const TYPED_PRINTED_TABS: PanelTabSpec[] = [
   { id: 'typed', label: 'Typed', sub: 'by the computer', icon: <Keyboard className="h-5 w-5" aria-hidden="true" />, on: 'bg-panel text-background' },
-  { id: 'printed', label: 'Printed', sub: 'the paper photo', icon: <Camera className="h-5 w-5" aria-hidden="true" />, on: 'bg-brand text-foreground' },
+  { id: 'printed', label: 'Printed', sub: 'the paper photo', icon: <Camera className="h-5 w-5" aria-hidden="true" />, on: 'bg-brand text-brand-foreground' },
 ];
 
 /** The verify screen on a phone: Question and Page, one tile at a time (swipe or tap). The words, the
  *  tools and the editor are all in the Question tile now, so there is no third tile to hunt for. */
 export const VERIFY_TABS: PanelTabSpec[] = [
   { id: 'typed', label: 'Question', sub: 'the words and tools', icon: <Keyboard className="h-5 w-5" aria-hidden="true" />, on: 'bg-panel text-background' },
-  { id: 'printed', label: 'Page', sub: 'the paper', icon: <Camera className="h-5 w-5" aria-hidden="true" />, on: 'bg-brand text-foreground' },
+  { id: 'printed', label: 'Page', sub: 'the paper', icon: <Camera className="h-5 w-5" aria-hidden="true" />, on: 'bg-brand text-brand-foreground' },
 ];
 
 /** Big tabs for a phone. Hidden from lg up by default, where the panels sit side by side. */
@@ -278,7 +278,7 @@ export function PanelTabs({
               {t.icon}
               {t.label}
             </span>
-            <span className="text-[12px] leading-none opacity-80 [@media(max-height:699px)]:sr-only">{t.sub}</span>
+            <span className="text-[12px] leading-none opacity-90 [@media(max-height:699px)]:sr-only">{t.sub}</span>
           </button>
         );
       })}

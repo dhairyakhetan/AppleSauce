@@ -24,10 +24,11 @@ export type Mark = 'right' | 'almost' | 'wrong';
 const DASHES = /[‐-―−﹘﹣－]/g;
 const ARTICLES = new Set(['a', 'an', 'the']);
 /**
- * A number (with a minus sign only where a word starts), a word in any script, or one symbol. Punctuation that only
+ * A number (with a minus sign only where a word starts), a word in any script, one symbol, or != and := (without
+ * them "!=" would read as "=", a different operator). Punctuation that only
  * separates words is not a token.
  */
-const TOKEN = /(?<![\p{L}\p{M}\p{N}])-?\d+(?:,\d{2,3})*(?:[.:/]\d+)*|\d+(?:,\d{2,3})*(?:[.:/]\d+)*|[\p{L}\p{M}\p{N}]+|[^\s\p{L}\p{M}\p{N}.,;:!?'"`\-_()[\]{}]/gu;
+const TOKEN = /(?<![\p{L}\p{M}\p{N}])-?\d+(?:,\d{2,3})*(?:[.:/]\d+)*|\d+(?:,\d{2,3})*(?:[.:/]\d+)*|[\p{L}\p{M}\p{N}]+|!=|:=|[^\s\p{L}\p{M}\p{N}.,;:!?'"`\-_()[\]{}]/gu;
 const isNum = (t: string) => /^-?\d/.test(t);
 
 /** The parts of a text, each as it is compared. */

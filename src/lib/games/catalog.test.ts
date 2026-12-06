@@ -71,6 +71,26 @@ describe('the list of chapters and topics', () => {
     expect([...twice.blocked]).toEqual([9, 12]);
   });
 
+  it('topics the list gives that have no questions are replaced quietly by the file\'s own; topics with questions stay strict', () => {
+    const withCounts = (counts: number[] | undefined): ListChapter[] => LIST.map((c) => (c.chapter_id !== 'CBSE07SCI04' ? c
+      : { ...c, topics: c.topics.map((t, i) => (counts ? { ...t, questions: counts[i] } : t)) }));
+    const text = `${TOP}Chapter 4: Heat\nTopic 1: Conduction\n${qa('Heat moving through a solid', 'Conduction')}Topic 5: Radiation\n${qa('Heat from the Sun', 'Radiation')}`;
+    const run = (list: ListChapter[]) => { const rows = format(text).rows; return checkList(text, rows, list); };
+    // no question under any of Heat's topics: the file's topics take their place, no error
+    expect(run(withCounts([0, 0])).issues).toEqual([]);
+    // a file with no topic at all is fine there too
+    const bare = `${TOP}Chapter 4: Heat\n${qa('Heat moving through a solid', 'Conduction')}`;
+    expect(checkList(bare, format(bare).rows, withCounts([0, 0])).issues).toEqual([]);
+    // the list's topic written exactly is still fine
+    const same = `${TOP}Chapter 4: Heat\nTopic 1: Hot and Cold\n${qa('Thermometer reads', 'Temperature')}`;
+    expect(checkList(same, format(same).rows, withCounts([0, 0])).issues).toEqual([]);
+    // every topic has questions: held to the list as before; and when it isn't known whether they do, held to it too
+    expect(run(withCounts([2, 3])).issues.map((x) => x.text)).toEqual(expect.arrayContaining([expect.stringMatching(/Topic 1 of chapter 4 is called "Hot and Cold"|has no topic 5/)]));
+    expect(run(withCounts(undefined)).issues.length).toBeGreaterThan(0);
+    // one used, one not: the used topic stays, so it can't be renamed, but another number is free for the file's topic
+    expect(run(withCounts([4, 0])).issues.map((x) => x.text)).toEqual(['Topic 1 of chapter 4 is already "Hot and Cold".']);
+  });
+
   it('says on the Chapter line when the chapter is not on the list, and names what is', () => {
     const r = check(`${TOP}Chapter 9: Light\nTopic 1: Mirrors\n${qa('Image in a plane mirror', 'Virtual')}${qa('Another', 'One')}`);
     expect(r.issues).toHaveLength(1);

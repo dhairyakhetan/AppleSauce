@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils';
 
 function Button({ label, accent }: { label: string; accent: string }) {
   return (
-    <span className={cn('upd-press inline-flex h-7 items-center rounded-full px-3 text-[12px] font-semibold text-white', accent)}>
+    <span className={cn('upd-press inline-flex h-7 items-center rounded-full px-3 text-[12px] font-semibold', accent)}>
       {label}
     </span>
   );
@@ -45,7 +45,7 @@ export function UpdateMockup({ mockup, area, className }: { mockup: Mockup; area
                 <p key={i} className="upd-rise rounded-[8px] bg-muted px-2 py-1.5 text-[11px] leading-snug text-foreground" style={rise(i)}>{l}</p>
               ))}
             </div>
-            {mockup.action && <div className="mt-3 flex justify-center"><Button label={mockup.action} accent={tint.accent} /></div>}
+            {mockup.action && <div className="mt-3 flex justify-center"><Button label={mockup.action} accent={cn(tint.accent, tint.accentInk)} /></div>}
           </div>
         </div>
       ) : mockup.kind === 'dialog' ? (
@@ -64,7 +64,7 @@ export function UpdateMockup({ mockup, area, className }: { mockup: Mockup; area
             </div>
             <div className="mt-3 flex justify-end gap-2">
               <span className="inline-flex h-7 items-center rounded-full bg-muted px-3 text-[12px] font-semibold text-foreground">Cancel</span>
-              {mockup.action && <Button label={mockup.action} accent={tint.accent} />}
+              {mockup.action && <Button label={mockup.action} accent={cn(tint.accent, tint.accentInk)} />}
             </div>
           </div>
           <div className="h-[118px]" />
@@ -78,7 +78,7 @@ export function UpdateMockup({ mockup, area, className }: { mockup: Mockup; area
                 key={i}
                 className={cn(
                   'upd-rise flex aspect-square items-center justify-center rounded-[6px] text-[11px] font-bold',
-                  i >= 6 && i < 11 ? cn(tint.accent, 'text-white') : 'bg-muted text-foreground',
+                  i >= 6 && i < 11 ? cn(tint.accent, tint.accentInk) : 'bg-muted text-foreground',
                 )}
                 style={{ animationDelay: `${60 + i * 25}ms` }}
               >
@@ -96,14 +96,14 @@ export function UpdateMockup({ mockup, area, className }: { mockup: Mockup; area
           <ul className="mt-2 space-y-1.5">
             {lines.map((l, i) => (
               <li key={i} className="flex items-center gap-2 text-[12px] text-foreground">
-                <span className={cn('upd-tick flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-white', tint.accent)} style={{ animationDelay: `${250 + i * 260}ms` }}>
+                <span className={cn('upd-tick flex h-4 w-4 shrink-0 items-center justify-center rounded-full', tint.accent, tint.accentInk)} style={{ animationDelay: `${250 + i * 260}ms` }}>
                   <Check className="h-3 w-3" strokeWidth={3} />
                 </span>
                 <span className="leading-snug">{l}</span>
               </li>
             ))}
           </ul>
-          {mockup.action && <div className="mt-3 flex justify-end"><Button label={mockup.action} accent={tint.accent} /></div>}
+          {mockup.action && <div className="mt-3 flex justify-end"><Button label={mockup.action} accent={cn(tint.accent, tint.accentInk)} /></div>}
         </div>
       ) : mockup.kind === 'editor' ? (
         <div className="rounded-[14px] bg-card p-3">
@@ -116,7 +116,7 @@ export function UpdateMockup({ mockup, area, className }: { mockup: Mockup; area
             )}
             {lines.slice(1).map((l, i) => <p key={i} className="text-warm-secondary">{l}</p>)}
           </div>
-          {mockup.action && <div className="mt-3 flex justify-end"><Button label={mockup.action} accent={tint.accent} /></div>}
+          {mockup.action && <div className="mt-3 flex justify-end"><Button label={mockup.action} accent={cn(tint.accent, tint.accentInk)} /></div>}
         </div>
       ) : (
         /* list */
@@ -133,7 +133,7 @@ export function UpdateMockup({ mockup, area, className }: { mockup: Mockup; area
                 style={rise(i)}
               >
                 <span className="truncate">{l}</span>
-                {i === 0 && mockup.action && <Button label={mockup.action} accent={tint.accent} />}
+                {i === 0 && mockup.action && <Button label={mockup.action} accent={cn(tint.accent, tint.accentInk)} />}
               </li>
             ))}
           </ul>

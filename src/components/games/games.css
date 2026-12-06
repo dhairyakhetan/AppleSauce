@@ -51,8 +51,8 @@
 .gl-also { color: hsl(var(--mosaic-mint-text)); }
 .gl-fill { color: hsl(var(--brand-blue-deep)); }
 .gl-wrong { color: hsl(var(--brand-deep)); }
-.gl-level { color: var(--text-tertiary); }
-.gl-label { opacity: 0.72; }
+.gl-level { color: var(--text-secondary); }
+.gl-label { opacity: 1; } /* same colour as its line: a lighter label fell under 4.5:1 in both themes */
 .games-mark {
   border-radius: 3px;
   text-decoration-line: underline;
@@ -74,6 +74,8 @@
 .games-c0 { --pair: var(--success); }
 .games-c1 { --pair: hsl(var(--brand-blue)); }
 .games-c2 { --pair: hsl(var(--mosaic-purple-text)); }
+/* Dark: the plain brand blue is a mid blue there, too dark for the card-coloured badge text on it, so this pair takes the light indigo. */
+.dark .games-c1 { --pair: hsl(var(--brand-blue-deep)); }
 .games-c3 { --pair: hsl(var(--brand-deep)); }
 .games-c4 { --pair: hsl(var(--mosaic-blue-text)); }
 .games-c5 { --pair: hsl(var(--mosaic-mint-text)); }
@@ -169,7 +171,7 @@
 .games-cw-cell.is-block { border-color: transparent; background: transparent; }
 .games-cw-cell.word { background: hsl(var(--brand-blue-subtle)); }
 .games-cw-cell.cur { background: hsl(var(--brand-blue)); color: hsl(var(--brand-blue-foreground)); }
-.games-cw-cell.cur .games-cw-n { color: hsl(var(--brand-blue-foreground) / 0.8); }
+.games-cw-cell.cur .games-cw-n { color: hsl(var(--brand-blue-foreground) / 0.95); }
 .games-cw-cell.bad .games-cw-l { color: hsl(var(--destructive)); text-decoration: line-through; }
 .games-cw-cell.done { background: var(--mint); color: hsl(var(--foreground)); }
 .games-cw-n {
@@ -197,3 +199,9 @@
    bounce, and a new click redirects it from where it is. */
 .games-pill { transition: transform 320ms var(--ease-out-strong), width 320ms var(--ease-out-strong), height 320ms var(--ease-out-strong); }
 @media (prefers-reduced-motion: reduce) { .games-pill { transition: none; } }
+
+/* "Reduce transparency": the drop layer turns solid instead of blurring the page behind it */
+@media (prefers-reduced-transparency: reduce) {
+  .games-drop { backdrop-filter: none; background: hsl(var(--muted)); }
+  .games-drop-box { background: hsl(var(--card)); }
+}

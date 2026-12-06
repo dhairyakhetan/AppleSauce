@@ -123,7 +123,7 @@ function CheckList({
             <div className="flex items-start gap-3">
               <span
                 aria-hidden
-                className={cn('mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white', c.ok ? 'bg-mint-solid' : 'bg-destructive')}
+                className={cn('mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full', c.ok ? 'bg-mint-solid text-[#0B3D1F]' : 'bg-destructive text-destructive-foreground')}
               >
                 {c.ok ? <Check className="h-4 w-4" /> : <X className="h-4 w-4" />}
               </span>

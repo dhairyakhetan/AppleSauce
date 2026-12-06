@@ -185,14 +185,14 @@ function DataAsOfLine({ route, nowMs }: { route: Route; nowMs: number }) {
   const d = dataAsOf(route, nowMs);
   if (!d.at) {
     return (
-      <p className="mx-[18px] mb-3 rounded-xl bg-amber-100 px-3 py-2 text-[13px] text-amber-950" data-data-as-of="never">
+      <p className="mx-[18px] mb-3 rounded-xl bg-amber-100 px-3 py-2 text-[13px] text-amber-950 dark:bg-amber-950/50 dark:text-amber-100" data-data-as-of="never">
         The desk has not sent any numbers yet, so none of these are real.
       </p>
     );
   }
   return (
     <p
-      className={cn('mx-[18px] mb-3 rounded-xl px-3 py-2 text-[13px]', d.stale ? 'bg-amber-100 text-amber-950' : 'bg-muted text-warm-secondary')}
+      className={cn('mx-[18px] mb-3 rounded-xl px-3 py-2 text-[13px]', d.stale ? 'bg-amber-100 text-amber-950 dark:bg-amber-950/50 dark:text-amber-100' : 'bg-muted text-warm-secondary')}
       data-data-as-of={d.stale ? 'stale' : 'fresh'}
     >
       <span className="font-bold">The desk last sent numbers {d.ago}</span> ({d.when}).

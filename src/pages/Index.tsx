@@ -710,6 +710,8 @@ export default function Index() {
      into the greeting is what makes the switch read as the whole page
      changing subject rather than one control changing state. */
   const heroAccent = heroMode === 'papers' ? 'text-brand-blue' : 'text-brand';
+  /* The small line above the headline: the bright orange is 2.4:1 on the cream page, so at this size it takes the deep orange (the big headline words keep the brand orange). */
+  const heroKicker = heroMode === 'papers' ? 'text-brand-blue' : 'text-brand-deep';
   /* H-005a rule 3: three lines maximum at 375px, measured against the LONGEST
      REAL value — not a short sample. Six lines failed it: two pool lines, the
      handoff's own "No agent in between." line at four, and branches 3-5 once
@@ -791,7 +793,7 @@ export default function Index() {
                 changing its mind rather than two lines crossfading. */}
             <p
               key={`eyebrow-${heroMode}`}
-              className={`animate-blur-swap text-[13px] font-semibold ${heroAccent} motion-reduce:animate-none`}
+              className={`animate-blur-swap text-[13px] font-semibold ${heroKicker} motion-reduce:animate-none`}
             >
               {heroCopy.eyebrow}
             </p>
@@ -1382,7 +1384,7 @@ export default function Index() {
                 2.52:1 and the /75 opacity variant 1.56:1 — the exact pair
                 index.css:112-123 documents as failing AA. The token is
                 near-black at 6.46:1. */}
-            <p className="text-[12px] font-bold uppercase tracking-[.04em] text-brand-foreground/75">
+            <p className="text-[12px] font-bold uppercase tracking-[.04em] text-brand-foreground/90">
               05 · Two minutes, start to finish
             </p>
             <h2 className="mt-2 font-display text-[28px] font-extrabold tracking-[-0.045em] text-brand-foreground">

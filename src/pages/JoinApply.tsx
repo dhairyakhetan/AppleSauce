@@ -686,7 +686,7 @@ export default function JoinApply() {
             Step {step + 1} of {STEPS.length}
           </span>
         </div>
-        <div className="mt-3 text-[12px] font-bold uppercase tracking-[0.04em] text-background/50">{currentStep.label}</div>
+        <div className="mt-3 text-[12px] font-bold uppercase tracking-[0.04em] text-background/70">{currentStep.label}</div>
         <h1 ref={stepHeadingRef} tabIndex={-1} className="mt-1.5 font-display text-[30px] font-black leading-[1.02] tracking-[-0.04em] text-background focus:outline-none">{currentStep.head}</h1>
         <p className="mt-2 text-[15px] leading-[1.5] text-background/65">{currentStep.lede}</p>
         <p className="mt-2 text-[13px] leading-[1.5] text-background/60" data-testid="draft-note">

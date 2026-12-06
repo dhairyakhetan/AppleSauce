@@ -58,7 +58,7 @@ const BAR_CLASS: Record<CountKey, string> = {
   other: 'bg-slate-300',
 };
 
-const HEAT_CLASS = ['bg-muted', 'bg-emerald-100', 'bg-emerald-300', 'bg-emerald-500', 'bg-emerald-700'] as const;
+const HEAT_CLASS = ['bg-muted', 'bg-emerald-100 dark:bg-emerald-900', 'bg-emerald-300 dark:bg-emerald-700', 'bg-emerald-500 dark:bg-emerald-500', 'bg-emerald-700 dark:bg-emerald-300'] as const;
 
 function CountBars({ counts, events }: { counts: LogDay['counts']; events: LogDay['events'] }) {
   // "Other" names nothing, so it is not a bar. It is a muted line that says

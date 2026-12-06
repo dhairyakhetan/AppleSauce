@@ -90,7 +90,7 @@ export function QuestionChips({
       <li className={cn(chip, number ? 'bg-panel text-background' : 'border border-dashed border-warm-hairline-strong text-warm-meta')}>
         {number ? `Question ${number}` : 'No question number'}
       </li>
-      <li className={cn(chip, marks != null ? 'bg-brand text-foreground' : 'border border-dashed border-warm-hairline-strong text-warm-meta')}>
+      <li className={cn(chip, marks != null ? 'bg-brand text-brand-foreground' : 'border border-dashed border-warm-hairline-strong text-warm-meta')}>
         {marks != null ? `${marks} ${marks === 1 ? 'mark' : 'marks'}` : 'No marks'}
       </li>
     </ul>
@@ -128,7 +128,7 @@ export function MarksInsideHint({
         onClick={onMove}
         disabled={disabled}
         data-testid="move-marks-out"
-        className="tap-44 mt-2 rounded-full bg-brand px-4 py-2 text-[14px] font-bold text-foreground transition-transform duration-150 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 disabled:opacity-disabled"
+        className="tap-44 mt-2 rounded-full bg-brand px-4 py-2 text-[14px] font-bold text-brand-foreground transition-transform duration-150 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 disabled:opacity-disabled"
       >
         {MARKS_MOVE_BUTTON}
       </button>

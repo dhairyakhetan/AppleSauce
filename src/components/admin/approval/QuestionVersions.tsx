@@ -147,7 +147,7 @@ export function QuestionVersions({
                     v{v.version}
                   </span>
                   {isCurrent ? (
-                    <span className="rounded-full bg-brand px-2 py-0.5 text-[12px] font-bold text-foreground">Current</span>
+                    <span className="rounded-full bg-brand px-2 py-0.5 text-[12px] font-bold text-brand-foreground">Current</span>
                   ) : null}
                   <span className="text-[12px] tabular-nums text-warm-meta">{when}</span>
                 </div>

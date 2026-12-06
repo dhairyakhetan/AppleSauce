@@ -22,7 +22,7 @@ const KIND_ICON: Record<ActorKind, typeof UserRound> = {
 const KIND_TINT: Record<ActorKind, string> = {
   admin: 'bg-brand-subtle text-brand-deep',
   student: 'bg-brand-blue-subtle text-brand-blue-deep',
-  ai: 'bg-mint text-[#24603D]',
+  ai: 'bg-mint text-[#24603D] dark:text-[#9FD8B5]',
   pipeline: 'bg-muted text-warm-secondary',
 };
 

@@ -89,6 +89,9 @@ export default function MathFieldEditor({ initialLatex, display, onDone, onCance
       mf.style.fontSize = '22px';
       mf.style.padding = '10px 12px';
       mf.style.borderRadius = '14px';
+      // Ink and ground come from the page theme, so the formula is readable in Light and Dark (the box behind it is bg-muted).
+      mf.style.color = 'hsl(var(--foreground))';
+      mf.style.backgroundColor = 'transparent';
       const onInput = () => {
         touchedRef.current = true;
         setLiveLatex(mf.getValue('latex'));
@@ -168,7 +171,7 @@ export default function MathFieldEditor({ initialLatex, display, onDone, onCance
         <button
           type="button"
           onClick={done}
-          className="tap-44 rounded-full bg-brand px-4 py-2 text-[13px] font-semibold text-foreground transition-transform duration-150 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          className="tap-44 rounded-full bg-brand px-4 py-2 text-[13px] font-semibold text-brand-foreground transition-transform duration-150 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
         >
           Use this formula
         </button>

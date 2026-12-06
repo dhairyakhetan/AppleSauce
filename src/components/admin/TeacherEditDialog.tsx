@@ -359,7 +359,7 @@ export function TeacherEditDialog({ teacher, saving, onSave, onClose, uploadHero
                       <button
                         type="button"
                         aria-label="Remove the profile photo"
-                        className="absolute right-2 top-2 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-foreground hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="absolute right-2 top-2 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-[#1F1F1F] hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         onClick={() => {
                           set('Hero Image', null);
                           setImagePreview(null);
@@ -373,7 +373,7 @@ export function TeacherEditDialog({ teacher, saving, onSave, onClose, uploadHero
                   <div className="flex items-center gap-2">
                     <label
                       htmlFor="heroImageUpload"
-                      className="flex min-h-11 md:min-h-10 cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-foreground shadow-border transition-colors hover:bg-black/[.04]"
+                      className="flex min-h-11 md:min-h-10 cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-foreground shadow-border transition-colors hover:bg-black/[.04] dark:hover:bg-white/[.06]"
                     >
                       <Upload className="h-4 w-4" aria-hidden />
                       {uploading ? 'Uploading...' : 'Upload image'}

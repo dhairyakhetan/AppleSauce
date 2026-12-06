@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { UserPlus } from 'lucide-react';
 import type { GamesApi } from '@/lib/games/api';
 import { looksLikeEmail } from '@/lib/email-shape';
-import { ROLE_NAMES, type GamesRole, type Person } from '@/lib/games/rows';
+import { ROLE_NAMES, type GamesRole, type Person, type TeamActivity } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
 import { btn, chip, offerUndo } from './helpers';
 import { Picker, type PickerOption } from './Picker';
@@ -11,16 +11,54 @@ import { Empty, Loading } from './shared';
 /* The games team: who may open the games pages, and what they may do there. Only emails on this list get in; signing
    in to Shikshaq doesn't add anyone. Admins add someone by email (they needn't have signed in yet), change a role, or
    take someone off; the moderator stays an admin and can't be removed. The database checks all of it. A change shows the
-   next time the person opens or refreshes a games page. The page shows only what managing the list needs. */
+   next time the person opens or refreshes a games page. HoDs open this page too, to see what each person has approved and
+   rejected (the last 7 days and all time); only admins see the controls to add, change or remove. */
 
 const ROLE_HINT: Record<GamesRole, string> = {
-  member: 'writes questions and sends them for approval',
-  hod: 'also approves questions or sends them back',
+  member: 'writes questions, sends them for approval, and approves or rejects what others wrote',
+  hod: 'also checks everything waiting, and sees what each person has decided',
   admin: 'also manages this list',
 };
 const ROLES: PickerOption[] = (['member', 'hod', 'admin'] as const).map((r) => ({ value: r, label: ROLE_NAMES[r] }));
 
-export function Team({ api, me }: { api: GamesApi; me: string }) {
+/** What each person has decided: approved and rejected, in the last 7 days and all time. */
+function ActivityTable({ rows }: { rows: TeamActivity[] }) {
+  const head = 'px-3 py-2 text-right text-[12px] font-semibold text-warm-secondary';
+  const cell = 'px-3 py-2.5 text-right text-[14px] tabular-nums text-foreground';
+  return (
+    <div className="overflow-x-auto rounded-2xl bg-muted">
+      <table className="w-full min-w-[520px] border-collapse">
+        <caption className="sr-only">Questions each person has approved and rejected</caption>
+        <thead>
+          <tr className="border-b border-border">
+            <th scope="col" rowSpan={2} className="px-4 py-2 text-left align-bottom text-[12px] font-semibold text-warm-secondary">Person</th>
+            <th scope="colgroup" colSpan={2} className="px-3 pt-2 text-center text-[12px] font-semibold text-foreground">Last 7 days</th>
+            <th scope="colgroup" colSpan={2} className="px-3 pt-2 text-center text-[12px] font-semibold text-foreground">All time</th>
+          </tr>
+          <tr className="border-b border-border">
+            <th scope="col" className={head}>Approved</th><th scope="col" className={head}>Rejected</th>
+            <th scope="col" className={head}>Approved</th><th scope="col" className={head}>Rejected</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((p) => (
+            <tr key={p.email} className="border-b border-border last:border-0">
+              <th scope="row" className="px-4 py-2.5 text-left font-normal">
+                <p className="truncate text-[14px] font-semibold text-foreground">{p.name ?? p.email}</p>
+                <p className="text-[12px] text-warm-meta">{ROLE_NAMES[p.role]}</p>
+              </th>
+              <td className={cell}>{p.approvedWeek}</td><td className={cell}>{p.rejectedWeek}</td>
+              <td className={cell}>{p.approvedAll}</td><td className={cell}>{p.rejectedAll}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function Team({ api, me, canManage = true }: { api: GamesApi; me: string; /** Admins: add, change and remove people. HoDs see only what each person has decided. */ canManage?: boolean }) {
+  const [activity, setActivity] = useState<TeamActivity[] | null>(null);
   const [people, setPeople] = useState<Person[] | null>(null);
   const [error, setError] = useState('');
   const [email, setEmail] = useState('');
@@ -28,7 +66,10 @@ export function Team({ api, me }: { api: GamesApi; me: string }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
 
-  const load = useCallback(() => api.loadPeople().then((p) => { setPeople(p); setError(''); }, (e: Error) => setError(e.message)), [api]);
+  const load = useCallback(() => Promise.all([
+    canManage ? api.loadPeople().then(setPeople) : Promise.resolve(),
+    api.loadTeamActivity().then(setActivity),
+  ]).then(() => setError(''), (e: Error) => setError(e.message)), [api, canManage]);
   useEffect(() => { void load(); }, [load]);
 
   /** Runs a change, then shows the list as the database now has it. */
@@ -65,14 +106,24 @@ export function Team({ api, me }: { api: GamesApi; me: string }) {
     });
   };
 
+  const stats = (
+    <section aria-labelledby="stats-h" className="flex flex-col gap-3">
+      <h2 id="stats-h" className="text-[15px] font-semibold text-foreground">What each person has decided</h2>
+      {!activity ? (error ? null : <Loading label="Loading what each person has decided" />) : <ActivityTable rows={activity} />}
+      {!canManage && error && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">{error}</p>}
+    </section>
+  );
+  if (!canManage) return <div className="flex flex-col gap-4">{stats}</div>;
+
   return (
     <div className="flex flex-col gap-4">
+      {stats}
       <p className="max-w-prose text-[14px] text-warm-secondary">
         A <b className="text-foreground">member</b> {ROLE_HINT.member}; an <b className="text-foreground">HoD</b> {ROLE_HINT.hod}; an <b className="text-foreground">admin</b> {ROLE_HINT.admin}.
       </p>
 
       <section aria-labelledby="add-h" className="flex flex-col gap-3 rounded-[24px] bg-muted p-4 sm:p-6">
-        <h2 id="add-h" className="text-[15px] font-bold text-foreground">Add someone</h2>
+        <h2 id="add-h" className="text-[15px] font-semibold text-foreground">Add someone</h2>
         <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (email.trim()) void add(); }}>
           <label className="flex min-w-[220px] flex-1 flex-col gap-1">
             <span className="text-[12px] font-semibold text-warm-secondary">Their Google email</span>
@@ -90,7 +141,7 @@ export function Team({ api, me }: { api: GamesApi; me: string }) {
       </section>
 
       <section aria-labelledby="team-h" className="flex flex-col gap-3">
-        <h2 id="team-h" className="text-[15px] font-bold text-foreground">On the games team</h2>
+        <h2 id="team-h" className="text-[15px] font-semibold text-foreground">On the games team</h2>
         {!people ? (error ? null : <Loading label="Loading the team" />) : !people.length ? <Empty>Nobody is on the games team yet.</Empty> : (
           <ul className="flex flex-col gap-2">
             {people.map((p) => {

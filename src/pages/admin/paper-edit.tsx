@@ -847,7 +847,7 @@ const QuestionEditor = memo(function QuestionEditor({ row, depth, snippetUrl, on
         <span
           className={cn(
             'rounded-full px-2 py-0.5 text-[12px] font-semibold',
-            passed ? 'bg-mint text-foreground' : escalated ? 'bg-brand text-foreground' : 'bg-brand-subtle text-brand-deep',
+            passed ? 'bg-mint text-foreground' : escalated ? 'bg-brand text-brand-foreground' : 'bg-brand-subtle text-brand-deep',
           )}
         >
           {passed ? 'Checked' : escalated ? 'Sent for help' : 'Needs review'}

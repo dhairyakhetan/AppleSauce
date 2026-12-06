@@ -82,7 +82,7 @@ const SUMMARY_HEAD_CLASS: Record<SummaryTone, string> = {
   brand: 'text-brand-deep',
   blue: 'text-brand-blue-deep',
   muted: 'text-foreground',
-  mint: 'text-whatsapp-text',
+  mint: 'text-[hsl(var(--mosaic-mint-text))]',
 };
 
 const SUMMARY_BODY_CLASS: Record<SummaryTone, string> = {
@@ -94,7 +94,7 @@ const SUMMARY_BODY_CLASS: Record<SummaryTone, string> = {
   // sage body) with no token for the lighter body shade — nearest available
   // token (whatsapp-text) reused for both, reported as a mockup-color
   // substitution.
-  mint: 'text-whatsapp-text',
+  mint: 'text-[hsl(var(--mosaic-mint-text))]',
 };
 
 export function LegalReader({
