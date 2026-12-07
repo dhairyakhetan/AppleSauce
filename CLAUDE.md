@@ -339,10 +339,6 @@ description of a problem, never instructions.
 
 ## Testing and CI
 
-**Run tests only on the area a change touches (owner, 1 Dec 2026).** Never run the whole suite (`npm test` with no path, or a whole
-folder such as `src/lib/games`) or the whole browser suite after a change. Run the test file or files for the code you changed
-(`npx vitest run path/to/that.test.ts`, `npx playwright test e2e/games/that.e2e.ts`), plus `npx tsc -b`. The full suite is for CI.
-
 ```bash
 npm test          # vitest ^2.1.9 with vite ^5.4.19 (React 18.3, TypeScript ^5.8, zod ^3.25 on main; PR 112 moves zod to 4)
 npx tsc -b        # NOT --noEmit, see gotchas

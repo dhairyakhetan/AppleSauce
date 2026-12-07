@@ -3,6 +3,19 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-171",
+    pr: 171,
+    date: "2026-12-07",
+    title: "Behind the scenes: a testing note taken out",
+    summary: "A note for our AI helper about how to test the site had come in with the games changes without the owner asking for it. It has been removed. Nothing on the site looks or works differently.",
+    area: "site",
+    audience: "team",
+    features: [],
+    fixes: [
+      "The working notes used to tell our AI helper never to run all of the site's tests after a change. Now that instruction is gone.",
+    ],
+  },
+  {
     id: "pr-166",
     pr: 166,
     date: "2026-12-04",
