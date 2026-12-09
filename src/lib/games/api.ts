@@ -39,7 +39,11 @@ export interface GamesApi {
   /** Get questions. Gives the person a few batches (up to `want`, counting any they still hold) that fit their
    * details: their board, their class and the ones below it, never one above (`other`: a board they said yes to instead of their own, lowest class first); no batch
    * ever goes to two people. */
-  claimBatches(details: ReviewerDetails, want?: number, other?: boolean): Promise<ClaimResult>;
+  claimBatches(details: ReviewerDetails, want?: number, other?: boolean, skip?: string[]): Promise<ClaimResult>;
+  /** Whether the database can give one batch back (Skip batch); false until games_update.sql has been run in its newest form. */
+  hasSkip(): Promise<boolean>;
+  /** Gives back one batch the person holds, so someone else can be given it. Which ones they skipped is kept on their own device. */
+  skipBatch(batchId: string): Promise<void>;
   /** Renews the person's holds (a 15 minute lease, asked every couple of minutes while the page is open and in use) and
    * gives back the batches still held: one that lapsed is gone, and the person fetches again. */
   keepClaims(): Promise<string[]>;
@@ -105,9 +109,11 @@ async function ask<T>(call: PromiseLike<{ data: T | null; error: { message: stri
 interface DbQuestion extends Omit<Row, 'line'> {
   question_id: string; batch_id?: string; status?: Status; note?: string; reviewed_at?: string | null;
   approved_at?: string; teacher?: string; sent_at?: string;
+  /** `Source: memory`: written from the AI's own knowledge, not the official book. */
+  from_memory?: boolean;
 }
 const fromDb = (r: DbQuestion): BankQuestion => ({
-  ...r, line: 0, also: r.also ?? [], fill: r.fill ?? null, wrong_options: r.wrong_options ?? [], id: r.question_id, batch: r.batch_id ?? '', status: r.status ?? 'approved', note: r.note ?? '', reviewedAt: r.reviewed_at ?? r.approved_at ?? null,
+  ...r, line: 0, also: r.also ?? [], fill: r.fill ?? null, wrong_options: r.wrong_options ?? [], id: r.question_id, batch: r.batch_id ?? '', status: r.status ?? 'approved', note: r.note ?? '', reviewedAt: r.reviewed_at ?? r.approved_at ?? null, fromMemory: r.from_memory === true ? true : undefined,
 });
 
 /** Questions from the HoD desk's functions, with their batches. */
@@ -136,8 +142,23 @@ export function hasUpdate(): Promise<boolean> {
   })();
   return updateKnown;
 }
-/** Forgets the answer (a test, or after the update has just been run). */
-export const forgetUpdate = () => { updateKnown = null; };
+/** Whether the update has the one-batch release (Skip batch): asked once the same way. */
+let skipKnown: Promise<boolean> | null = null;
+export function hasSkip(): Promise<boolean> {
+  skipKnown ??= (async () => {
+    if (!(await hasUpdate())) return false;
+    try {
+      const r = await db().rpc('release_batch', { p_batch: '' });
+      return !(r.error && NOT_THERE.test(r.error.message));
+    } catch {
+      skipKnown = null;
+      return false;
+    }
+  })();
+  return skipKnown;
+}
+/** Forgets the answers (a test, or after the update has just been run). */
+export const forgetUpdate = () => { updateKnown = null; skipKnown = null; };
 
 const NEEDS_UPDATE = "Get questions isn't set up on the database yet. Ask the moderator to run games_update.sql.";
 
@@ -178,9 +199,13 @@ export const realGamesApi: GamesApi = {
     return toBank(await ask<DbQuestion[]>(db().rpc('my_decided', { p_status: status, before_at: after?.reviewedAt ?? null, before_id: after?.id ?? null, take: APPROVED_PAGE })));
   },
   saveStatus: (ids, status, reason = '') => ask<SaveResult>(db().rpc('hod_set_status', { ids, new_status: status, reason })),
-  claimBatches: async (d, want = 3, other = false) => {
+  hasSkip,
+  skipBatch: async (batchId) => { await ask<number>(db().rpc('release_batch', { p_batch: batchId })); },
+  claimBatches: async (d, want = 3, other = false, skip = []) => {
     if (!(await hasUpdate())) throw new Error(NEEDS_UPDATE);
-    const r = await ask<{ claimed: string[]; holding: string[]; next_board?: string | null }>(db().rpc('claim_batches', { p_board: d.board, p_grade: d.grade, p_subjects: d.subjects, p_want: want, p_other: other }));
+    // the skipped list goes only to a database that can read it (the older Get questions has no such argument)
+    const skipped = skip.length && (await hasSkip()) ? { p_skip: skip.slice(-500) } : {};
+    const r = await ask<{ claimed: string[]; holding: string[]; next_board?: string | null }>(db().rpc('claim_batches', { p_board: d.board, p_grade: d.grade, p_subjects: d.subjects, p_want: want, p_other: other, ...skipped }));
     return { claimed: r.claimed, holding: r.holding, nextBoard: r.next_board ?? null };
   },
   keepClaims: async () => ((await hasUpdate()) ? ask<string[]>(db().rpc('claims_keepalive')) : []),

@@ -1206,6 +1206,13 @@ export function createFakeGamesApi(slow = true, sample = true, legacy = false): 
     },
 
     async hasUpdate() { return !legacy; },
+    async hasSkip() { return !legacy; },
+    async skipBatch(batchId: string) {
+      await wait(100);
+      need('team');
+      const c = claims.get(batchId);
+      if (c && c.reviewer === DUMMY_ME.email) claims.delete(batchId);
+    },
 
     async loadMine() {
       await wait();
@@ -1259,7 +1266,7 @@ export function createFakeGamesApi(slow = true, sample = true, legacy = false): 
       return out;
     },
 
-    async claimBatches(d: ReviewerDetails, want = 3, other = false): Promise<ClaimResult> {
+    async claimBatches(d: ReviewerDetails, want = 3, other = false, skip: string[] = []): Promise<ClaimResult> {
       if (legacy) throw new Error("Get questions isn't set up on the database yet. Ask the moderator to run games_update.sql.");
       await wait(300);
       need('hod');
@@ -1279,7 +1286,7 @@ export function createFakeGamesApi(slow = true, sample = true, legacy = false): 
         const liked = (qs: BankQuestion[]) => qs.filter((q) => subs.includes(q.subject)).length / qs.length;
         const board = d.board.trim().toLowerCase();
         const free = s.batches
-          .filter((b) => !s.questions.some((q) => q.batch === b.id && q.teacherEmail === me) && !fresh(b.id))
+          .filter((b) => !s.questions.some((q) => q.batch === b.id && q.teacherEmail === me) && !fresh(b.id) && !skip.includes(b.id))
           .map((b) => ({ b, qs: waitingIn(b.id) }))
           .filter(({ qs }) => qs.length && qs.every((q) => q.class <= d.grade)); // never a class above theirs
         const top = (qs: BankQuestion[]) => Math.max(...qs.map((q) => q.class));

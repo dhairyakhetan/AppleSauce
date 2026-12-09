@@ -39,8 +39,8 @@ export const MAX_PER_CHAPTER = 80;
  */
 export interface Issue { line: number; level: Level; text: string; fix?: string; oneLine?: true }
 
-type Key = 'q' | 'a' | 'also' | 'fill' | 'wrong' | 'level';
-const LABEL_NAME: Record<Key, string> = { q: 'Q:', a: 'A:', also: 'Also:', fill: 'Fill:', wrong: 'Wrong:', level: 'Level:' };
+type Key = 'q' | 'a' | 'also' | 'fill' | 'wrong' | 'level' | 'source';
+const LABEL_NAME: Record<Key, string> = { q: 'Q:', a: 'A:', also: 'Also:', fill: 'Fill:', wrong: 'Wrong:', level: 'Level:', source: 'Source:' };
 
 export const NO_ANSWER = 'No A: line. Write the answer on the line after the question, as A: ...';
 export const NO_FILL = "No Fill: line, so this question can't be used in fill in the blank. Add the sentence with ___ where the answer goes, as Fill: ...";
@@ -65,7 +65,7 @@ const BRACKETED = /\s([([][^)\]]*\p{L}{2,}[^)\]]*[)\]])/u;
 function readLabel(line: string): { key: Key; value: string } | null {
   const t = line.trim().replace(/^(?:[-*•▪◦·]\s+|\d{1,3}[.)]\s+)/, '').replace(/^\*\*([^*]{1,8}?)\*\*/, '$1')
     .replace(/^q\s*\d{1,3}\s*[:.)]\s*/i, 'Q: '); // a numbered label, as chatbots often write it: "Q1:", "Q 2.", "Q3)"
-  const m = t.match(/^(q|a|also|fill|wrong|level)\s*:\s*(.*)$/i);
+  const m = t.match(/^(q|a|also|fill|wrong|level|source)\s*:\s*(.*)$/i);
   return m ? { key: m[1].toLowerCase() as Key, value: clean(m[2]) } : null;
 }
 
@@ -114,6 +114,8 @@ interface Block {
   fill?: { v: string; line: number };
   wrong?: { v: string[]; line: number };
   level?: { v: string; line: number };
+  /** `Source: memory`: the writer (an AI) says it wrote this from its own knowledge, not from the official book. */
+  source?: { v: string; line: number };
   /** The line of a `--force` in the block. */
   force?: number;
   ctx: Context;
@@ -306,6 +308,9 @@ export function format(raw: string): { rows: Row[]; issues: Issue[] } {
     }
     if (trueFalse && b.also.length) err(b.also[0].line, 'A True/False question has no Also: line.', 'Remove the Also: line (a True/False question has none).');
 
+    // where the facts came from: only "memory" is ever written (a question from the book has no Source line)
+    if (b.source && !/^(?:from\s+)?memory[.!]?$/i.test(b.source.v)) err(b.source.line, 'Source: can only say memory (the question was written from the AI\'s own knowledge, not the book). Leave the line out for a question from the book.', 'Write "Source: memory", or remove the Source: line if the question comes from the book.');
+
     // the level
     if (b.level && !DIFFICULTIES.includes(levelOf(b.level.v))) err(b.level.line, 'The level must be easy, medium or hard.', `Change "Level: ${b.level.v}" to easy, medium or hard.`);
 
@@ -358,6 +363,7 @@ export function format(raw: string): { rows: Row[]; issues: Issue[] } {
       chapter_id: cid, topic_id: tid, board: c.board, class: c.class, subject: c.subject, chapter_no: c.chapter_no, chapter: c.chapter,
       topic_no: topicNo, topic: c.topic, question_no: n, question: q, answer: a, also, fill: b.fill?.v ?? null,
       wrong_options: b.wrong?.v ?? [], difficulty: level && DIFFICULTIES.includes(level) ? level : null,
+      fromMemory: !!b.source && /^(?:from\s+)?memory[.!]?$/i.test(b.source.v) ? true : undefined,
       line: b.line, end: b.end, under: [c.boardLine, c.classLine, c.subjectLine, c.chapterLine, c.topicLine].filter(Boolean),
     };
     rows.push(row);
@@ -418,6 +424,7 @@ export function format(raw: string): { rows: Row[]; issues: Issue[] } {
       if (label.key === 'a') block.a = { v, line };
       else if (label.key === 'fill') block.fill = { v, line };
       else if (label.key === 'level') block.level = { v, line };
+      else if (label.key === 'source') block.source = { v, line };
       else block.wrong = { v: v.split(';').map(clean).filter(Boolean), line };
       return;
     }
@@ -504,7 +511,7 @@ export function problemsByRow(rows: Row[], issues: Issue[]): { byRow: Map<number
   return { byRow, general: issues.filter((x) => !used.has(x)) };
 }
 
-type Written = Pick<Row, 'board' | 'class' | 'subject' | 'chapter_no' | 'chapter' | 'topic_no' | 'topic' | 'question' | 'answer' | 'difficulty'> & Partial<Pick<Row, 'also' | 'fill' | 'wrong_options'>>;
+type Written = Pick<Row, 'board' | 'class' | 'subject' | 'chapter_no' | 'chapter' | 'topic_no' | 'topic' | 'question' | 'answer' | 'difficulty'> & Partial<Pick<Row, 'also' | 'fill' | 'wrong_options' | 'fromMemory'>>;
 
 /** One question as its block of lines. */
 export function blockOf(r: Written): string {
@@ -515,6 +522,7 @@ export function blockOf(r: Written): string {
     ...(r.fill ? [`Fill: ${r.fill}`] : []),
     ...(r.wrong_options?.length ? [`Wrong: ${r.wrong_options.join('; ')}`] : []),
     ...(r.difficulty ? [`Level: ${r.difficulty}`] : []),
+    ...(r.fromMemory ? ['Source: memory'] : []),
   ].join('\n');
 }
 

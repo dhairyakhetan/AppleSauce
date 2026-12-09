@@ -90,6 +90,11 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, ro
         <span className="min-w-0 break-words text-[14px] text-foreground">
           {r.question}
           {r.fill && <span className="block text-[12px] text-warm-meta">Fill: {r.fill}</span>}
+          {r.fromMemory && (
+            <span className="mt-1 inline-flex w-fit items-center rounded-full bg-brand-subtle px-2 py-0.5 text-[11px] font-semibold text-brand-deep" title="The writer (an AI) wrote this from its own knowledge, not from the official book. Check the facts.">
+              From memory, not the book: check the facts
+            </span>
+          )}
         </span>
         <span className="col-start-2 min-w-0 break-words text-[14px] font-semibold text-foreground sm:col-start-auto">
           {r.answer}

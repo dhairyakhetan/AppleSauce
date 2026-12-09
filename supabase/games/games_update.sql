@@ -22,6 +22,9 @@
 
 begin;
 
+-- The AI that wrote a question can say it wrote it from its own knowledge, not the official book (a `Source: memory` line); the approver sees it.
+alter table games.questions add column if not exists from_memory boolean not null default false;
+
 -- Who may approve and send back questions (Approve questions and Get questions): everyone on the team (1 December 2026;
 -- before that only HoDs and admins).
 create or replace function games.can_approve() returns boolean language sql stable security definer set search_path = ''
@@ -460,11 +463,11 @@ begin
         case when tno is null then format('Chapter %s ("%s")', ch.chapter_no, ch.name) else format('Topic %s ("%s") of chapter %s', tno, tp.name, ch.chapter_no) end;
     end if;
     insert into games.questions (question_id, batch_id, chapter_id, topic_id, board, class, subject, chapter_no, chapter,
-                                 topic_no, topic, question_no, question, answer, also, fill, wrong_options, difficulty)
+                                 topic_no, topic, question_no, question, answer, also, fill, wrong_options, difficulty, from_memory)
     values (cid || 'T' || lpad(coalesce(tno, 0)::text, 2, '0') || 'Q' || lpad(n::text, 3, '0'), bid, cid,
             case when tno is null then null else cid || 'T' || lpad(tno::text, 2, '0') end,
             ch.board, ch.class, ch.subject, ch.chapter_no, ch.name, tno, coalesce(tp.name, ''),
-            n, qtext, btrim(q ->> 'answer'), others, sentence, wrong, q ->> 'difficulty')
+            n, qtext, btrim(q ->> 'answer'), others, sentence, wrong, q ->> 'difficulty', coalesce((q ->> 'from_memory')::boolean, false))
     returning question_id into qid;
     added := added || qid;
     sent := sent + 1;
@@ -601,6 +604,7 @@ alter table games.claims add column if not exists seen_at timestamptz not null d
 -- Get questions takes a fifth argument (p_other) and tells which other board has questions: the older versions go.
 drop function if exists games.claim_batches(text, int, text[], int);
 drop function if exists games.claim_batches(text, int, text[], int, boolean);
+drop function if exists games.claim_batches(text, int, text[], int, boolean, text[]);
 
 -- Gives the signed-in team member a few batches (up to p_want, 3 at most), and only when none of the batches they hold has a
 -- question still waiting (they get more when what they were given is all decided). A batch is one chapter, and is given only when
@@ -610,7 +614,7 @@ drop function if exists games.claim_batches(text, int, text[], int, boolean);
 -- up to theirs. Two people pressing the button together are served one after the other (the lock), so a batch can never go to both.
 -- Returns the batches just given, all they hold and, when there is nothing for them and they hold nothing, the other board that has
 -- batches for them (`next_board`, a name only) so the page can offer it.
-create or replace function games.claim_batches(p_board text, p_grade int, p_subjects text[] default '{}', p_want int default 3, p_other boolean default false) returns jsonb
+create or replace function games.claim_batches(p_board text, p_grade int, p_subjects text[] default '{}', p_want int default 3, p_other boolean default false, p_skip text[] default '{}') returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -618,6 +622,7 @@ declare
   want int := least(greatest(coalesce(p_want, 3), 1), 3); -- a few at a time, never more
   subs text[] := coalesce(p_subjects, '{}');
   other boolean := coalesce(p_other, false);
+  skips text[] := (coalesce(p_skip, '{}'))[1:500]; -- batches this person skipped (kept on their own device), never given to them; at most 500 are read
   have int;
   got text[] := '{}';
   nxt text;
@@ -636,7 +641,7 @@ begin
       from games.batches b
       join games.questions q on q.batch_id = b.batch_id and q.status = 'pending'
       left join games.claims c on c.batch_id = b.batch_id
-      where b.teacher_email <> me and (c.batch_id is null or c.seen_at <= now() - interval '15 minutes')
+      where b.teacher_email <> me and b.batch_id <> all(skips) and (c.batch_id is null or c.seen_at <= now() - interval '15 minutes')
       group by b.batch_id, b.sent_at
       having bool_and(lower(q.board) = lower(btrim(p_board))) and bool_and(q.class <= p_grade)
       order by case when other then 0 else (count(*) filter (where q.subject = any(subs)))::numeric / count(*) end desc,
@@ -660,7 +665,7 @@ begin
         from games.batches b
         join games.questions q on q.batch_id = b.batch_id and q.status = 'pending'
         left join games.claims c on c.batch_id = b.batch_id
-        where b.teacher_email <> me and (c.batch_id is null or c.seen_at <= now() - interval '15 minutes')
+        where b.teacher_email <> me and b.batch_id <> all(skips) and (c.batch_id is null or c.seen_at <= now() - interval '15 minutes')
         group by b.batch_id
         having count(distinct lower(q.board)) = 1 and bool_and(q.class <= p_grade) and bool_and(lower(q.board) <> lower(btrim(p_board)))
       ) f group by f.board order by count(*) desc, f.board limit 1;
@@ -700,6 +705,20 @@ begin
   if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
   with gone as (delete from games.claims where reviewer = games.proven_email() returning batch_id)
   select count(*)::int into n from gone g where exists (select 1 from games.questions q where q.batch_id = g.batch_id and q.status = 'pending');
+  return n;
+end $$;
+
+-- Gives back ONE batch the caller holds (Skip batch: they don't know the topic), so someone else can be given it. The page keeps the
+-- batches the person skipped on their own device for two weeks and sends them to claim_batches (p_skip) so they are not given again.
+-- Returns 1 when a hold went back, 0 when they did not hold it. Everyone on the team.
+create or replace function games.release_batch(p_batch text) returns int language plpgsql security definer set search_path = ''
+as $$
+declare
+  n int;
+begin
+  if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
+  delete from games.claims where reviewer = games.proven_email() and batch_id = btrim(coalesce(p_batch, ''));
+  get diagnostics n = row_count;
   return n;
 end $$;
 
@@ -750,9 +769,9 @@ revoke all on games.claims, games.claim_log from public, anon, authenticated;
 drop function if exists games.waiting_count(), games.hod_questions(), games.hod_approved(timestamptz, text, int), games.bank_count(), games.claims_now();
 
 -- The new functions are for signed-in people only (each checks the team list itself); can_approve is only used inside.
-revoke execute on function games.claim_batches(text, int, text[], int, boolean), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity(), games.can_approve(),
+revoke execute on function games.claim_batches(text, int, text[], int, boolean, text[]), games.release_batch(text), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity(), games.can_approve(),
   games.my_waiting(), games.my_decided(text, timestamptz, text, int), games.hod_set_status(text[], text, text), games.admin_remove(text) from public, anon, authenticated;
-grant execute on function games.claim_batches(text, int, text[], int, boolean), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity(),
+grant execute on function games.claim_batches(text, int, text[], int, boolean, text[]), games.release_batch(text), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity(),
   games.my_waiting(), games.my_decided(text, timestamptz, text, int), games.hod_set_status(text[], text, text), games.admin_remove(text) to authenticated;
 
 -- The sent-back feature is gone: its functions and its index.
@@ -765,7 +784,7 @@ commit;
 -- The check: it should say ok in all nine rows.
 select 'tables' as what, case when to_regclass('games.claims') is not null and to_regclass('games.claim_log') is not null
     and exists (select 1 from information_schema.columns where table_schema = 'games' and table_name = 'claims' and column_name = 'seen_at') then 'ok' else 'MISSING' end as result
-union all select 'functions', case when (select count(*) from pg_proc where pronamespace = 'games'::regnamespace and proname in ('claim_batches', 'claim_stats', 'claims_keepalive', 'release_claims', 'can_approve', 'team_activity', 'my_waiting', 'my_decided')) = 8 then 'ok' else 'MISSING' end
+union all select 'functions', case when (select count(*) from pg_proc where pronamespace = 'games'::regnamespace and proname in ('claim_batches', 'claim_stats', 'claims_keepalive', 'release_claims', 'release_batch', 'can_approve', 'team_activity', 'my_waiting', 'my_decided')) = 9 then 'ok' else 'MISSING' end
 union all select 'closed to signed-out', case when not exists (select 1 from pg_proc p where p.pronamespace = 'games'::regnamespace and has_function_privilege('anon', p.oid, 'EXECUTE'))
     and not exists (select 1 from pg_class c where c.relnamespace = 'games'::regnamespace and c.relkind = 'r' and (has_table_privilege('anon', c.oid, 'SELECT') or has_table_privilege('authenticated', c.oid, 'SELECT') or not c.relrowsecurity)) then 'ok' else 'OPEN' end
 union all select 'members can approve', case when pg_get_functiondef('games.my_waiting()'::regprocedure) like '%can_approve%' and pg_get_functiondef('games.hod_set_status(text[], text, text)'::regprocedure) like '%can_approve%' then 'ok' else 'MISSING' end

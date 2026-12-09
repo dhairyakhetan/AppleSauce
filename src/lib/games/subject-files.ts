@@ -50,6 +50,8 @@ export interface Attached {
   /** Chapters the list has for this subject (null when the list isn't loaded), and those of them the file lacks. */
   onList: number | null; lacks: number[];
   questions: number;
+  /** How many of them say `Source: memory` (written from the AI's own knowledge, not the book). */
+  fromMemory: number;
   errors: number; notes: number;
   /** Each chapter's questions (by chapter code), lower-cased and stripped for comparing with the site's. */
   byChapter: Record<string, string[]>;
@@ -140,7 +142,7 @@ export function describe(name: string, rawText: string, list: ListChapter[] | nu
     byChapter, broken, other: [...outside.values()].map((o) => ({ text: o.text, fixes: [...o.fixes] })),
     name, text, board: first.board, class: first.class, subject: first.subject, id, named, chapters,
     chapterIds: chapters.flatMap((n) => chapterId(boardCode, first.class, code, n) ?? []), key: `${first.board}|${first.class}|${first.subject}`,
-    onList: onListChapters ? onListChapters.length : null, lacks, questions: rows.length,
+    onList: onListChapters ? onListChapters.length : null, lacks, questions: rows.length, fromMemory: rows.filter((r) => r.fromMemory).length,
     errors: all.filter((x) => x.level === 'error').length, notes: all.filter((x) => x.level === 'warn').length, warnings,
   };
 }

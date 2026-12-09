@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, ChevronDown, Copy, Download, Inbox, Loader2, SlidersHorizontal } from 'lucide-react';
+import { Check, ChevronDown, Copy, Download, Inbox, Loader2, SkipForward, SlidersHorizontal } from 'lucide-react';
 import { nextTabKey } from '@/components/admin/AdminTabs';
 import { APPROVED_PAGE, type GamesApi } from '@/lib/games/api';
 import { setStatus, toCSV, toJSON, type Bank, type BankQuestion, type Batch, type ListChapter, type ReviewerDetails, type Status } from '@/lib/games/rows';
 import { boardsOf, gradesOf, readDetails, saveDetails, subjectsOf } from '@/lib/games/reviewer-details';
+import { SKIP_DAYS, skipBatchHere, skippedBatches } from '@/lib/games/skipped';
 import { DetailsPanel } from './GetQuestions';
 import { APPROVE_TOUR, Tour } from './Tour';
 import { Confetti } from './Confetti';
@@ -106,6 +107,15 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [getting, setGetting] = useState(false);
   const [gotNote, setGotNote] = useState('');
+  /** Skip batch: whether the database can give one batch back, and the batch whose "skip it?" question is open. */
+  const [canSkip, setCanSkip] = useState(false);
+  const [skipAsk, setSkipAsk] = useState<string | null>(null);
+  useEffect(() => {
+    if (noUpdate !== false) return;
+    let current = true;
+    api.hasSkip().then((ok) => { if (current) setCanSkip(ok); }, () => {});
+    return () => { current = false; };
+  }, [api, noUpdate]);
   /** The person has decided something this visit: the empty page then says they are done, not that nothing is there. */
   const [didSome, setDidSome] = useState(false);
   /** Get questions was pressed before there were details: it goes on once they are saved. */
@@ -230,7 +240,7 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
     setGotNote('');
     setTimedOut(false);
     setSaveError('');
-    const ask = (board: string, other: boolean) => api.claimBatches({ ...d, board }, 3, other).then((r) => ({ r, board }));
+    const ask = (board: string, other: boolean) => api.claimBatches({ ...d, board }, 3, other, skippedBatches()).then((r) => ({ r, board }));
     const nothing = (x: { r: { claimed: string[]; holding: string[] } }) => !x.r.claimed.length && !x.r.holding.length;
     (pick ? ask(pick, true) : ask(d.board, false).then((x) => (nothing(x) && asBoard ? ask(asBoard, true) : x)))
       .then(({ r, board }) => {
@@ -335,6 +345,16 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
     const flagged = flaggedIn(batch).length;
     if (flagged) { setReviewWhy(''); setReview({ batch, phase: 'ask', n: flagged, total: waitingIn(batch).length, sent: [], cleared: [] }); }
     else act(waitingIn(batch).map((q) => q.id), 'approved');
+  };
+  /** Gives a batch back (the person doesn't know its topic): it goes to someone else, and this device never asks for it again for two weeks. */
+  const doSkip = (id: string) => {
+    setSkipAsk(null);
+    setSaveError('');
+    api.skipBatch(id).then(() => {
+      skipBatchHere(id);
+      setBank((b) => b && { ...b, questions: b.questions.filter((q) => !(q.batch === id && q.status === 'pending')) });
+      setGotNote(`Skipped. It goes to someone else, and you won't be given it again for ${SKIP_DAYS / 7} weeks.`);
+    }, (e: Error) => setSaveError(`Couldn't skip that batch: ${e.message}`));
   };
   const copyBatch = async (batch: string, qs: BankQuestion[]) => {
     if (!(await copyText(asText(qs)))) { setSaveError("Couldn't copy the batch. Select the questions and copy them instead."); return; }
@@ -525,6 +545,11 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
                     <button type="button" className={chip('card')} onClick={() => void copyBatch(b.id, qs)} aria-live="polite">
                       {copied === b.id ? <><Check aria-hidden /> Copied</> : <><Copy aria-hidden /> Copy batch</>}
                     </button>
+                    {canSkip && skipAsk !== b.id && back?.where !== `batch:${b.id}` && (
+                      <button type="button" className={chip('card')} onClick={() => setSkipAsk(b.id)} title="Don't know this topic? Give the batch back for someone else">
+                        <SkipForward aria-hidden /> Skip batch
+                      </button>
+                    )}
                     {back?.where !== `batch:${b.id}` && (
                       <>
                         <button type="button" className={btn('approve')} onClick={() => approveAll(b.id)}><Check aria-hidden /> Approve all {qs.length}</button>
@@ -533,6 +558,13 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
                     )}
                   </div>
                 </div>
+                {skipAsk === b.id && (
+                  <div role="group" aria-label="Skip this batch?" className="flex flex-wrap items-center gap-2 rounded-2xl bg-card px-4 py-3 text-[14px] text-foreground">
+                    <p className="min-w-0 flex-1">Skip this batch? It goes to someone else, and you won't be given it again for {SKIP_DAYS / 7} weeks.</p>
+                    <button type="button" className={chip('brand')} onClick={() => doSkip(b.id)}>Yes, skip it</button>
+                    <button type="button" className={chip('card')} onClick={() => setSkipAsk(null)}>Keep it</button>
+                  </div>
+                )}
                 {whyBox(`batch:${b.id}`, qs.map((q) => q.id))}
                 <div className="rounded-2xl bg-card p-3 sm:p-4">
                   <RowsTable rows={qs} keyOf={(q) => q.id} extra={rowActions} rowClass={rowClass} doubts={(q) => notesOf(q, qs)} onClearDoubts={(q) => clearNotes([q.id])} oneChapter={t.one} />

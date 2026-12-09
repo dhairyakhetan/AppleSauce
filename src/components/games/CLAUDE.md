@@ -169,6 +169,18 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   Approve tab (`Games.tsx`, `GAMES_PARTS` `may(r, old)`); the Team page's numbers are left out; Write questions, Try the games, Chapters and the rest
   need nothing from the update. Dummy mode shows it with `?dummy=1&legacy=1`. Tests: `lib/games/api-old-database.test.ts`,
   `e2e/games/old-database.e2e.ts`. Run `games_update.sql` once and everything switches over by itself (a reload).
+- **Skip batch (9 December 2026):** next to Copy batch on Approve questions, "Skip batch" (with a "Yes, skip it" / "Keep it" ask) lets a person
+  give a batch back when they don't know its topic. `release_batch(p_batch)` deletes their hold on it (`can_approve` only; nothing else changes), the
+  page drops it from Waiting, and the batch ids are kept only in the browser (`lib/games/skipped.ts`, `localStorage` `games.skippedBatches` =
+  `{since, ids}`; forgotten 14 days after the FIRST skip, at most 500) and sent with every Get questions as `claim_batches(..., p_skip)`, which never
+  gives those batches back to that person. `hasSkip()` (`api.ts`) probes `release_batch('')` once; without the SQL the button is hidden and
+  `p_skip` is not sent, so an older database still works. Dummy mode: `fake api` `skipBatch` and `claimBatches(..., skip)`. Tests: `skipped.test.ts`,
+  the end of `database.test.ts`.
+- **`Source: memory` (9 December 2026):** an optional line in a question's block that the AI writes itself on every question it wrote from its own
+  knowledge instead of the owner's material or an official book (`format.ts`: any other word is an error, a second one is an error; `Row.fromMemory`;
+  `blockOf` writes it back; `toRecord` sends `from_memory: true` only when set; `games.questions.from_memory`, filled by `submit_batch`). Approve
+  questions shows "From memory, not the book: check the facts" under such a question (`RowsTable`), and the files panel counts them. The skill and the
+  kit's master prompt tell the AI to use it only when the owner's prompt allows its own memory. Without the SQL column the flag is simply not stored.
 - **Try the games** (`TryGames.tsx`, `Revise.tsx` full size): the same Board, Class, Subject and Chapter dropdowns as Write
   questions (`Picker`), listing only chapters with enough approved questions for at least one game (`playable`), highest
   class first and opening there. With none, it plays the page's own example (its good questions) and says "(demo mode)"

@@ -211,7 +211,7 @@ describe('installing it', () => {
     expect(await callable('anon')).toEqual([]);
     expect(await callable('authenticated')).toEqual(['admin_list', 'admin_people', 'admin_remove', 'admin_save_chapters', 'admin_set_role',
       'admin_topic_questions', 'bank', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'hod_set_status', 'my_decided', 'my_role', 'my_waiting',
-      'release_claims', 'submit_batch', 'team_activity']);
+      'release_batch', 'release_claims', 'submit_batch', 'team_activity']);
   });
 });
 
@@ -995,5 +995,55 @@ describe('Get questions: giving batches to reviewers', () => {
     expect(await value('hod2@x.in', 'select games.claims_keepalive()')).not.toEqual([]); // hod2's are untouched
     refused(await as('stranger@x.in', 'select games.release_claims()'), /Only people on the games team/);
     refused(await as('stranger@x.in', 'select games.claims_keepalive()'), /Only people on the games team/);
+  });
+});
+
+
+describe('Skip batch and the from-memory flag', () => {
+  const E7 = (text: string) => Q(text, 'Answer', { chapter_id: 'CBSE07ENG01', topic_id: null, topic_no: null, topic: '', board: 'CBSE', class: 7, subject: 'English', chapter_no: 1, chapter: 'Prose' });
+  const hold = (batch: string, who: string) => admin(`insert into games.claims (batch_id, reviewer) values ($1, $2) on conflict (batch_id) do update set reviewer = excluded.reviewer, claimed_at = now(), seen_at = now()`, [batch, who]);
+  const claim = (email: string, skip: string[]) =>
+    value(email, 'select games.claim_batches($1, $2, $3::text[], $4, $5, $6::text[])', ['CBSE', 7, [], 3, false, skip]) as Promise<{ claimed: string[]; holding: string[] }>;
+
+  beforeAll(async () => {
+    await admin(`insert into games.chapters (chapter_id, board, class, subject, chapter_no, name) values ('CBSE07ENG01', 'CBSE', 7, 'English', 1, 'Prose') on conflict do nothing`);
+  });
+
+  it('a question sent with from_memory keeps the flag, and the reviewer\'s lists carry it; one sent without is not flagged', async () => {
+    const r = await sent('ann@x.in', [{ ...Q('Memory flag question one', 'Alpha'), from_memory: true }, Q('Memory flag question two', 'Beta')]) as { question_ids: string[]; batch_id: string };
+    expect(await admin('select from_memory from games.questions where question_id = any($1::text[]) order by question', [r.question_ids])).toEqual([{ from_memory: true }, { from_memory: false }]);
+    await hold(r.batch_id, 'hod@x.in');
+    const mine = (await value('hod@x.in', 'select games.my_waiting()')) as Json[];
+    expect(mine.filter((q) => q.batch_id === r.batch_id).map((q) => [q.question, q.from_memory]).sort()).toEqual([['Memory flag question one', true], ['Memory flag question two', false]]);
+    await admin('delete from games.claims where batch_id = $1', [r.batch_id]);
+  });
+
+  it('release_batch gives back one batch of the caller\'s and no other, and says whether it did', async () => {
+    const a = (await sent('ann@x.in', [E7('Release batch test one')]) as { batch_id: string }).batch_id;
+    const b = (await sent('ben@x.in', [E7('Release batch test two')]) as { batch_id: string }).batch_id;
+    await hold(a, 'hod@x.in'); await hold(b, 'hod@x.in');
+    expect(await value('hod2@x.in', 'select games.release_batch($1)', [a])).toBe(0); // not theirs: nothing happens
+    expect(await value('hod@x.in', 'select games.release_batch($1)', [a])).toBe(1);
+    expect(await value('hod@x.in', 'select games.release_batch($1)', [a])).toBe(0); // already gone
+    expect((await admin('select batch_id from games.claims where batch_id = any($1::text[]) order by 1', [[a, b]])).map((x) => x.batch_id)).toEqual([b]); // the other one is still held
+    expect(await value('hod@x.in', 'select games.release_batch($1)', [''])).toBe(0);
+    refused(await as('stranger@x.in', 'select games.release_batch($1)', [b]), /Only people on the games team/);
+    await admin('delete from games.claims where batch_id = any($1::text[])', [[a, b]]);
+  });
+
+  it('Get questions never gives a batch the person skipped (the list is sent from their own device), and gives it to others', async () => {
+    await admin(`delete from games.claims`);
+    await admin(`delete from games.questions where chapter_id = 'CBSE07ENG01'`);
+    const a = (await sent('ann@x.in', [E7('Skip list batch one')]) as { batch_id: string }).batch_id;
+    const b = (await sent('ben@x.in', [E7('Skip list batch two')]) as { batch_id: string }).batch_id;
+    const first = await claim('hod2@x.in', [a]);
+    expect(first.claimed).toContain(b);
+    expect(first.claimed).not.toContain(a);
+    await admin('delete from games.claims where reviewer = $1', ['hod2@x.in']);
+    expect((await claim('hod2@x.in', [a, b])).claimed).toEqual([]); // both skipped: nothing for them
+    expect((await claim('hod@x.in', [])).claimed.sort()).toEqual([a, b].sort()); // someone who skipped nothing is given both
+    await admin('delete from games.claims');
+    // an empty list, or none at all, behaves as before
+    expect((await value('hod2@x.in', 'select games.claim_batches($1, $2, $3::text[], $4, $5)', ['CBSE', 7, [], 3, false]) as { claimed: string[] }).claimed.sort()).toEqual([a, b].sort());
   });
 });

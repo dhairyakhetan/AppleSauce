@@ -806,3 +806,28 @@ describe('--force', () => {
     expect(format(`${head}--force\n`).issues.some((x) => x.level === 'error' && /no Q: line above/.test(x.text))).toBe(true);
   });
 });
+
+describe('Source: memory', () => {
+  const head = 'Board: CBSE\nClass: 8\nSubject: Social Science\nChapter 4: Colonialism\n\n';
+  const good = 'Q: Battle of 1757 in which Clive won\nA: Plassey\nFill: In 1757 Clive won at ___ against the Nawab.\nWrong: Buxar; Panipat; Haldighati\nLevel: easy\n';
+
+  it('marks a question as written from the AI\'s own knowledge, with no problem, and only that one', () => {
+    const r = format(`${head}${good}Source: memory\n\n${good.replace('Plassey', 'Buxar').replace('Buxar; Panipat', 'Plassey; Panipat').replace('1757', '1764')}`);
+    expect(r.issues).toEqual([]);
+    expect(r.rows.map((x) => x.fromMemory)).toEqual([true, undefined]);
+  });
+
+  it('takes the word in any case, with a full stop, and in the export reads back the same', () => {
+    expect(format(`${head}${good}source: Memory.\n`).rows[0].fromMemory).toBe(true);
+    const r = format(`${head}${good}Source: memory\n`);
+    expect(blockOf(r.rows[0])).toContain('\nSource: memory');
+    expect(format(asText(r.rows)).rows[0].fromMemory).toBe(true);
+  });
+
+  it('is an error for any other word or a second line, and goes into the record the database takes only when set', () => {
+    expect(format(`${head}${good}Source: the textbook\n`).issues.some((x) => x.level === 'error' && /can only say memory/.test(x.text))).toBe(true);
+    expect(format(`${head}${good}Source: memory\nSource: memory\n`).issues.some((x) => /already has a Source: line/.test(x.text))).toBe(true);
+    expect(toRecord(format(`${head}${good}Source: memory\n`).rows[0]).from_memory).toBe(true);
+    expect('from_memory' in toRecord(format(`${head}${good}`).rows[0])).toBe(false);
+  });
+});
