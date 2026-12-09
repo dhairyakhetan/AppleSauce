@@ -95,7 +95,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   It starts with something for every part: approved questions the games play with; waiting batches, one of them
   (Meera Iyer's ISC Class 12 Physics, `WAITING_PHYSICS`) mostly fine but with one of each "Please check" note, so
   Approve all asks first and the flagged box has work; and a few rejected questions with their reasons (`REJECTED_HEAT`, `REJECTED_REACTIONS`) for the Rejected tab.
-  The tests start with the made-up chapters only (`createFakeGamesApi(false, false)`).
+  The 2028 CISCE syllabus pass (9 December 2026) took 12 chapters out of this list (ICSE 9 Biology 13 and 16, ICSE 9 History & Civics 4 and 5, ICSE 9 Maths 4, 7 and 20, ISC 11 Maths 4 and 14, ISC 12 Maths 13, 14 and 16) and added ICSE 10 Biology 15 The Respiratory System; the numbers of the others were not changed, so the codes of existing questions stay. The live list is changed on the Chapters page (Bulk remove, Bulk add), never by this file. The tests start with the made-up chapters only (`createFakeGamesApi(false, false)`).
   Dummy mode is in its own chunk loaded only in the test build, so none of this reaches the live site.
   Its banner switches between admin, HoD, member, not on the team, and signed
   in with a password.
