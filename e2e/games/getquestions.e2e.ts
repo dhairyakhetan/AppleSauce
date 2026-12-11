@@ -3,8 +3,8 @@ import { open } from './helpers';
 
 /* Approve questions: a reviewer sees only their own, and only on their own ask (dummy mode too). The Details popup opens by itself the
    first time and is kept in the browser; Get questions gives their board, their class and the ones below it (never above); when their board
-   is finished it offers another board; and every ten batches in a session (it ends after an hour of nothing checked) a small celebration
-   asks whether to go on. The first batches bring a tour of what each button does. */
+   is finished it offers another board; they can check as many batches as they like, with nothing popping up to ask. The first batches
+   bring a tour of what each button does. */
 
 const pick = async (page: Page, id: string, option: string) => {
   await page.locator(id).click();
@@ -109,13 +109,8 @@ test('the first time: the Details popup opens by itself, nothing is given until 
   await finished.getByRole('button', { name: 'Go to CBSE?' }).click();
   await expect(batches(page).first()).toBeVisible();
   const ranOut = page.getByRole('dialog', { name: 'No more CBSE questions' });
-  const more = page.getByRole('button', { name: 'Yes, continue' }); // the 10th batch of the session is celebrated: carry on
   let presses = 0;
   while (presses < 8 && !(await ranOut.isVisible())) {
-    if (await more.isVisible()) { await more.click(); await expect(more).toHaveCount(0); continue; }
-    // settled: a batch on the page, or Get questions back (carrying on after the celebration fetches by itself)
-    await expect(batches(page).first().or(page.getByRole('button', { name: 'Get questions' })).or(more)).toBeVisible();
-    if (await more.isVisible()) continue;
     if (await batches(page).count()) { await approveFirst(page); await page.waitForTimeout(300); continue; }
     await page.getByRole('button', { name: 'Get questions' }).click();
     await expect(batches(page).first().or(ranOut)).toBeVisible();
@@ -198,53 +193,23 @@ test('a person sees only what they approved and rejected themselves, never the w
   await expect(page.locator('body')).not.toContainText(/\d+ (questions? )?waiting/i);
 });
 
-/** Nine batches already checked in this browser's session, and the details of a class 9 CBSE student (two batches to check). */
-const nineChecked = (at = 'Date.now()') => (page: Page) => page.addInitScript(`
-  localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'CBSE', grade: 9, subjects: [] }));
-  localStorage.setItem('games.batchesChecked', JSON.stringify({ n: 9, at: ${at} }));`);
-
-test('after ten batches in a session: confetti and "You\'ve checked 10 batches in one session!!", then continue or leave', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await nineChecked()(page);
-  await open(page, '/games');
-  await page.getByRole('button', { name: 'Get questions' }).click();
-  await expect(batches(page)).toHaveCount(2);
-  await approveFirst(page); // the tenth
-  const hooray = page.getByRole('dialog', { name: /You've checked 10 batches in one session!!/ });
-  await expect(hooray).toBeVisible();
-  await expect(hooray).toContainText('Would you like to continue?');
-  await expect(page.getByTestId('confetti')).toBeVisible();
-  await hooray.getByRole('button', { name: 'Yes, continue' }).click();
-  await expect(hooray).toHaveCount(0);
-  await expect(batches(page)).toHaveCount(1); // the other batch they hold is still theirs
-  await approveFirst(page);
-  await expect(page.getByRole('dialog', { name: /in one session/ })).toHaveCount(0); // nothing again until the twentieth
-});
-
-test('Leave after ten batches gives back what is still held and goes to the empty page', async ({ page }) => {
+test('no celebration: ten batches and more in a row, and nothing pops up to ask', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await nineChecked()(page);
+  // a count left by the celebration that was removed on 11 December 2026 is ignored
+  await page.addInitScript(() => {
+    localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'CBSE', grade: 9, subjects: [] }));
+    localStorage.setItem('games.batchesChecked', JSON.stringify({ n: 9, at: Date.now() }));
+  });
   await open(page, '/games');
-  await page.getByRole('button', { name: 'Get questions' }).click();
-  await expect(batches(page)).toHaveCount(2);
-  await approveFirst(page);
-  const hooray = page.getByRole('dialog', { name: /in one session/ });
-  await expect(hooray).toBeVisible();
-  await hooray.getByRole('button', { name: 'Leave' }).click();
-  await expect(hooray).toHaveCount(0);
-  await expect(batches(page)).toHaveCount(0);
+  for (let k = 0; k < 4; k++) {
+    await page.getByRole('button', { name: 'Get questions' }).click();
+    await expect(batches(page).first()).toBeVisible();
+    await approveEverything(page);
+  }
+  await page.waitForTimeout(800);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByTestId('confetti')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Get questions' })).toBeVisible();
-});
-
-test('a session ends after an hour with nothing checked: the count starts again', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await nineChecked('Date.now() - 2 * 60 * 60 * 1000')(page);
-  await open(page, '/games');
-  await page.getByRole('button', { name: 'Get questions' }).click();
-  await expect(batches(page)).toHaveCount(2);
-  await approveFirst(page);
-  await page.waitForTimeout(1200);
-  await expect(page.getByRole('dialog', { name: /in one session/ })).toHaveCount(0);
 });
 
 test('5 minutes on the page with nothing touched gives the batches back and says so; touching it keeps them', async ({ page }) => {

@@ -169,7 +169,9 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   shrinks back the same way, no bounce, a plain fade with less motion): a green tick, "No more ISC questions", "For Class 12 and below."
   and, when another board has some, **Go to CBSE?** (that board, lowest class first) and **Not now**; when none has, "Try again later."
   with **OK** and **Change details** (opens Your details; saving goes on to Get questions with the new details). It used to be two
-  popups and a line of text. Every ten batches checked in a session (`localStorage` `games.batchesChecked` = `{n, at}`; counted when a decision leaves a batch with nothing waiting; **a session ends after an hour with nothing decided**, then the count starts at 0) a dialog with confetti (`Confetti.tsx`: a burst thrown up and out from the middle of the screen that then falls, none for reduced motion), a green medal with the count and a short double buzz on phones says "You've checked 10 batches in one session!!" and asks "Would you like to continue?" (**Yes, continue** gets more if nothing is held; **Leave** gives the holds back). In dummy mode only, what the dummy "you" sends is held by them at once (the real database never gives anyone their own batch), so write, send and approve can be tried alone.
+  popups and a line of text. **No celebration (removed 11 December 2026, owner):** a person checks as many batches as they like with
+  nothing popping up; the ten-batch dialog, its confetti (`Confetti.tsx`, deleted) and the `games.batchesChecked` count are gone (an old
+  count left in a browser is ignored). In dummy mode only, what the dummy "you" sends is held by them at once (the real database never gives anyone their own batch), so write, send and approve can be tried alone.
   **Approve questions shows a person only their own (2 December 2026, the main new thing):** Waiting is just the batches they were given (`games.my_waiting()`), Approved and Rejected are what THEY approved or rejected
   (`games.my_decided(status, ...)`, a page at a time, on `reviewed_by`). Nobody sees the whole waiting pile, how many are waiting, who wrote a batch (no name or email anywhere in Approve) or what others decided: no counts on the tabs
   or the Approve link, and `waiting_count`, `hod_questions`, `hod_approved`, `bank_count`, `claims_now` no longer exist. `hod_set_status` lets a non-admin decide only questions in a batch they hold (even a lapsed lease nobody took over) or that they decided themselves
@@ -383,7 +385,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   browser tab in `sessionStorage` `games.skippedQuestions`) and left out of everything: Approve all N, Reject all, the flagged box, the
   batch count. Nothing is stored on the server for one question: once a batch has nothing left but skipped questions, the page gives the
   batch back (`release_batch`) and puts it on the device's skip list, so the skipped questions go to someone else and Get questions comes
-  back. A batch that ends in a skip is not counted toward the ten-batch cheer. Test: "Skip question ..." in `getquestions.e2e.ts`.
+  back. Test: "Skip question ..." in `getquestions.e2e.ts`.
 - **Batch header (11 December 2026):** one main action. The title is bigger; under it the board, class and subject chips, then Copy
   batch and Skip batch as small text buttons (`GHOST`); on the right Reject all (red text on a card, 5.3:1 in dark mode) and Approve all
   N (solid green, last). Each question's Skip is smaller still.
