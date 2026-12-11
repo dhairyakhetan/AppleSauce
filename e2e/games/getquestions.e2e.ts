@@ -86,8 +86,22 @@ test('the first time: the Details popup opens by itself, nothing is given until 
   await expect(batches(page).first()).toBeVisible();
   await approveEverything(page);
   await page.getByRole('button', { name: 'Get questions' }).click();
-  await expect(page.getByText(/no more questions for CBSE Class 12 and below/)).toBeVisible();
+  const ranOut = page.getByRole('dialog', { name: "You've run out of questions for CBSE Class 12 and below" });
+  await expect(ranOut).toBeVisible();
   await expect(finished).toHaveCount(0);
+  // Change details opens Your details; closing it leaves the empty page
+  await ranOut.getByRole('button', { name: 'Change details' }).click();
+  await expect(ranOut).toHaveCount(0);
+  const yours = page.getByRole('dialog', { name: 'Your details' });
+  await expect(yours).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(yours).toHaveCount(0);
+  // asked again: the same popup; OK closes it, and nothing is left printed on the page
+  await page.getByRole('button', { name: 'Get questions' }).click();
+  await expect(ranOut).toBeVisible();
+  await ranOut.getByRole('button', { name: 'OK' }).click();
+  await expect(ranOut).toHaveCount(0);
+  await expect(page.getByText(/run out of questions/)).toHaveCount(0);
 
   // what they approved is theirs alone, under Approved
   await page.getByRole('tab', { name: 'Approved', exact: true }).click();

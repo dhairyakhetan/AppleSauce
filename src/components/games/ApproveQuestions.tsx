@@ -124,10 +124,13 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
   const [asBoard, setAsBoard] = useState<string | null>(null);
   /** Their board is finished: asking whether to check another board that has questions for them (which one finished, which is offered, and their details). */
   const [finished, setFinished] = useState<{ board: string; next: string; d: ReviewerDetails } | null>(null);
+  /** Nothing left for them on any board (their class and below): said in a popup, with a way to change their details. */
+  const [ranOut, setRanOut] = useState<{ board: string; grade: string } | null>(null);
   /** Batches checked this session; at every MILESTONE a celebration asks whether to go on (`celebrate` is the number it says). */
   const checked = useRef(readChecked());
   const [celebrate, setCelebrate] = useState<number | null>(null);
   const shownFinished = useLatch(finished);
+  const shownRanOut = useLatch(ranOut);
   const shownCelebrate = useLatch(celebrate);
   // the milestone is felt as well as seen: one short double buzz on phones, on the same frame the medal and confetti appear
   useEffect(() => { if (celebrate !== null) navigator.vibrate?.([14, 60, 22]); }, [celebrate]);
@@ -251,7 +254,7 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
         if (r.holding.length) { setGotNote(`You still have ${plural(r.holding.length, 'batch', 'batches')} to check. Get questions comes back when ${r.holding.length === 1 ? 'it is' : 'they are'} all decided.`); return; }
         // nothing for them on this board: another board that has questions for them is offered, or it is said that there are none
         if (r.nextBoard) setFinished({ board, next: r.nextBoard, d });
-        else setGotNote(`There are no more questions for ${board} Class ${d.grade} and below right now. Try again later.`);
+        else setRanOut({ board, grade: String(d.grade) });
       }, (e: Error) => {
         setSaveError(/claim_batches|does not exist|schema cache/i.test(e.message) ? "Get questions isn't set up on the database yet. Ask the moderator to run its SQL file." : e.message);
       }).finally(() => setGetting(false));
@@ -475,6 +478,22 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
           <div className="flex flex-col gap-2 sm:flex-row-reverse">
             <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => { const f = finished; setFinished(null); if (f) { setAsBoard(f.next); runClaim(f.d, f.next); } }}>Yes, continue</button>
             <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => setFinished(null)}>No, leave</button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* nothing left on any board for their class and below: said once, in a popup, not left on the page */}
+      <Dialog open={!!ranOut} onOpenChange={(o) => { if (!o) setRanOut(null); }}>
+        <DialogContent className="max-w-md rounded-2xl bg-card text-center">
+          <div aria-hidden className="mx-auto grid size-16 place-items-center rounded-full bg-mint-solid text-[#06210F] shadow-sm motion-safe:animate-pop"><Check className="size-8" strokeWidth={2.5} /></div>
+          <DialogTitle className="pr-0 text-xl">You've run out of questions for {shownRanOut?.board} Class {shownRanOut?.grade} and below</DialogTitle>
+          <DialogDescription>
+            No other board has questions for your class right now either. New batches come in as the team writes them, so try again later, or change your details to check other classes or subjects.
+          </DialogDescription>
+          <div className="flex flex-col gap-2 sm:flex-row-reverse">
+            <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => setRanOut(null)}>OK</button>
+            <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')}
+              onClick={() => { setRanOut(null); wantGet.current = true; setDetailsOpen(true); }}>Change details</button>
           </div>
         </DialogContent>
       </Dialog>
