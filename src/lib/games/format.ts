@@ -730,12 +730,17 @@ const capital = (s: string): boolean | null => {
   return c === c.toLowerCase() ? (c === c.toUpperCase() ? null : false) : true;
 };
 
+/** The note on a question made from memory: the most important one, so the page draws it apart, in its own colour (RowsTable). */
+export const MEMORY_NOTE = 'This question was made from memory, not from the book. Check the question and the answer against the book.';
+
 export function doubts(
-  r: Pick<Row, 'question' | 'answer' | 'also' | 'fill' | 'wrong_options'> & Partial<Pick<Row, 'chapter_id' | 'chapter' | 'topic_no'>>,
+  r: Pick<Row, 'question' | 'answer' | 'also' | 'fill' | 'wrong_options'> & Partial<Pick<Row, 'chapter_id' | 'chapter' | 'topic_no' | 'fromMemory'>>,
   /** The other questions sent with it (its batch, or the Questions box), for notes that compare questions. */
   others: readonly (Pick<Row, 'question' | 'answer'> & Partial<Pick<Row, 'chapter_id' | 'chapter' | 'topic_no'>>)[] = [],
 ): string[] {
   const out: string[] = [];
+  // the AI wrote it from its own knowledge ("Source: memory"), not from the book or the owner's notes
+  if (r.fromMemory) out.push(MEMORY_NOTE);
   const picture = [r.question, r.fill ?? ''].map((t) => t.match(MAYBE_PICTURE)?.[0]).find(Boolean);
   if (picture && !NEEDS_PICTURE.test(r.question) && !NEEDS_PICTURE.test(r.fill ?? '')) {
     out.push(`The question says "${picture}", but the games show text only, with no pictures, maps or tables. Check that it can be answered without one.`);

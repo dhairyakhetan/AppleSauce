@@ -288,7 +288,7 @@ describe('the dummy games database', () => {
     api.setRole('admin');
     await api.claimBatches({ board: 'X', grade: 5, subjects: [] }, 1);
     const qs = (await api.loadMine()).questions;
-    expect(qs.length).toBe(14);
+    expect(qs.length).toBe(15);
     for (const q of qs) expect(doubts(q, qs), q.question).toHaveLength(1);
     // without `endless` (the tests and the real rules) nothing is made up
     const plain = createFakeGamesApi(false, true);

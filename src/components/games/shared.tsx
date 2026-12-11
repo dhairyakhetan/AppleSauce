@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { Check, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Row } from '@/lib/games/rows';
+import { MEMORY_NOTE } from '@/lib/games/format';
 import { EASE_SETTLE, GAME_NAMES, LINKISH, lessMotion, lineKind, type LineKind } from './helpers';
 
 /* What the games pages share on screen: the grouped table of rows, loading, failure and empty states, and the icon that
@@ -78,6 +79,14 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, ro
     // only what it is left out of: a line under every question naming all five games says nothing
     const notIn = plays && Object.values(GAME_NAMES).filter((g) => !plays.includes(g));
     const unsure = bad ? [] : doubts?.(r) ?? [];
+    const others = unsure.filter((u) => u !== MEMORY_NOTE);
+    const clear = (
+      <button type="button" aria-label={`Clear: ${doubtsLabel.toLowerCase()}`} title="Clear this note (it comes back when the page is opened again)"
+        onClick={() => onClearDoubts?.(r)}
+        className="tap-44 flex size-6 shrink-0 items-center justify-center rounded-full transition-colors duration-150 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+        <X className="size-3.5" aria-hidden />
+      </button>
+    );
     out.push(
       <div
         className={cn('animate-fade-slide-up grid grid-cols-[1.75rem_1fr] gap-x-2 gap-y-1 border-b border-border/70 py-2 transition-opacity duration-200 sm:grid-cols-[1.75rem_minmax(0,3fr)_minmax(0,2fr)_auto]',
@@ -90,11 +99,6 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, ro
         <span className="min-w-0 break-words text-[14px] text-foreground">
           {r.question}
           {r.fill && <span className="block text-[12px] text-warm-meta">Fill: {r.fill}</span>}
-          {r.fromMemory && (
-            <span className="mt-1 inline-flex w-fit items-center rounded-full bg-brand-subtle px-2 py-0.5 text-[11px] font-semibold text-brand-deep" title="The writer (an AI) wrote this from its own knowledge, not from the official book. Check the facts.">
-              From memory, not the book: check the facts
-            </span>
-          )}
         </span>
         <span className="col-start-2 min-w-0 break-words text-[14px] font-semibold text-foreground sm:col-start-auto">
           {r.answer}
@@ -113,23 +117,24 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, ro
               : plays!.length ? <>Not in: {notIn!.join(' · ')}</> : 'Plays in no game'}
           </p>
         )}
-        {unsure.length > 0 && (
+        {unsure.includes(MEMORY_NOTE) && (
+          // made from memory: the most important note, in its own colour and first
+          <div className="col-span-full ml-9 flex items-start gap-1 rounded-lg bg-brand-subtle py-1 pl-2 pr-1 text-[12px] text-brand-deep ring-1 ring-brand/40 sm:col-start-2 sm:ml-0">
+            <p className="min-w-0 flex-1 py-0.5"><b>Made from memory:</b> {MEMORY_NOTE}</p>
+            {onClearDoubts && unsure.length === 1 && clear}
+          </div>
+        )}
+        {others.length > 0 && (
           <div className="col-span-full ml-9 flex items-start gap-1 rounded-lg bg-brand-blue-subtle py-1 pl-2 pr-1 text-[12px] text-brand-blue-deep sm:col-start-2 sm:ml-0">
-            {unsure.length === 1
-              ? <p className="min-w-0 flex-1 py-0.5"><b>{doubtsLabel}:</b> {unsure[0]}</p>
+            {others.length === 1
+              ? <p className="min-w-0 flex-1 py-0.5"><b>{doubtsLabel}:</b> {others[0]}</p>
               : (
                 <div className="min-w-0 flex-1 space-y-1 py-0.5">
                   <p><b>{doubtsLabel}:</b></p>
-                  {unsure.map((u, i) => <p key={i} className="flex gap-1.5"><span aria-hidden>{i + 1}.</span><span>{u}</span></p>)}
+                  {others.map((u, i) => <p key={i} className="flex gap-1.5"><span aria-hidden>{i + 1}.</span><span>{u}</span></p>)}
                 </div>
               )}
-            {onClearDoubts && (
-              <button type="button" aria-label={`Clear: ${doubtsLabel.toLowerCase()}`} title="Clear this note (it comes back when the page is opened again)"
-                onClick={() => onClearDoubts(r)}
-                className="tap-44 flex size-6 shrink-0 items-center justify-center rounded-full transition-colors duration-150 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
-                <X className="size-3.5" aria-hidden />
-              </button>
-            )}
+            {onClearDoubts && clear}
           </div>
         )}
         {extra && <div className="col-span-full pl-9 sm:col-start-2">{extra(r)}</div>}

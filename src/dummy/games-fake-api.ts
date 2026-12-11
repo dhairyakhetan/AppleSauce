@@ -945,7 +945,12 @@ Wrong: Six; Five; Four
 
 Q: Dummy: same answer two
 A: Seven
-Wrong: Two; Nine; Ten`;
+Wrong: Two; Nine; Ten
+
+Q: Dummy: made from memory
+A: Rain
+Wrong: Snow; Hail; Fog
+Source: memory`;
 const DUMMY_HIGH_MAX = 4;
 
 /** Adds rows as one batch, by the database's rules. */

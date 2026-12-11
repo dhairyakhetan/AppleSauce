@@ -203,8 +203,10 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   the end of `database.test.ts`.
 - **`Source: memory` (9 December 2026):** an optional line in a question's block that the AI writes itself on every question it wrote from its own
   knowledge instead of the owner's material or an official book (`format.ts`: any other word is an error, a second one is an error; `Row.fromMemory`;
-  `blockOf` writes it back; `toRecord` sends `from_memory: true` only when set; `games.questions.from_memory`, filled by `submit_batch`). Approve
-  questions shows "From memory, not the book: check the facts" under such a question (`RowsTable`), and the files panel counts them. The skill and the
+  `blockOf` writes it back; `toRecord` sends `from_memory: true` only when set; `games.questions.from_memory`, filled by `submit_batch`). Since 11 December 2026
+  it is a real note (`MEMORY_NOTE` from `doubts`), so a batch with one counts as flagged (Approve all asks first, the flagged box shows
+  it, Write questions sends it "with a note"); being the most important note it is drawn first and apart, orange ("Made from memory:",
+  `bg-brand-subtle`, `RowsTable`), the others staying blue under "Please check". The files panel counts them. The skill and the
   kit's master prompt tell the AI to use it only when the owner's prompt allows its own memory. Without the SQL column the flag is simply not stored.
 - **Try the games** (`TryGames.tsx`, `Revise.tsx` full size): the same Board, Class, Subject and Chapter dropdowns as Write
   questions (`Picker`), listing only chapters with enough approved questions for at least one game (`playable`), highest
@@ -366,8 +368,8 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   so a whole reply can be pasted.
 - **Dummy questions never run out (11 December 2026, dummy mode ONLY):** `createFakeGamesApi(..., endless)` is true only in
   `GamesDummy.tsx` (the tests keep the real rules). When the person's own board has nothing real left, Get questions makes "Dummy
-  questions" batches (`DUMMY_BLOCKS` in `games-fake-api.ts`, 14 short questions such as "Dummy: unit differs", each tripping one
-  "Please check" note, the two "same answer" ones together) in their board, class and subjects (in turn): without end for Class 9 and
+  questions" batches (`DUMMY_BLOCKS` in `games-fake-api.ts`, 15 short questions such as "Dummy: unit differs", each tripping one
+  note, the two "same answer" ones together, and "Dummy: made from memory" with its orange note) in their board, class and subjects (in turn): without end for Class 9 and
   below, and four in all from Class 10 (`DUMMY_HIGH_MAX`), so the "No more" popup can be seen. Never on another board taken with Go to.
   The live site never makes anything up. Tests: `games-fake-api.test.ts` ("dummy page only"), `getquestions.e2e.ts`.
 - **Return all (11 December 2026):** in the "N batches to check" strip at the top of Waiting, one tap gives back EVERY batch the person

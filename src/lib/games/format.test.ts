@@ -863,6 +863,12 @@ describe('--force', () => {
 });
 
 describe('Source: memory', () => {
+  it('a question made from memory gets a "Please check" note; one from the book does not', () => {
+    const base = { question: 'Battle of 1757', answer: 'Plassey', also: [], fill: null, wrong_options: ['Buxar', 'Panipat', 'Haldighati'] };
+    expect(doubts({ ...base, fromMemory: true })).toEqual(['This question was made from memory, not from the book. Check the question and the answer against the book.']);
+    expect(doubts(base)).toEqual([]);
+  });
+
   const head = 'Board: CBSE\nClass: 8\nSubject: Social Science\nChapter 4: Colonialism\n\n';
   const good = 'Q: Battle of 1757 in which Clive won\nA: Plassey\nFill: In 1757 Clive won at ___ against the Nawab.\nWrong: Buxar; Panipat; Haldighati\nLevel: easy\n';
 
