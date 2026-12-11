@@ -76,16 +76,16 @@ test('the first time: the Details popup opens by itself, nothing is given until 
   await expect(batches(page)).toHaveCount(3);
   await expect(batches(page).first()).toContainText('Dummy questions');
   await expect(batches(page).first().getByText('Please check:')).toHaveCount(14);
-  // Return batch gives one back at once, with no question asked
-  await batches(page).first().getByRole('button', { name: 'Return batch' }).click();
-  await expect(batches(page)).toHaveCount(2);
+  // Return all, in the strip at the top, gives every batch back at once with no question asked; they can come back
+  await page.getByRole('button', { name: 'Return all' }).click();
+  await expect(batches(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Get questions' })).toBeVisible();
+  await page.getByRole('button', { name: 'Get questions' }).click();
+  await expect(batches(page)).toHaveCount(3); // the same three
   await approveEverything(page);
-  // the returned one can come back: the next press gives it again, and the one after the fourth and last
-  for (let press = 0; press < 2; press++) {
-    await page.getByRole('button', { name: 'Get questions' }).click();
-    await expect(batches(page)).toHaveCount(1);
-    await approveEverything(page);
-  }
+  await page.getByRole('button', { name: 'Get questions' }).click(); // the fourth and last
+  await expect(batches(page)).toHaveCount(1);
+  await approveEverything(page);
 
   // their board is finished: one short popup offers the board that has some; Not now leaves it there, and asking again asks again
   await page.getByRole('button', { name: 'Get questions' }).click();
@@ -256,4 +256,28 @@ test('5 minutes on the page with nothing touched gives the batches back and says
   await expect(page.getByText(/Your batches went back/)).toBeVisible();
   await expect(batches(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Get questions' })).toBeVisible();
+});
+
+test('Skip question hides one question; Approve all leaves it out; once only skipped ones are left the batch goes back for good', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'Dummyboard', grade: 5, subjects: [] })));
+  await open(page, '/games');
+  await page.getByRole('button', { name: 'Get questions' }).click();
+  await expect(batches(page)).toHaveCount(3);
+  const first = batches(page).first();
+  await first.getByRole('button', { name: 'Skip question' }).first().click();
+  await expect(first).not.toContainText('Dummy: two answers');
+  await expect(first.getByRole('button', { name: /^Approve all 13$/ })).toBeVisible();
+  await approveFirst(page); // approves the 13, never the skipped one
+  await expect(batches(page)).toHaveCount(2);
+  // a batch where every question is skipped goes back at once
+  const second = batches(page).first();
+  for (let i = 0; i < 14; i++) await second.getByRole('button', { name: 'Skip question' }).first().click();
+  await expect(batches(page)).toHaveCount(1);
+  await approveEverything(page);
+  await expect(page.getByRole('button', { name: 'Get questions' })).toBeVisible();
+  // the skipped one was never approved: it is not under Approved
+  await page.getByRole('tab', { name: 'Approved', exact: true }).click();
+  await page.getByRole('button', { name: /Dummy questions/ }).first().click().catch(() => {});
+  await expect(page.getByText('Dummy: two answers')).toHaveCount(1); // only the third batch's copy, which was approved
 });

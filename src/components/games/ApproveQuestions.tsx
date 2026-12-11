@@ -61,6 +61,9 @@ const restore = (b: Bank, qs: BankQuestion[]): Bank => ({ ...b, questions: b.que
 const BEAT_MS = 45_000;
 const IDLE_MS = 5 * 60_000;
 const TOUR_SEEN = 'games.approveTourSeen';
+const SKIPPED_QS = 'games.skippedQuestions';
+/** Small text buttons for the lesser actions (Copy batch, Skip batch, Skip on a question): no fill until pointed at. */
+const GHOST = 'tap-44 inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] font-semibold text-warm-secondary transition-colors hover:bg-card hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus [&_svg]:size-3.5 [&_svg]:shrink-0';
 const DETAILS_ASKED = 'games.detailsAsked';
 const flag = (key: string) => { try { return !!localStorage.getItem(key); } catch { return false; } };
 const setFlag = (key: string) => { try { localStorage.setItem(key, '1'); } catch { /* private window: asked again next visit */ } };
@@ -117,6 +120,15 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
     api.hasSkip().then((ok) => { if (current) setCanSkip(ok); }, () => {});
     return () => { current = false; };
   }, [api, noUpdate]);
+  /** Skip question: questions the person passed over, hidden from their batch (kept for this browser tab). When only skipped questions
+   * are left in a batch, the batch goes back (`release_batch`) and is not given to them again (the device's skip list). */
+  const [skippedQs, setSkippedQs] = useState<Set<string>>(() => { try { return new Set(JSON.parse(sessionStorage.getItem(SKIPPED_QS) ?? '[]') as string[]); } catch { return new Set(); } });
+  const skipQuestion = (id: string) => setSkippedQs((s) => {
+    const next = new Set(s).add(id);
+    try { sessionStorage.setItem(SKIPPED_QS, JSON.stringify([...next])); } catch { /* storage blocked: this visit only */ }
+    return next;
+  });
+  const releasing = useRef(new Set<string>());
   /** The person has decided something this visit: the empty page then says they are done, not that nothing is there. */
   const [didSome, setDidSome] = useState(false);
   /** Get questions was pressed before there were details: it goes on once they are saved. */
@@ -144,7 +156,19 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
   const tourWanted = useRef(false);
   const closeTour = useCallback(() => { setTour(false); setFlag(TOUR_SEEN); }, []);
   /** What the page holds right now, for the timer that renews the person's batches (which must not be restarted by every change). */
-  const waitingBatches = [...new Set((bank?.questions ?? []).filter((q) => q.status === 'pending').map((q) => q.batch))];
+  const waitingBatches = [...new Set((bank?.questions ?? []).filter((q) => q.status === 'pending' && !skippedQs.has(q.id)).map((q) => q.batch))];
+  // a batch with nothing left but skipped questions goes back at once, and is not given to this person again
+  const onlySkipped = [...new Set((bank?.questions ?? []).filter((q) => q.status === 'pending' && skippedQs.has(q.id)).map((q) => q.batch))]
+    .filter((b) => !waitingBatches.includes(b) && !releasing.current.has(b));
+  useEffect(() => {
+    for (const b of onlySkipped) {
+      releasing.current.add(b);
+      api.skipBatch(b).then(() => {
+        skipBatchHere(b);
+        setBank((x) => x && { ...x, questions: x.questions.filter((q) => !(q.batch === b && q.status === 'pending')) });
+      }, (e: Error) => { releasing.current.delete(b); setSaveError(`Couldn't give back the skipped questions: ${e.message}`); });
+    }
+  }, [onlySkipped.join(), api]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef<string[]>([]);
   latest.current = waitingBatches;
 
@@ -338,7 +362,7 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
   /** A question's "Please check" notes, unless the reviewer cleared them; `qs` its batch, for notes that compare questions. */
   const notesOf = (q: BankQuestion, qs: BankQuestion[]) => (cleared.has(q.id) ? [] : doubts(q, qs));
   const clearNotes = (ids: string[], on = true) => { for (const id of ids) { if (on) cleared.add(id); else cleared.delete(id); } setNotesTick((n) => n + 1); };
-  const waitingIn = (batch: string) => bank.questions.filter((q) => q.batch === batch && q.status === 'pending');
+  const waitingIn = (batch: string) => bank.questions.filter((q) => q.batch === batch && q.status === 'pending' && !skippedQs.has(q.id));
   const flaggedIn = (batch: string) => { const qs = waitingIn(batch); return qs.filter((q) => notesOf(q, qs).length); };
   /** "Approve all": straight away, unless some of the batch is flagged. */
   const approveAll = (batch: string) => {
@@ -356,13 +380,10 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
       setGotNote(`Skipped. It goes to someone else, and you won't be given it again for ${SKIP_DAYS / 7} weeks.`);
     }, (e: Error) => setSaveError(`Couldn't skip that batch: ${e.message}`));
   };
-  /** Gives a batch back with no questions asked (pressed by mistake, or not wanted now): it can come back to them later. */
-  const doReturn = (id: string) => {
+  /** Return all: gives every batch they hold back at once, no questions asked (pressed by mistake, or not now). They can come back to them. */
+  const returnAll = () => {
     setSaveError('');
-    api.skipBatch(id).then(() => {
-      setBank((b) => b && { ...b, questions: b.questions.filter((q) => !(q.batch === id && q.status === 'pending')) });
-      setGotNote('Returned.');
-    }, (e: Error) => setSaveError(`Couldn't return that batch: ${e.message}`));
+    api.releaseClaims().then(() => { setGotNote('Returned.'); load(); }, (e: Error) => setSaveError(`Couldn't return the batches: ${e.message}`));
   };
   const copyBatch = async (batch: string, qs: BankQuestion[]) => {
     if (!(await copyText(asText(qs)))) { setSaveError("Couldn't copy the batch. Select the questions and copy them instead."); return; }
@@ -370,7 +391,7 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
     window.setTimeout(() => setCopied((c) => (c === batch ? null : c)), 1800);
   };
 
-  const shown = bank.questions.filter((q) => q.status === tab);
+  const shown = bank.questions.filter((q) => q.status === tab && !(tab === 'pending' && skippedQs.has(q.id)));
   const rowClass = (q: BankQuestion) => (leaving.has(q.id) ? 'opacity-0' : '');
 
   /** The "why is this being rejected?" box, under a row or a batch. */
@@ -397,6 +418,11 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
             <div className="flex flex-wrap gap-2 pb-1" data-tour={q.id === firstRow ? 'row' : undefined}>
               <button type="button" className={chip('approve')} onClick={() => act([q.id], 'approved')}><Check aria-hidden /> Approve</button>
               <button type="button" className={chip('reject')} onClick={() => { setBack({ where: q.id, ids: [q.id] }); setReason(''); }}>Reject</button>
+              {canSkip && (
+                <button type="button" aria-label="Skip question" title="Not sure? Leave it for someone else" onClick={() => skipQuestion(q.id)} className={cn(GHOST, 'text-[12px] hover:bg-muted')}>
+                  <SkipForward aria-hidden /> Skip
+                </button>
+              )}
             </div>
           </Reveal>
           {whyBox(q.id, [q.id])}
@@ -522,11 +548,14 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
                 The database hasn't had its latest update yet, so this shows everything that is waiting. Get questions turns on once the moderator runs games_update.sql.
               </p>
             ) : working > 0 ? (
-              <div data-tour="get" className="flex items-center gap-3 rounded-2xl bg-muted px-4 py-3">
+              <div data-tour="get" className="flex flex-wrap items-center gap-3 rounded-2xl bg-muted px-4 py-3">
                 <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-subtle text-brand-deep"><Inbox className="size-[18px]" aria-hidden /></span>
-                <p data-tour="time" className="text-[14px] text-warm-prose">
+                <p data-tour="time" className="min-w-0 flex-1 basis-56 text-[14px] text-warm-prose">
                   <b className="text-foreground">{plural(working, 'batch', 'batches')} to check.</b> {working === 1 ? 'It is' : 'They are'} yours while this page is open and you are working. Get questions comes back when {working === 1 ? 'it is' : 'every one is'} decided.
                 </p>
+                <button type="button" className={chip('card', 'ml-auto shrink-0')} onClick={returnAll} title="Give them all back for now">
+                  <Undo2 aria-hidden /> Return all
+                </button>
               </div>
             ) : getting ? (
               <div role="status" className="flex flex-col items-center gap-3 rounded-[24px] bg-muted px-6 py-12 text-center">
@@ -551,35 +580,30 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
 
             {byBatch.map(({ b, qs }, bi) => { const t = batchTitle(qs); return (
               <section key={b.id} aria-label={`Batch: ${t.title}`} className="animate-fade-slide-up flex flex-col gap-3 rounded-[24px] bg-muted p-4 sm:p-6">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div data-tour={bi === 0 ? 'batch' : undefined} className="flex min-w-0 flex-col gap-1.5">
-                    <h2 className="text-lg font-semibold leading-snug text-foreground">{t.title}</h2>
+                <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+                  <div data-tour={bi === 0 ? 'batch' : undefined} className="flex min-w-0 flex-col gap-2">
+                    <h2 className="text-xl font-semibold leading-tight tracking-[-0.01em] text-foreground">{t.title}</h2>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {t.chips.map((c) => <span key={c} className="rounded-full bg-card px-2.5 py-0.5 text-[12px] font-semibold text-warm-secondary">{c}</span>)}
                       <span className="text-[12px] text-warm-meta">{plural(qs.length, 'question')} · Sent {when(b.at)}</span>
                     </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2" data-tour={bi === 0 ? 'all' : undefined}>
-                    <button type="button" className={chip('card')} onClick={() => void copyBatch(b.id, qs)} aria-live="polite">
-                      {copied === b.id ? <><Check aria-hidden /> Copied</> : <><Copy aria-hidden /> Copy batch</>}
-                    </button>
-                    {canSkip && skipAsk !== b.id && back?.where !== `batch:${b.id}` && (
-                      <button type="button" className={chip('card')} onClick={() => setSkipAsk(b.id)} title="Don't know this topic? Give the batch back for someone else">
-                        <SkipForward aria-hidden /> Skip batch
+                    <div className="-ml-2.5 flex flex-wrap items-center">
+                      <button type="button" className={GHOST} onClick={() => void copyBatch(b.id, qs)} aria-live="polite">
+                        {copied === b.id ? <><Check aria-hidden /> Copied</> : <><Copy aria-hidden /> Copy batch</>}
                       </button>
-                    )}
-                    {canSkip && back?.where !== `batch:${b.id}` && (
-                      <button type="button" className={chip('card')} onClick={() => doReturn(b.id)} title="Give it back for now">
-                        <Undo2 aria-hidden /> Return batch
-                      </button>
-                    )}
-                    {back?.where !== `batch:${b.id}` && (
-                      <>
-                        <button type="button" className={btn('approve')} onClick={() => approveAll(b.id)}><Check aria-hidden /> Approve all {qs.length}</button>
-                        <button type="button" className={btn('reject')} onClick={() => { setBack({ where: `batch:${b.id}`, ids: qs.map((q) => q.id) }); setReason(''); }}>Reject all</button>
-                      </>
-                    )}
+                      {canSkip && skipAsk !== b.id && back?.where !== `batch:${b.id}` && (
+                        <button type="button" className={GHOST} onClick={() => setSkipAsk(b.id)} title="Don't know this topic? Give the batch back for someone else">
+                          <SkipForward aria-hidden /> Skip batch
+                        </button>
+                      )}
+                    </div>
                   </div>
+                  {back?.where !== `batch:${b.id}` && (
+                    <div className="flex flex-wrap items-center gap-2" data-tour={bi === 0 ? 'all' : undefined}>
+                      <button type="button" className={btn('card', 'text-destructive')} onClick={() => { setBack({ where: `batch:${b.id}`, ids: qs.map((q) => q.id) }); setReason(''); }}>Reject all</button>
+                      <button type="button" className={btn('approve', 'px-5')} onClick={() => approveAll(b.id)}><Check aria-hidden /> Approve all {qs.length}</button>
+                    </div>
+                  )}
                 </div>
                 {skipAsk === b.id && (
                   <div role="group" aria-label="Skip this batch?" className="flex flex-wrap items-center gap-2 rounded-2xl bg-card px-4 py-3 text-[14px] text-foreground">

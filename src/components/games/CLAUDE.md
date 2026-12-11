@@ -370,9 +370,18 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   "Please check" note, the two "same answer" ones together) in their board, class and subjects (in turn): without end for Class 9 and
   below, and four in all from Class 10 (`DUMMY_HIGH_MAX`), so the "No more" popup can be seen. Never on another board taken with Go to.
   The live site never makes anything up. Tests: `games-fake-api.test.ts` ("dummy page only"), `getquestions.e2e.ts`.
-- **Return batch (11 December 2026):** beside Skip batch on Approve questions, gives one batch back at once with no question asked
-  (pressed Get questions by mistake, or not now). Same `release_batch` call as Skip, but the batch is NOT remembered as skipped, so it
-  can be given to them again (the next press usually does, as the oldest). Hidden like Skip when the database has no `release_batch`.
+- **Return all (11 December 2026):** in the "N batches to check" strip at the top of Waiting, one tap gives back EVERY batch the person
+  holds (`release_claims`, which the live database already has), with no question asked (pressed Get questions by mistake, or not now).
+  The batches are not remembered as skipped, so they can be given to them again. (It was a Return batch button on each batch for a day.)
+- **Skip question (11 December 2026):** a small "Skip" after Approve and Reject on each waiting question (`aria-label` "Skip question";
+  shown only when the database has `release_batch`, like Skip batch). The question is hidden from the person's batch (kept for the
+  browser tab in `sessionStorage` `games.skippedQuestions`) and left out of everything: Approve all N, Reject all, the flagged box, the
+  batch count. Nothing is stored on the server for one question: once a batch has nothing left but skipped questions, the page gives the
+  batch back (`release_batch`) and puts it on the device's skip list, so the skipped questions go to someone else and Get questions comes
+  back. A batch that ends in a skip is not counted toward the ten-batch cheer. Test: "Skip question ..." in `getquestions.e2e.ts`.
+- **Batch header (11 December 2026):** one main action. The title is bigger; under it the board, class and subject chips, then Copy
+  batch and Skip batch as small text buttons (`GHOST`); on the right Reject all (red text on a card, 5.3:1 in dark mode) and Approve all
+  N (solid green, last). Each question's Skip is smaller still.
 - **Holds: 5 minutes on the page, 2 minutes closed (11 December 2026):** the page renews every 45 seconds while it is open (hidden
   tabs included; `BEAT_MS`), and gives the batches back itself after 5 minutes with no click, key, scroll or touch (`IDLE_MS`), saying
   "Your batches went back". Closing or reloading no longer gives them back at once: the database lets a hold go 2 minutes after the
