@@ -208,14 +208,8 @@
 }
 
 /* A popup that grows in from the middle and shrinks back the same way (the "No more questions" popup): critically damped,
-   no bounce. With less motion it only fades. */
+   no bounce. With less motion the site's own rule (index.css) makes it a plain fade. */
 @keyframes games-grow-in { from { opacity: 0; scale: 0.9; } to { opacity: 1; scale: 1; } }
 @keyframes games-grow-out { from { opacity: 1; scale: 1; } to { opacity: 0; scale: 0.9; } }
 .games-grow.overlay-modal[data-state="open"] { animation: games-grow-in 300ms var(--ease-out-strong) both; }
 .games-grow.overlay-modal[data-state="closed"] { animation: games-grow-out 200ms var(--ease-out-strong) both; }
-@media (prefers-reduced-motion: reduce) {
-  .games-grow.overlay-modal[data-state="open"] { animation: games-fade-in 200ms ease both; }
-  .games-grow.overlay-modal[data-state="closed"] { animation: games-fade-out 150ms ease both; }
-}
-@keyframes games-fade-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes games-fade-out { from { opacity: 1; } to { opacity: 0; } }

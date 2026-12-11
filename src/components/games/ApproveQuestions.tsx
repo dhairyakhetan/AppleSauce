@@ -165,20 +165,19 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
     const touch = () => { last = Date.now(); };
     const events = ['pointerdown', 'keydown', 'scroll', 'touchstart'] as const;
     for (const e of events) window.addEventListener(e, touch, { passive: true });
-    const beat = (force: boolean) => {
+    const beat = () => {
       if (Date.now() - last > IDLE_MS) {
         void api.releaseClaims().catch(() => {}).finally(() => { setTimedOut(true); load(); });
         return;
       }
-      if (!force && document.hidden) return; // hidden: a hidden tab's timers are slowed, and coming back renews at once
       api.keepClaims().then((held) => {
         if (!latest.current.some((id) => !held.includes(id))) return;
         setTimedOut(true);
         load();
       }, () => {});
     };
-    const timer = window.setInterval(() => beat(false), BEAT_MS);
-    const back = () => { if (!document.hidden) beat(true); }; // back after a while: find out at once whether they lapsed
+    const timer = window.setInterval(beat, BEAT_MS);
+    const back = () => { if (!document.hidden) beat(); }; // back after a while: find out at once whether they lapsed
     document.addEventListener('visibilitychange', back);
     return () => {
       window.clearInterval(timer);

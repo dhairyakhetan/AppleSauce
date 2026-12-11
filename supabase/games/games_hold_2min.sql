@@ -101,10 +101,10 @@ begin
       and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending')), '[]');
 end $$;
 
--- ok check: each of the three now says 2 minutes and none says 15
-select p.proname, pg_get_functiondef(p.oid) like '%2 minutes%' as two_minutes, pg_get_functiondef(p.oid) not like '%15 minutes%' as no_fifteen
+commit;
+
+-- The check: it should say ok in all three rows.
+select p.proname as what, case when pg_get_functiondef(p.oid) like '%2 minutes%' and pg_get_functiondef(p.oid) not like '%15 minutes%' then 'ok' else 'STILL 15' end as result
 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'games' and p.proname in ('my_waiting', 'claim_batches', 'claims_keepalive')
 order by p.proname;
-
-commit;

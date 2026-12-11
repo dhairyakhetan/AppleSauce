@@ -198,13 +198,14 @@ describe('installing it', () => {
     const paste = readFileSync('supabase/games/games_hold_2min.sql', 'utf8');
     const old = await supabaseLike();
     await old.exec(installable().replace(/interval '2 minutes'/g, "interval '15 minutes'")); // as the live database is now
-    const check = paste.slice(paste.indexOf('select p.proname'), paste.indexOf('commit;'));
-    const rows = async () => (await old.query<Json>(check)).rows.map((r) => `${r.proname}: ${r.two_minutes && r.no_fifteen}`);
-    expect(await rows()).toEqual(['claim_batches: false', 'claims_keepalive: false', 'my_waiting: false']);
+    const check = paste.slice(paste.indexOf('select p.proname'));
+    const rows = async () => (await old.query<Json>(check)).rows.map((r) => `${r.what}: ${r.result}`);
+    expect(await rows()).toEqual(['claim_batches: STILL 15', 'claims_keepalive: STILL 15', 'my_waiting: STILL 15']);
     await old.exec(paste);
-    expect(await rows()).toEqual(['claim_batches: true', 'claims_keepalive: true', 'my_waiting: true']);
+    const ok = ['claim_batches: ok', 'claims_keepalive: ok', 'my_waiting: ok'];
+    expect(await rows()).toEqual(ok);
     await old.exec(paste); // safe to run again
-    expect(await rows()).toEqual(['claim_batches: true', 'claims_keepalive: true', 'my_waiting: true']);
+    expect(await rows()).toEqual(ok);
   }, 60_000);
 
   it('a second run stops at "create schema games", changing nothing', async () => {

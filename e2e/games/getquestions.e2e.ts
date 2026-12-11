@@ -92,6 +92,11 @@ test('the first time: the Details popup opens by itself, nothing is given until 
   const finished = page.getByRole('dialog', { name: 'No more ISC questions' });
   await expect(finished).toBeVisible();
   await expect(finished).toContainText('For Class 12 and below.');
+  // it grows in (with less motion it only fades): the games rule, not the site's usual rise
+  expect(await finished.evaluate((el) => getComputedStyle(el).animationName)).toBe('overlay-fade-in');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  expect(await finished.evaluate((el) => getComputedStyle(el).animationName)).toBe('games-grow-in');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await finished.getByRole('button', { name: 'Not now' }).click();
   await expect(finished).toHaveCount(0);
   await expect(batches(page)).toHaveCount(0);
@@ -238,6 +243,14 @@ test('5 minutes on the page with nothing touched gives the batches back and says
   // used now and then: still theirs after 8 minutes
   for (let i = 0; i < 4; i++) { await page.clock.runFor(2 * 60_000); await page.mouse.move(10 + i, 10); await page.keyboard.press('Shift'); }
   await expect(batches(page)).toHaveCount(2);
+  // another tab for 3 minutes (longer than the database's 2 minute hold): still renewed, so still theirs when they come back
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await page.clock.runFor(3 * 60_000);
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: false, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await page.keyboard.press('Shift');
+  await page.clock.runFor(60_000);
+  await expect(batches(page)).toHaveCount(2);
+  await expect(page.getByText(/Your batches went back/)).toHaveCount(0);
   // left alone for 5 minutes: given back
   await page.clock.runFor(6 * 60_000);
   await expect(page.getByText(/Your batches went back/)).toBeVisible();
