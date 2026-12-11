@@ -370,7 +370,10 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   `GamesDummy.tsx` (the tests keep the real rules). When the person's own board has nothing real left, Get questions makes "Dummy
   questions" batches (`DUMMY_BLOCKS` in `games-fake-api.ts`, 15 short questions such as "Dummy: unit differs", each tripping one
   note, the two "same answer" ones together, and "Dummy: made from memory" with its orange note) in their board, class and subjects (in turn): without end for Class 9 and
-  below, and four in all from Class 10 (`DUMMY_HIGH_MAX`), so the "No more" popup can be seen. Never on another board taken with Go to.
+  below, and four PER BOARD from Class 10 (`DUMMY_HIGH_MAX`), so the "No more" popup can be seen. A board taken with Go to gets its
+  own four too, and once nothing real is left the popup offers a board for the class that still has some (CBSE, and ICSE up to
+  Class 10 or ISC from Class 11), so Go to keeps working until every one is done, then "Try again later". (Before 11 December the
+  other board got none, so it ran dry after a batch or two and no Go to was offered.)
   The live site never makes anything up. Tests: `games-fake-api.test.ts` ("dummy page only"), `getquestions.e2e.ts`.
 - **Return all (11 December 2026):** in the "N batches to check" strip at the top of Waiting, one tap gives back EVERY batch the person
   holds (`release_claims`, which the live database already has), with no question asked (pressed Get questions by mistake, or not now).

@@ -27,6 +27,7 @@ async function approveEverything(page: Page) {
 const dismissLate = async (page: Page) => { if (await page.getByRole('dialog').first().waitFor({ timeout: 2500 }).then(() => true, () => false)) await page.keyboard.press('Escape'); };
 
 test('the first time: the Details popup opens by itself, nothing is given until Get questions, then a tour; their board first, another board on a yes', async ({ page }) => {
+  test.setTimeout(120_000); // many batches: their own board, then all of CBSE's
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page, '/games', true);
   const popup = page.getByRole('dialog', { name: 'Your details' });
@@ -103,12 +104,24 @@ test('the first time: the Details popup opens by itself, nothing is given until 
   await expect(batches(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Get questions' }).click();
   await expect(finished).toBeVisible();
-  // Go to CBSE?: that board's batches, and when they are done the next press says there is nothing more, with no board offered
+  // Go to CBSE?: that board's batches (its real ones, then its own four dummy ones), and when they are all done the next
+  // press says there is nothing more, with no board offered (ISC is finished, and ICSE stops at Class 10)
   await finished.getByRole('button', { name: 'Go to CBSE?' }).click();
   await expect(batches(page).first()).toBeVisible();
-  await approveEverything(page);
-  await page.getByRole('button', { name: 'Get questions' }).click();
   const ranOut = page.getByRole('dialog', { name: 'No more CBSE questions' });
+  const more = page.getByRole('button', { name: 'Yes, continue' }); // the 10th batch of the session is celebrated: carry on
+  let presses = 0;
+  while (presses < 8 && !(await ranOut.isVisible())) {
+    if (await more.isVisible()) { await more.click(); await expect(more).toHaveCount(0); continue; }
+    // settled: a batch on the page, or Get questions back (carrying on after the celebration fetches by itself)
+    await expect(batches(page).first().or(page.getByRole('button', { name: 'Get questions' })).or(more)).toBeVisible();
+    if (await more.isVisible()) continue;
+    if (await batches(page).count()) { await approveFirst(page); await page.waitForTimeout(300); continue; }
+    await page.getByRole('button', { name: 'Get questions' }).click();
+    await expect(batches(page).first().or(ranOut)).toBeVisible();
+    presses++;
+  }
+  expect(presses).toBeGreaterThanOrEqual(2); // the real CBSE batches, then dummy ones: it did not run dry at once
   await expect(ranOut).toBeVisible();
   await expect(ranOut).toContainText('For Class 12 and below. Try again later.');
   await expect(ranOut.getByRole('button', { name: /^Go to/ })).toHaveCount(0);

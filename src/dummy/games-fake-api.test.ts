@@ -283,6 +283,23 @@ describe('the dummy games database', () => {
     const high = await drain(10);
     expect(high.got).toBe(4);
     expect(high.r?.nextBoard).toBe('CBSE'); // then the popup offers a board that has some
+    // Go to: every board has its own four, and the popup keeps offering one until all are done
+    const api0 = createFakeGamesApi(false, true, false, true);
+    api0.setRole('admin');
+    const d12 = { board: 'ISC', grade: 12, subjects: [] as string[] };
+    const run = async (board: string, other: boolean) => {
+      let got = 0;
+      for (;;) {
+        const r = await api0.claimBatches({ ...d12, board }, 3, other);
+        if (!r.claimed.length) return { got, next: r.nextBoard };
+        got += r.claimed.length;
+        await api0.saveStatus((await api0.loadMine()).questions.filter((q) => q.status === 'pending').map((q) => q.id), 'approved', '');
+      }
+    };
+    const offered: string[] = [];
+    let at = await run('ISC', false);
+    while (at.next) { offered.push(at.next); const next = at.next; at = await run(next, true); expect(at.got).toBeGreaterThanOrEqual(4); }
+    expect(offered).toEqual(['CBSE']); // ISC is Class 11 and 12, so only CBSE; then "Try again later"
     // every dummy question trips exactly one "Please check" note (the two "same answer" ones trip theirs together)
     const api = createFakeGamesApi(false, true, false, true);
     api.setRole('admin');

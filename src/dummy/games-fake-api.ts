@@ -888,7 +888,7 @@ function seed(sample: boolean): State {
 
 /**
  * Dummy mode only: when the person's board has nothing real left, Get questions makes "Dummy questions" batches, so it never
- * runs out for Class 9 and below, and runs out after DUMMY_HIGH_MAX of them for Class 10 and up (to see the "run out" popup).
+ * runs out for Class 9 and below, and runs out after DUMMY_HIGH_MAX of them on each board for Class 10 and up (to see the "run out" popup and its "Go to").
  * Each question trips one "Please check" note and says which in its own words. The live site never does this.
  */
 const DUMMY_BLOCKS = `Q: Dummy: two answers
@@ -1080,7 +1080,9 @@ export function createFakeGamesApi(slow = true, sample = true, legacy = false, e
   let claims = new Map<string, { reviewer: string; at: number }>();
   const HOLD_MS = 2 * 60_000;
   /** Dummy questions batches made so far (dummy mode only). */
-  let dummyMade = 0;
+  let dummyIds = 0;
+  const dummyMade = new Map<string, number>(); // made-up batches given out, per board (lower case)
+  const madeOn = (board: string) => dummyMade.get(board) ?? 0;
   /** Signed in with a password: on the team or not, nothing counts until they sign in with Google or a link. */
   let password = false;
   const me = () => s.team.find((p) => p.email === DUMMY_ME.email) ?? null;
@@ -1366,10 +1368,11 @@ export function createFakeGamesApi(slow = true, sample = true, legacy = false, e
           .sort((x, y) => (other ? 0 : liked(y.qs) - liked(x.qs)) || (other ? top(x.qs) - top(y.qs) : top(y.qs) - top(x.qs)) || x.b.at.localeCompare(y.b.at))
           .slice(0, n - have);
         for (const { b } of fits) { claims.set(b.id, { reviewer: me, at: Date.now() }); claimed.push(b.id); }
-        // dummy mode: nothing real left on their board, so made-up "Dummy questions" batches, endless up to Class 9, four from Class 10
-        for (let i = 0; endless && !other && !fits.length && i < n && (d.grade <= 9 || dummyMade < DUMMY_HIGH_MAX); i++) {
-          const id = `D${String(++dummyMade).padStart(4, '0')}`;
-          const subject = d.subjects.length ? d.subjects[(dummyMade - 1) % d.subjects.length] : 'Dummy subject';
+        // dummy mode: nothing real left on this board, so made-up "Dummy questions" batches, endless up to Class 9, four per board from Class 10
+        for (let i = 0; endless && !fits.length && i < n && (d.grade <= 9 || madeOn(board) < DUMMY_HIGH_MAX); i++) {
+          const id = `D${String(++dummyIds).padStart(4, '0')}`;
+          dummyMade.set(board, madeOn(board) + 1);
+          const subject = d.subjects.length ? d.subjects[(dummyIds - 1) % d.subjects.length] : 'Dummy subject';
           s.batches.push({ id, at: new Date().toISOString() });
           format(DUMMY_BLOCKS).rows.forEach((r, k) => s.questions.push({
             ...r, board: d.board.trim(), class: d.grade, subject, chapter_no: null, chapter: 'Dummy questions', chapter_id: id, topic_no: 1, topic: 'Dummy questions', topic_id: `${id}T01`,
@@ -1384,6 +1387,8 @@ export function createFakeGamesApi(slow = true, sample = true, legacy = false, e
           const tally = new Map<string, number>();
           for (const { qs } of free) { const bd = qs[0].board; if (qs.every((q) => q.board === bd) && bd.toLowerCase() !== board) tally.set(bd, (tally.get(bd) ?? 0) + 1); }
           nextBoard = [...tally].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
+          // dummy mode: otherwise a board for their class (ICSE up to Class 10, ISC from 11) that still has made-up batches left
+          if (endless && !nextBoard) nextBoard = ['CBSE', d.grade <= 10 ? 'ICSE' : 'ISC'].find((bd) => bd.toLowerCase() !== board && madeOn(bd.toLowerCase()) < DUMMY_HIGH_MAX) ?? null;
         }
       }
       return { claimed, holding: mine().sort(), nextBoard: claimed.length ? null : nextBoard };
