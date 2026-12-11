@@ -19,6 +19,17 @@ to, so anything changed there stays changed.
 - Never run SQL that writes on the live database yourself. Give it to the user, rehearsed first inside a transaction
   that raises at the end, with a backup taken before it is run.
 
+## SQL the live database still needs: ONE file, `supabase/games/games_pending.sql` (owner, 11 December 2026)
+
+The live database is as it was at Shikshaq commit 5be81d8 (7 December 2026): nothing written since has been run. **Every new database
+change goes into `games_pending.sql`** (a new numbered, dated part, and a line in its list at the top), never into a separate paste file,
+and the file is sent to the owner after every change to it. It stays one transaction, safe to run twice, games schema only, no row
+changed, with "The check" after `commit;` (every row ok). `database.test.ts` ("games_pending.sql takes the live database...") installs
+`archive/install_as_live_20261207.sql` (install.sql at 5be81d8), runs the file twice and requires every games function, word for word,
+every column and every grant to equal a fresh `install.sql`: so a change to `install.sql` that is not also in the pending file fails it.
+Once the owner says it has been run, start the file again empty (and replace the archived "as live" copy with the install.sql of that
+day). The older separate files are in `supabase/games/archive/` (do not run them).
+
 ## The games team (`/games`)
 
 A staff team like the papers and teachers teams, for the revision games: people
@@ -365,8 +376,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
 - **Holds: 5 minutes on the page, 2 minutes closed (11 December 2026):** the page renews every 45 seconds while it is open (hidden
   tabs included; `BEAT_MS`), and gives the batches back itself after 5 minutes with no click, key, scroll or touch (`IDLE_MS`), saying
   "Your batches went back". Closing or reloading no longer gives them back at once: the database lets a hold go 2 minutes after the
-  last renewal, so a reload keeps them. That needs `supabase/games/games_hold_2min.sql` (run after games_update.sql and
-  games_skip_and_memory.sql; running either again puts it back to 15): it replaces `my_waiting`, `claim_batches` and
-  `claims_keepalive` with "15 minutes" changed to "2 minutes" and nothing else, and ends with a three-row check. `install.sql` says 2
-  minutes for new installs. Until it is run a closed page's batches go back after 15 minutes. Tests: `database.test.ts`
-  ("games_hold_2min.sql ...", and the lease test now at 2 minutes), `games-fake-api.test.ts`, `getquestions.e2e.ts` ("5 minutes").
+  last renewal, so a reload keeps them. That needs part 2 of `supabase/games/games_pending.sql` (below): `my_waiting`, `claim_batches`
+  and `claims_keepalive` with "15 minutes" changed to "2 minutes" and nothing else. `install.sql` and `games_update.sql` say 2 minutes
+  too. Until it is run a closed page's batches go back after 15 minutes. Tests: `database.test.ts` (the lease test, at 2 minutes),
+  `games-fake-api.test.ts`, `getquestions.e2e.ts` ("5 minutes").

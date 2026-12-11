@@ -194,18 +194,33 @@ describe('installing it', () => {
     expect((await old.query<Json>(`select count(*)::int n from games.claims`)).rows[0].n).toBe(0);
   }, 60_000);
 
-  it('games_hold_2min.sql turns a 15 minute hold into 2 minutes, changes nothing else, and can be run again', async () => {
-    const paste = readFileSync('supabase/games/games_hold_2min.sql', 'utf8');
-    const old = await supabaseLike();
-    await old.exec(installable().replace(/interval '2 minutes'/g, "interval '15 minutes'")); // as the live database is now
-    const check = paste.slice(paste.indexOf('select p.proname'));
-    const rows = async () => (await old.query<Json>(check)).rows.map((r) => `${r.what}: ${r.result}`);
-    expect(await rows()).toEqual(['claim_batches: STILL 15', 'claims_keepalive: STILL 15', 'my_waiting: STILL 15']);
-    await old.exec(paste);
-    const ok = ['claim_batches: ok', 'claims_keepalive: ok', 'my_waiting: ok'];
+  it('games_pending.sql takes the live database (as at 7 December) to exactly what install.sql makes today, says ok, and can be run again', async () => {
+    const paste = readFileSync('supabase/games/games_pending.sql', 'utf8');
+    const asLive = readFileSync('supabase/games/archive/install_as_live_20261207.sql', 'utf8')
+      .replace(`'games_install.moderator', '${MODERATOR}'`, "'games_install.moderator', 'mod@x.in'").replace("'games_install.dry_run', 'yes'", "'games_install.dry_run', 'no'");
+    const live = await supabaseLike();
+    await live.exec(asLive);
+    const check = paste.slice(paste.indexOf('select', paste.indexOf('-- The check:')));
+    const rows = async () => (await live.query<Json>(check)).rows.map((r) => `${r.what}: ${r.result}`);
+    const ok = ['column: ok', 'functions: ok', 'closed to signed-out: ok', 'holds last 2 minutes: ok'];
+    expect(await rows().catch(() => [])).not.toEqual(ok); // not there yet
+    await live.exec(paste);
     expect(await rows()).toEqual(ok);
-    await old.exec(paste); // safe to run again
+    await live.exec(paste); // safe to run again
     expect(await rows()).toEqual(ok);
+    // the same functions, word for word, and the same columns as a fresh install of today's install.sql
+    const fresh = await supabaseLike();
+    await fresh.exec(installable());
+    const shape = async (d: PGlite) => ({
+      functions: (await d.query<Json>(`select p.oid::regprocedure::text as name, pg_get_functiondef(p.oid) as def from pg_proc p where p.pronamespace = 'games'::regnamespace order by 1`)).rows,
+      columns: (await d.query<Json>(`select table_name, column_name, data_type, column_default, is_nullable from information_schema.columns where table_schema = 'games' order by 1, 2`)).rows,
+      anon: (await d.query<Json>(`select p.proname from pg_proc p where p.pronamespace = 'games'::regnamespace and has_function_privilege('authenticated', p.oid, 'EXECUTE') order by 1`)).rows,
+    });
+    const [a, b] = [await shape(live), await shape(fresh)];
+    expect(a.functions.map((f) => f.name)).toEqual(b.functions.map((f) => f.name));
+    for (const [i, f] of a.functions.entries()) expect(f.def, f.name as string).toBe(b.functions[i].def);
+    expect(a.columns).toEqual(b.columns);
+    expect(a.anon).toEqual(b.anon);
   }, 60_000);
 
   it('a second run stops at "create schema games", changing nothing', async () => {

@@ -57,7 +57,7 @@ const withWaiting = (b: Bank | null, mine: Bank): Bank => merge({ batches: b?.ba
 const restore = (b: Bank, qs: BankQuestion[]): Bank => ({ ...b, questions: b.questions.map((q) => qs.find((o) => o.id === q.id) ?? q) });
 
 /** Renewing a hold: every 45 seconds while the page is open; 5 minutes with nothing touched gives the batches back. Closed, the
- * database lets a hold go 2 minutes after the last renewal (15 until games_hold_2min.sql is run). */
+ * database lets a hold go 2 minutes after the last renewal (15 until games_pending.sql is run). */
 const BEAT_MS = 45_000;
 const IDLE_MS = 5 * 60_000;
 const TOUR_SEEN = 'games.approveTourSeen';
