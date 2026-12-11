@@ -712,6 +712,8 @@ const wordCount = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 const LETTER_ANSWER = /^(?:\(\s*[a-e]\s*\)|[a-e]\s*\)|option\s*\(?\s*[a-e]\s*\)?)\.?$/i;
 /** A question that asks for the one thing that is NOT something ("Which gas does not burn?"): outside multiple choice
  * many answers fit, and the crossword, matching and fill in the blank show no options. */
+/** (a question that asks for a name, "What do we call a substance that does not dissolve?", has one answer: left alone) */
+const NAMES_A_THING = /\b(?:call|called|known as|name of|term|word for|type of|kind of)\b/i;
 const ASKS_NOT = /^(?:which|what|who|where|name|identify|give|select|pick|choose)\b[^?]*?\b(not|never|except|cannot|can't|isn't|aren't|doesn't|don't|won't)\b/i;
 /** A choice that starts with a number: the number, then whatever unit follows ("9.8 m/s²", "-1.6 × 10^-19 C", "12"). */
 const NUMBER_FIRST = /^[-+−]?\d[\d.,]*(?:[/:]\d[\d.,]*)?(?:\s*[×x*]\s*10\s*\^?\s*[-−+]?\d+)?\s*(.*)$/i;
@@ -798,7 +800,7 @@ export function doubts(
     if (word) out.push(`This True/False statement says "${word}". Statements with that word are often true only sometimes, so check that the answer holds every time.`);
   }
   // a question that asks for what something is NOT: in the games without options, many answers fit
-  const not = !isTrueFalse(r.answer) ? r.question.match(ASKS_NOT)?.[1] : undefined;
+  const not = !isTrueFalse(r.answer) && !NAMES_A_THING.test(r.question) ? r.question.match(ASKS_NOT)?.[1] : undefined;
   if (not) out.push(`The question asks with "${not}". Without the options in front of them (the crossword, matching and fill in the blank show none) many answers can fit, so check that only "${r.answer}" is right, or ask it the other way round.`);
   // two questions under one topic with the same answer: often the same fact asked twice, and matching can't use both
   const where = (q: Partial<Pick<Row, 'chapter_id' | 'chapter' | 'topic_no'>>) => `${q.chapter_id ?? q.chapter ?? ''}\u0000${q.topic_no ?? ''}`;

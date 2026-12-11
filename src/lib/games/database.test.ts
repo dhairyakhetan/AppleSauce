@@ -194,6 +194,19 @@ describe('installing it', () => {
     expect((await old.query<Json>(`select count(*)::int n from games.claims`)).rows[0].n).toBe(0);
   }, 60_000);
 
+  it('games_hold_2min.sql turns a 15 minute hold into 2 minutes, changes nothing else, and can be run again', async () => {
+    const paste = readFileSync('supabase/games/games_hold_2min.sql', 'utf8');
+    const old = await supabaseLike();
+    await old.exec(installable().replace(/interval '2 minutes'/g, "interval '15 minutes'")); // as the live database is now
+    const check = paste.slice(paste.indexOf('select p.proname'), paste.indexOf('commit;'));
+    const rows = async () => (await old.query<Json>(check)).rows.map((r) => `${r.proname}: ${r.two_minutes && r.no_fifteen}`);
+    expect(await rows()).toEqual(['claim_batches: false', 'claims_keepalive: false', 'my_waiting: false']);
+    await old.exec(paste);
+    expect(await rows()).toEqual(['claim_batches: true', 'claims_keepalive: true', 'my_waiting: true']);
+    await old.exec(paste); // safe to run again
+    expect(await rows()).toEqual(['claim_batches: true', 'claims_keepalive: true', 'my_waiting: true']);
+  }, 60_000);
+
   it('a second run stops at "create schema games", changing nothing', async () => {
     expect(await failure(db, installable())).toMatch(/schema "games" already exists/);
     expect(await count('games.team where moderator')).toBe(1);
@@ -859,12 +872,12 @@ describe('Get questions: giving batches to reviewers', () => {
 
   it('a hold is a lease the page keeps renewing; one that lapses (tab closed, person away) can be taken by someone else', async () => {
     // renewing keeps it: still theirs a while after, and the hold's time moves on
-    await admin(`update games.claims set seen_at = now() - interval '14 minutes' where batch_id = '${batches.c12}'`);
+    await admin(`update games.claims set seen_at = now() - interval '90 seconds' where batch_id = '${batches.c12}'`);
     expect(await value('hod2@x.in', 'select games.claims_keepalive()')).toContain(batches.c12);
     expect((await admin(`select seen_at > now() - interval '1 minute' as fresh from games.claims where batch_id = '${batches.c12}'`))[0].fresh).toBe(true);
     expect((await claim('hod@x.in', 'CBSE', 12, ['English'], 1)).claimed).toEqual([]); // still held by hod2
-    // after 15 minutes without a renewal it lapses: it is no longer theirs, and renewing does not bring it back
-    await admin(`update games.claims set seen_at = now() - interval '16 minutes' where batch_id = '${batches.c12}'`);
+    // after 2 minutes without a renewal it lapses: it is no longer theirs, and renewing does not bring it back
+    await admin(`update games.claims set seen_at = now() - interval '3 minutes' where batch_id = '${batches.c12}'`);
     expect(await value('hod2@x.in', 'select games.claims_keepalive()')).not.toContain(batches.c12);
     expect((await value('hod2@x.in', 'select games.my_waiting()') as Json[]).filter((q) => q.batch_id === batches.c12)).toEqual([]);
     expect((await claim('hod@x.in', 'CBSE', 12, ['English'], 1)).claimed).toEqual([batches.c12]);

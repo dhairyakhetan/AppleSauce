@@ -71,24 +71,41 @@ test('the first time: the Details popup opens by itself, nothing is given until 
   await approveEverything(page);
   await expect(page.getByRole('heading', { name: /All checked/ })).toBeVisible();
 
-  // their board is finished: another board that has questions for them is offered; No leaves it there, and asking again asks again
+  // dummy mode: with nothing real left, "Dummy questions" batches come (four in all from Class 10, each question flagged)
   await page.getByRole('button', { name: 'Get questions' }).click();
-  const finished = page.getByRole('dialog', { name: 'The questions for ISC Class 12 and below are finished.' });
+  await expect(batches(page)).toHaveCount(3);
+  await expect(batches(page).first()).toContainText('Dummy questions');
+  await expect(batches(page).first().getByText('Please check:')).toHaveCount(14);
+  // Return batch gives one back at once, with no question asked
+  await batches(page).first().getByRole('button', { name: 'Return batch' }).click();
+  await expect(batches(page)).toHaveCount(2);
+  await approveEverything(page);
+  // the returned one can come back: the next press gives it again, and the one after the fourth and last
+  for (let press = 0; press < 2; press++) {
+    await page.getByRole('button', { name: 'Get questions' }).click();
+    await expect(batches(page)).toHaveCount(1);
+    await approveEverything(page);
+  }
+
+  // their board is finished: one short popup offers the board that has some; Not now leaves it there, and asking again asks again
+  await page.getByRole('button', { name: 'Get questions' }).click();
+  const finished = page.getByRole('dialog', { name: 'No more ISC questions' });
   await expect(finished).toBeVisible();
-  await expect(finished).toContainText('Would you like to check CBSE Class 12 and below?');
-  await finished.getByRole('button', { name: 'No, leave' }).click();
+  await expect(finished).toContainText('For Class 12 and below.');
+  await finished.getByRole('button', { name: 'Not now' }).click();
   await expect(finished).toHaveCount(0);
   await expect(batches(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Get questions' }).click();
   await expect(finished).toBeVisible();
-  // Yes: that board's batches, and when they are done the next press says there is nothing more, with no further question
-  await finished.getByRole('button', { name: 'Yes, continue' }).click();
+  // Go to CBSE?: that board's batches, and when they are done the next press says there is nothing more, with no board offered
+  await finished.getByRole('button', { name: 'Go to CBSE?' }).click();
   await expect(batches(page).first()).toBeVisible();
   await approveEverything(page);
   await page.getByRole('button', { name: 'Get questions' }).click();
-  const ranOut = page.getByRole('dialog', { name: "You've run out of questions for CBSE Class 12 and below" });
+  const ranOut = page.getByRole('dialog', { name: 'No more CBSE questions' });
   await expect(ranOut).toBeVisible();
-  await expect(finished).toHaveCount(0);
+  await expect(ranOut).toContainText('For Class 12 and below. Try again later.');
+  await expect(ranOut.getByRole('button', { name: /^Go to/ })).toHaveCount(0);
   // Change details opens Your details; closing it leaves the empty page
   await ranOut.getByRole('button', { name: 'Change details' }).click();
   await expect(ranOut).toHaveCount(0);
@@ -101,7 +118,7 @@ test('the first time: the Details popup opens by itself, nothing is given until 
   await expect(ranOut).toBeVisible();
   await ranOut.getByRole('button', { name: 'OK' }).click();
   await expect(ranOut).toHaveCount(0);
-  await expect(page.getByText(/run out of questions/)).toHaveCount(0);
+  await expect(page.getByText(/No more/)).toHaveCount(0);
 
   // what they approved is theirs alone, under Approved
   await page.getByRole('tab', { name: 'Approved', exact: true }).click();
@@ -119,13 +136,20 @@ test('the first time: the Details popup opens by itself, nothing is given until 
   await expect(popup).toHaveCount(0);
 });
 
-test('a class 9 student gets all of their board in class 9 and below, never above', async ({ page }) => {
+test('a class 9 student gets all of their board in class 9 and below, never above, and in dummy mode never runs out', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'CBSE', grade: 9, subjects: [] })));
   await open(page, '/games');
   await page.getByRole('button', { name: 'Get questions' }).click();
   await expect(batches(page)).toHaveCount(2); // the class 9 and the class 7 batch of CBSE; the ISC class 12 one is never shown
   await expect(page.locator('body')).not.toContainText('Class 12');
+  for (let round = 0; round < 3; round++) {
+    await approveEverything(page);
+    await page.getByRole('button', { name: 'Get questions' }).click();
+    await expect(batches(page)).toHaveCount(3);
+    await expect(batches(page).first()).toContainText('Dummy questions');
+  }
+  await expect(page.getByRole('dialog', { name: /No more/ })).toHaveCount(0);
 });
 
 test('pressing Get questions before there are details asks for them in the popup, then goes on', async ({ page }) => {
@@ -202,4 +226,21 @@ test('a session ends after an hour with nothing checked: the count starts again'
   await approveFirst(page);
   await page.waitForTimeout(1200);
   await expect(page.getByRole('dialog', { name: /in one session/ })).toHaveCount(0);
+});
+
+test('5 minutes on the page with nothing touched gives the batches back and says so; touching it keeps them', async ({ page }) => {
+  await page.clock.install();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'CBSE', grade: 9, subjects: [] })));
+  await open(page, '/games');
+  await page.getByRole('button', { name: 'Get questions' }).click();
+  await expect(batches(page)).toHaveCount(2);
+  // used now and then: still theirs after 8 minutes
+  for (let i = 0; i < 4; i++) { await page.clock.runFor(2 * 60_000); await page.mouse.move(10 + i, 10); await page.keyboard.press('Shift'); }
+  await expect(batches(page)).toHaveCount(2);
+  // left alone for 5 minutes: given back
+  await page.clock.runFor(6 * 60_000);
+  await expect(page.getByText(/Your batches went back/)).toBeVisible();
+  await expect(batches(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Get questions' })).toBeVisible();
 });

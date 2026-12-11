@@ -657,7 +657,7 @@ begin
     from games.claims c
     join games.batches b on b.batch_id = c.batch_id
     join games.questions q on q.batch_id = c.batch_id and q.status = 'pending'
-    where c.reviewer = games.proven_email() and c.seen_at > now() - interval '15 minutes'
+    where c.reviewer = games.proven_email() and c.seen_at > now() - interval '2 minutes'
   );
 end $$;
 
@@ -1134,8 +1134,8 @@ end $$;
 -- ---------------------------------------------------------------- checking batches: who has which
 
 -- "Get questions": the batches a reviewer was given. One row per batch while somebody holds it, and the primary key is
--- what keeps two people from ever holding the same one. A hold is a lease: it lasts 15 minutes from `seen_at`, and the
--- page renews it every couple of minutes while the person is there and working (claims_keepalive). Close the tab or
+-- what keeps two people from ever holding the same one. A hold is a lease: it lasts 2 minutes from `seen_at`, and the
+-- page renews it every 45 seconds while it is open (giving it back itself after 5 minutes with nothing touched) (claims_keepalive). Close the tab or
 -- walk away and it lapses, and the batch can be given to someone else; the questions in it are still waiting, untouched.
 -- A hold also ends when nothing in the batch is waiting.
 create table games.claims (
@@ -1183,7 +1183,7 @@ begin
   if btrim(coalesce(p_board, '')) = '' then raise exception 'Pick your board first.'; end if;
   perform pg_advisory_xact_lock(hashtext('games.claim_batches'));
   select count(*) into have from games.claims c
-  where c.reviewer = me and c.seen_at > now() - interval '15 minutes'
+  where c.reviewer = me and c.seen_at > now() - interval '2 minutes'
     and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending');
   -- only when everything they were given is decided: while a batch of theirs still has questions waiting, nothing more is given
   if have = 0 then
@@ -1192,7 +1192,7 @@ begin
       from games.batches b
       join games.questions q on q.batch_id = b.batch_id and q.status = 'pending'
       left join games.claims c on c.batch_id = b.batch_id
-      where b.teacher_email <> me and b.batch_id <> all(skips) and (c.batch_id is null or c.seen_at <= now() - interval '15 minutes')
+      where b.teacher_email <> me and b.batch_id <> all(skips) and (c.batch_id is null or c.seen_at <= now() - interval '2 minutes')
       group by b.batch_id, b.sent_at
       having bool_and(lower(q.board) = lower(btrim(p_board))) and bool_and(q.class <= p_grade)
       order by case when other then 0 else (count(*) filter (where q.subject = any(subs)))::numeric / count(*) end desc,
@@ -1201,7 +1201,7 @@ begin
     ), took as (
       insert into games.claims (batch_id, reviewer) select f.batch_id, me from free f
       on conflict (batch_id) do update set reviewer = excluded.reviewer, claimed_at = now(), seen_at = now()
-        where games.claims.seen_at <= now() - interval '15 minutes'
+        where games.claims.seen_at <= now() - interval '2 minutes'
       returning batch_id
     ), logged as (
       insert into games.claim_log (reviewer, batch_id, questions, board, grade, subjects)
@@ -1216,7 +1216,7 @@ begin
         from games.batches b
         join games.questions q on q.batch_id = b.batch_id and q.status = 'pending'
         left join games.claims c on c.batch_id = b.batch_id
-        where b.teacher_email <> me and b.batch_id <> all(skips) and (c.batch_id is null or c.seen_at <= now() - interval '15 minutes')
+        where b.teacher_email <> me and b.batch_id <> all(skips) and (c.batch_id is null or c.seen_at <= now() - interval '2 minutes')
         group by b.batch_id
         having count(distinct lower(q.board)) = 1 and bool_and(q.class <= p_grade) and bool_and(lower(q.board) <> lower(btrim(p_board)))
       ) f group by f.board order by count(*) desc, f.board limit 1;
@@ -1224,7 +1224,7 @@ begin
   end if;
   return jsonb_build_object('claimed', to_jsonb(got), 'holding', coalesce((
     select jsonb_agg(c.batch_id order by c.claimed_at, c.batch_id) from games.claims c
-    where c.reviewer = me and c.seen_at > now() - interval '15 minutes'
+    where c.reviewer = me and c.seen_at > now() - interval '2 minutes'
       and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending')), '[]'), 'next_board', to_jsonb(nxt));
 end $$;
 
@@ -1238,11 +1238,11 @@ begin
   if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
   -- a hold is renewed for at most 3 hours in all: leaving the page open and doing nothing can't keep batches from everyone else for good
   update games.claims c set seen_at = now()
-  where c.reviewer = me and c.seen_at > now() - interval '15 minutes' and c.claimed_at > now() - interval '3 hours'
+  where c.reviewer = me and c.seen_at > now() - interval '2 minutes' and c.claimed_at > now() - interval '3 hours'
     and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending');
   return coalesce((
     select jsonb_agg(c.batch_id order by c.claimed_at, c.batch_id) from games.claims c
-    where c.reviewer = me and c.seen_at > now() - interval '15 minutes'
+    where c.reviewer = me and c.seen_at > now() - interval '2 minutes'
       and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending')), '[]');
 end $$;
 

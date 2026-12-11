@@ -807,7 +807,7 @@ describe('what the page is unsure of goes to the HoD, without stopping the quest
     expect(read(block('Name the metal that cannot be cut with a knife', 'Iron', 'Sodium; Potassium; Lithium', 'Unlike sodium, ___ cannot be cut with a knife.')).doubts).toEqual([note('cannot', 'Iron')]);
     expect(read(block('Which of the planets is NOT a gas giant', 'Mars', 'Jupiter; Saturn; Neptune', 'The rocky planet among them is ___ in the list.')).doubts).toEqual([note('NOT', 'Mars')]);
     // near misses: a why or how question, "knot" and "non-metal", no "not" at all, and a True/False statement
-    for (const q of ['Why does ice not sink in water', 'Which knot holds best under load', 'Name a non-metal that conducts electricity', 'Which metal is most reactive']) {
+    for (const q of ['What do we call a substance that does not dissolve in water', 'What are organisms that cannot be seen with the naked eye called', 'Name the type of reaction in which heat is not given out', 'Why does ice not sink in water', 'Which knot holds best under load', 'Name a non-metal that conducts electricity', 'Which metal is most reactive']) {
       expect(read(block(q, 'Graphite', 'Sulphur; Iodine; Phosphorus', 'The odd one out here is ___ in fact.')).doubts.filter((d) => /asks with/.test(d)), q).toEqual([]);
     }
     expect(doubts(format(`${head}Q: Iron does not rust in dry air\nA: True\nLevel: easy`).rows[0])).toEqual([]);

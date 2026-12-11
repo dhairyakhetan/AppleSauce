@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, ChevronDown, Copy, Download, Inbox, Loader2, SkipForward, SlidersHorizontal } from 'lucide-react';
+import { Check, ChevronDown, Copy, Download, Inbox, Loader2, SkipForward, SlidersHorizontal, Undo2 } from 'lucide-react';
 import { nextTabKey } from '@/components/admin/AdminTabs';
 import { APPROVED_PAGE, type GamesApi } from '@/lib/games/api';
 import { setStatus, toCSV, toJSON, type Bank, type BankQuestion, type Batch, type ListChapter, type ReviewerDetails, type Status } from '@/lib/games/rows';
@@ -56,9 +56,10 @@ const withWaiting = (b: Bank | null, mine: Bank): Bank => merge({ batches: b?.ba
 /** Puts these questions back as they were. */
 const restore = (b: Bank, qs: BankQuestion[]): Bank => ({ ...b, questions: b.questions.map((q) => qs.find((o) => o.id === q.id) ?? q) });
 
-/** Renewing a hold: every 2 minutes while the page is visible and was used in the last 10; the database lets a hold go after 15 without. */
-const BEAT_MS = 2 * 60_000;
-const IDLE_MS = 10 * 60_000;
+/** Renewing a hold: every 45 seconds while the page is open; 5 minutes with nothing touched gives the batches back. Closed, the
+ * database lets a hold go 2 minutes after the last renewal (15 until games_hold_2min.sql is run). */
+const BEAT_MS = 45_000;
+const IDLE_MS = 5 * 60_000;
 const TOUR_SEEN = 'games.approveTourSeen';
 const DETAILS_ASKED = 'games.detailsAsked';
 const flag = (key: string) => { try { return !!localStorage.getItem(key); } catch { return false; } };
@@ -122,15 +123,12 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
   const wantGet = useRef(false);
   /** Their board has nothing more (up to their class) and they said yes to another board: it is tried after their own each time, until they close the page. */
   const [asBoard, setAsBoard] = useState<string | null>(null);
-  /** Their board is finished: asking whether to check another board that has questions for them (which one finished, which is offered, and their details). */
-  const [finished, setFinished] = useState<{ board: string; next: string; d: ReviewerDetails } | null>(null);
-  /** Nothing left for them on any board (their class and below): said in a popup, with a way to change their details. */
-  const [ranOut, setRanOut] = useState<{ board: string; grade: string } | null>(null);
+  /** Nothing left on this board for their class and below: one popup, offering the other board that has some (`next`), or saying so. */
+  const [finished, setFinished] = useState<{ board: string; next: string | null; d: ReviewerDetails } | null>(null);
   /** Batches checked this session; at every MILESTONE a celebration asks whether to go on (`celebrate` is the number it says). */
   const checked = useRef(readChecked());
   const [celebrate, setCelebrate] = useState<number | null>(null);
   const shownFinished = useLatch(finished);
-  const shownRanOut = useLatch(ranOut);
   const shownCelebrate = useLatch(celebrate);
   // the milestone is felt as well as seen: one short double buzz on phones, on the same frame the medal and confetti appear
   useEffect(() => { if (celebrate !== null) navigator.vibrate?.([14, 60, 22]); }, [celebrate]);
@@ -158,8 +156,8 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
   }, [api, noUpdate]);
   useEffect(load, [load]);
 
-  // Renew the person's hold while they are here and working; let it go when they are not (tab hidden or untouched for a while):
-  // the batches then go back to the pool, and the person is told to fetch again. Closing the tab gives them back at once when it can.
+  // Renew the person's hold while the page is open; 5 minutes with nothing touched gives the batches back at once, and the person is
+  // told to fetch again. A closed page stops renewing, so the database lets them go 2 minutes later (a reload in between keeps them).
   const holding = waitingBatches.length > 0;
   useEffect(() => {
     if (!holding || noUpdate) return;
@@ -168,7 +166,11 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
     const events = ['pointerdown', 'keydown', 'scroll', 'touchstart'] as const;
     for (const e of events) window.addEventListener(e, touch, { passive: true });
     const beat = (force: boolean) => {
-      if (!force && (document.hidden || Date.now() - last > IDLE_MS)) return;
+      if (Date.now() - last > IDLE_MS) {
+        void api.releaseClaims().catch(() => {}).finally(() => { setTimedOut(true); load(); });
+        return;
+      }
+      if (!force && document.hidden) return; // hidden: a hidden tab's timers are slowed, and coming back renews at once
       api.keepClaims().then((held) => {
         if (!latest.current.some((id) => !held.includes(id))) return;
         setTimedOut(true);
@@ -178,13 +180,10 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
     const timer = window.setInterval(() => beat(false), BEAT_MS);
     const back = () => { if (!document.hidden) beat(true); }; // back after a while: find out at once whether they lapsed
     document.addEventListener('visibilitychange', back);
-    const leave = () => { void api.releaseClaims().catch(() => {}); };
-    window.addEventListener('pagehide', leave);
     return () => {
       window.clearInterval(timer);
       for (const e of events) window.removeEventListener(e, touch);
       document.removeEventListener('visibilitychange', back);
-      window.removeEventListener('pagehide', leave);
     };
   }, [holding, noUpdate, api, load]);
 
@@ -253,8 +252,7 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
         if (r.claimed.length) return; // given: they are on the page, which says so
         if (r.holding.length) { setGotNote(`You still have ${plural(r.holding.length, 'batch', 'batches')} to check. Get questions comes back when ${r.holding.length === 1 ? 'it is' : 'they are'} all decided.`); return; }
         // nothing for them on this board: another board that has questions for them is offered, or it is said that there are none
-        if (r.nextBoard) setFinished({ board, next: r.nextBoard, d });
-        else setRanOut({ board, grade: String(d.grade) });
+        setFinished({ board, next: r.nextBoard, d });
       }, (e: Error) => {
         setSaveError(/claim_batches|does not exist|schema cache/i.test(e.message) ? "Get questions isn't set up on the database yet. Ask the moderator to run its SQL file." : e.message);
       }).finally(() => setGetting(false));
@@ -358,6 +356,14 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
       setBank((b) => b && { ...b, questions: b.questions.filter((q) => !(q.batch === id && q.status === 'pending')) });
       setGotNote(`Skipped. It goes to someone else, and you won't be given it again for ${SKIP_DAYS / 7} weeks.`);
     }, (e: Error) => setSaveError(`Couldn't skip that batch: ${e.message}`));
+  };
+  /** Gives a batch back with no questions asked (pressed by mistake, or not wanted now): it can come back to them later. */
+  const doReturn = (id: string) => {
+    setSaveError('');
+    api.skipBatch(id).then(() => {
+      setBank((b) => b && { ...b, questions: b.questions.filter((q) => !(q.batch === id && q.status === 'pending')) });
+      setGotNote('Returned.');
+    }, (e: Error) => setSaveError(`Couldn't return that batch: ${e.message}`));
   };
   const copyBatch = async (batch: string, qs: BankQuestion[]) => {
     if (!(await copyText(asText(qs)))) { setSaveError("Couldn't copy the batch. Select the questions and copy them instead."); return; }
@@ -470,30 +476,24 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
       </Dialog>
       {tour && <Tour steps={APPROVE_TOUR} label="What each button does" onClose={closeTour} />}
 
-      {/* their own class is finished: go on with the classes below it, or leave it there */}
+      {/* nothing left on this board for their class and below: go to the board that has some, or leave it there (it grows in) */}
       <Dialog open={!!finished} onOpenChange={(o) => { if (!o) setFinished(null); }}>
-        <DialogContent className="max-w-md rounded-2xl bg-card">
-          <DialogTitle className="pr-8">The questions for {shownFinished?.board} Class {shownFinished?.d.grade} and below are finished.</DialogTitle>
-          <DialogDescription>Would you like to check {shownFinished?.next} Class {shownFinished?.d.grade} and below? You start with its lowest classes and are never given a class above yours.</DialogDescription>
+        <DialogContent className="games-grow max-w-sm rounded-2xl bg-card text-center">
+          <div aria-hidden className="mx-auto grid size-14 place-items-center rounded-full bg-mint-solid text-[#06210F]"><Check className="size-7" strokeWidth={2.5} /></div>
+          <DialogTitle className="pr-0 text-xl">No more {shownFinished?.board} questions</DialogTitle>
+          <DialogDescription>For Class {shownFinished?.d.grade} and below.{shownFinished?.next ? '' : ' Try again later.'}</DialogDescription>
           <div className="flex flex-col gap-2 sm:flex-row-reverse">
-            <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => { const f = finished; setFinished(null); if (f) { setAsBoard(f.next); runClaim(f.d, f.next); } }}>Yes, continue</button>
-            <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => setFinished(null)}>No, leave</button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* nothing left on any board for their class and below: said once, in a popup, not left on the page */}
-      <Dialog open={!!ranOut} onOpenChange={(o) => { if (!o) setRanOut(null); }}>
-        <DialogContent className="max-w-md rounded-2xl bg-card text-center">
-          <div aria-hidden className="mx-auto grid size-16 place-items-center rounded-full bg-mint-solid text-[#06210F] shadow-sm motion-safe:animate-pop"><Check className="size-8" strokeWidth={2.5} /></div>
-          <DialogTitle className="pr-0 text-xl">You've run out of questions for {shownRanOut?.board} Class {shownRanOut?.grade} and below</DialogTitle>
-          <DialogDescription>
-            No other board has questions for your class right now either. New batches come in as the team writes them, so try again later, or change your details to check other classes or subjects.
-          </DialogDescription>
-          <div className="flex flex-col gap-2 sm:flex-row-reverse">
-            <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => setRanOut(null)}>OK</button>
-            <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')}
-              onClick={() => { setRanOut(null); wantGet.current = true; setDetailsOpen(true); }}>Change details</button>
+            {shownFinished?.next ? (
+              <>
+                <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => { const f = finished; setFinished(null); if (f?.next) { setAsBoard(f.next); runClaim(f.d, f.next); } }}>Go to {shownFinished.next}?</button>
+                <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => setFinished(null)}>Not now</button>
+              </>
+            ) : (
+              <>
+                <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => setFinished(null)}>OK</button>
+                <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => { setFinished(null); wantGet.current = true; setDetailsOpen(true); }}>Change details</button>
+              </>
+            )}
           </div>
         </DialogContent>
       </Dialog>
@@ -567,6 +567,11 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
                     {canSkip && skipAsk !== b.id && back?.where !== `batch:${b.id}` && (
                       <button type="button" className={chip('card')} onClick={() => setSkipAsk(b.id)} title="Don't know this topic? Give the batch back for someone else">
                         <SkipForward aria-hidden /> Skip batch
+                      </button>
+                    )}
+                    {canSkip && back?.where !== `batch:${b.id}` && (
+                      <button type="button" className={chip('card')} onClick={() => doReturn(b.id)} title="Give it back for now">
+                        <Undo2 aria-hidden /> Return batch
                       </button>
                     )}
                     {back?.where !== `batch:${b.id}` && (

@@ -7,7 +7,7 @@ import SAMPLE_JSON from '@/dummy/games-sample-chapters.json?raw';
 import { sameName } from '@/lib/games/catalog';
 import { checkList } from '@/lib/games/catalog';
 import { GAME_TYPES, makeGame } from '@/lib/games/engine';
-import { format } from '@/lib/games/format';
+import { doubts, format } from '@/lib/games/format';
 import { addChapter, addTopic, changeCount, chaptersOf, deleteChapter, draftOf, readBulk, renameChapter, renumberChapter, setOpen, toSave, type DraftChapter } from '@/lib/games/list-draft';
 import type { AdminChapter } from '@/lib/games/rows';
 
@@ -264,18 +264,50 @@ describe('the dummy games database', () => {
     expect(up).toEqual([...up].sort((a, b) => a - b));
   });
 
-  it('a hold is a 15 minute lease: renewed while the page keeps asking, gone when it lapses, and given back at once on request', async () => {
+  it('dummy page only: "Dummy questions" batches never run out for Class 9 and below, and run out after 4 from Class 10', async () => {
+    const drain = async (grade: number) => {
+      const api = createFakeGamesApi(false, true, false, true);
+      api.setRole('admin');
+      let got = 0;
+      for (let press = 0; press < 8; press++) {
+        const r = await api.claimBatches({ board: 'Dummyboard', grade, subjects: ['Physics'] }, 3);
+        if (!r.claimed.length) return { got, r };
+        got += r.claimed.length;
+        const mine = await api.loadMine();
+        expect(mine.questions.every((q) => q.chapter === 'Dummy questions' && q.class === grade && q.subject === 'Physics')).toBe(true);
+        await api.saveStatus(mine.questions.map((q) => q.id), 'approved', '');
+      }
+      return { got, r: null };
+    };
+    expect((await drain(9)).got).toBe(24); // eight presses, three each, and still going
+    const high = await drain(10);
+    expect(high.got).toBe(4);
+    expect(high.r?.nextBoard).toBe('CBSE'); // then the popup offers a board that has some
+    // every dummy question trips exactly one "Please check" note (the two "same answer" ones trip theirs together)
+    const api = createFakeGamesApi(false, true, false, true);
+    api.setRole('admin');
+    await api.claimBatches({ board: 'X', grade: 5, subjects: [] }, 1);
+    const qs = (await api.loadMine()).questions;
+    expect(qs.length).toBe(14);
+    for (const q of qs) expect(doubts(q, qs), q.question).toHaveLength(1);
+    // without `endless` (the tests and the real rules) nothing is made up
+    const plain = createFakeGamesApi(false, true);
+    plain.setRole('admin');
+    expect((await plain.claimBatches({ board: 'X', grade: 5, subjects: [] }, 3)).claimed).toEqual([]);
+  });
+
+  it('a hold is a 2 minute lease: renewed while the page keeps asking, gone when it lapses, and given back at once on request', async () => {
     const api = createFakeGamesApi(false, true);
     api.setRole('admin');
     const got = await api.claimBatches({ board: 'ISC', grade: 12, subjects: ['Physics'] }, 1);
     expect(got.claimed).toHaveLength(1);
-    // renewing keeps it: still held after 14 minutes, and the clock starts again
-    api.ageClaims(14 * 60_000);
+    // renewing keeps it: still held after 90 seconds, and the clock starts again
+    api.ageClaims(90_000);
     expect(await api.keepClaims()).toEqual(got.claimed);
-    api.ageClaims(14 * 60_000);
+    api.ageClaims(90_000);
     expect(await api.keepClaims()).toEqual(got.claimed);
-    // left alone for 16 minutes it lapses: no longer held, renewing does not bring it back, and it can be given again
-    api.ageClaims(16 * 60_000);
+    // left alone for 3 minutes it lapses: no longer held, renewing does not bring it back, and it can be given again
+    api.ageClaims(3 * 60_000);
     expect(await api.keepClaims()).toEqual([]);
     expect((await api.loadMine()).questions).toEqual([]);
     expect((await api.claimBatches({ board: 'ISC', grade: 12, subjects: ['Physics'] }, 1)).claimed).toEqual(got.claimed);

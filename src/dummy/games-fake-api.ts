@@ -886,6 +886,68 @@ function seed(sample: boolean): State {
   return s;
 }
 
+/**
+ * Dummy mode only: when the person's board has nothing real left, Get questions makes "Dummy questions" batches, so it never
+ * runs out for Class 9 and below, and runs out after DUMMY_HIGH_MAX of them for Class 10 and up (to see the "run out" popup).
+ * Each question trips one "Please check" note and says which in its own words. The live site never does this.
+ */
+const DUMMY_BLOCKS = `Q: Dummy: two answers
+A: Red or blue
+Wrong: Pink or green; Black or grey; Tan or teal
+
+Q: Dummy: full stop
+A: Cat.
+Wrong: Dog; Cow; Pig
+
+Q: Dummy: long answer
+A: A very long answer here
+Wrong: One; Two; Six
+
+Q: Dummy: × and x
+A: 2 × 3
+Wrong: 2 x 4; 3 x 3; 4 x 2
+
+Q: Dummy: option holds answer
+A: Salt
+Wrong: Rock salt; Sugar; Sand
+
+Q: Dummy: this is always true
+A: True
+
+Q: Dummy: unit differs
+A: 6 V
+Wrong: 6 A; 2 A; 1 A
+
+Q: Dummy: capital differs
+A: Apple
+Wrong: mango; grape; lemon
+
+Q: Dummy: option letter
+A: Option B
+Wrong: Option A; Option C; Option D
+
+Q: Which dummy is not red
+A: Blue
+Wrong: Red; Crimson; Scarlet
+
+Q: Dummy: city in the map
+A: Pune
+Wrong: Goa; Agra; Ooty
+
+Q: Dummy: word twice
+A: Becomes big
+Fill: It becomes ___ now.
+Wrong: Small; Tiny; Short
+
+Q: Dummy: same answer one
+A: Seven
+Wrong: Six; Five; Four
+
+Q: Dummy: same answer two
+A: Seven
+Wrong: Two; Nine; Ten`;
+const DUMMY_HIGH_MAX = 4;
+
 /** Adds rows as one batch, by the database's rules. */
 function add(s: State, rows: Row[], who: { email: string; name: string }, at = new Date().toISOString()) {
   const day = indiaDay(at);
@@ -1005,12 +1067,15 @@ export type FakeGamesApi = GamesApi & {
 /** `slow`: each call takes a moment, like the real database, so loading states show (tests pass false). */
 /** `sample`: start with the sample list of chapters around the made-up ones (dummy mode), or the made-up ones only (tests). */
 /** `legacy`: a database that hasn't had games_update.sql: no Get questions, everything waiting is shown (HoDs and admins only), no team numbers. */
-export function createFakeGamesApi(slow = true, sample = true, legacy = false): FakeGamesApi {
+/** `endless`: the dummy page's own Get questions, which makes "Dummy questions" batches when a board has nothing real left (DUMMY_BLOCKS). */
+export function createFakeGamesApi(slow = true, sample = true, legacy = false, endless = false): FakeGamesApi {
   const wait = (ms = 250) => (slow ? new Promise((done) => setTimeout(done, ms)) : Promise.resolve());
   let s = seed(sample);
   /** Get questions: who holds which batch (by email, with when it was last seen), as the database's claims table does: a 15 minute lease. */
   let claims = new Map<string, { reviewer: string; at: number }>();
-  const HOLD_MS = 15 * 60_000;
+  const HOLD_MS = 2 * 60_000;
+  /** Dummy questions batches made so far (dummy mode only). */
+  let dummyMade = 0;
   /** Signed in with a password: on the team or not, nothing counts until they sign in with Google or a link. */
   let password = false;
   const me = () => s.team.find((p) => p.email === DUMMY_ME.email) ?? null;
@@ -1296,7 +1361,20 @@ export function createFakeGamesApi(slow = true, sample = true, legacy = false): 
           .sort((x, y) => (other ? 0 : liked(y.qs) - liked(x.qs)) || (other ? top(x.qs) - top(y.qs) : top(y.qs) - top(x.qs)) || x.b.at.localeCompare(y.b.at))
           .slice(0, n - have);
         for (const { b } of fits) { claims.set(b.id, { reviewer: me, at: Date.now() }); claimed.push(b.id); }
-        if (!fits.length) {
+        // dummy mode: nothing real left on their board, so made-up "Dummy questions" batches, endless up to Class 9, four from Class 10
+        for (let i = 0; endless && !other && !fits.length && i < n && (d.grade <= 9 || dummyMade < DUMMY_HIGH_MAX); i++) {
+          const id = `D${String(++dummyMade).padStart(4, '0')}`;
+          const subject = d.subjects.length ? d.subjects[(dummyMade - 1) % d.subjects.length] : 'Dummy subject';
+          s.batches.push({ id, at: new Date().toISOString() });
+          format(DUMMY_BLOCKS).rows.forEach((r, k) => s.questions.push({
+            ...r, board: d.board.trim(), class: d.grade, subject, chapter_no: null, chapter: 'Dummy questions', chapter_id: id, topic_no: 1, topic: 'Dummy questions', topic_id: `${id}T01`,
+            question_no: k + 1, line: 0, end: undefined, under: undefined, id: `${id}Q${pad2(k + 1)}`, batch: id, status: 'pending', note: '', reviewedAt: null,
+            teacherEmail: MEERA.email, reviewedBy: null,
+          }));
+          claims.set(id, { reviewer: me, at: Date.now() });
+          claimed.push(id);
+        }
+        if (!claimed.length) {
           // nothing on this board: the other board with the most batches for them is offered
           const tally = new Map<string, number>();
           for (const { qs } of free) { const bd = qs[0].board; if (qs.every((q) => q.board === bd) && bd.toLowerCase() !== board) tally.set(bd, (tally.get(bd) ?? 0) + 1); }
