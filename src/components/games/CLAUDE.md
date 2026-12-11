@@ -120,7 +120,17 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   doesn't fit the gap (`fillGap`: the word before the ___ is the answer's first word, or the word after it is in the
   answer), an answer much longer than every wrong option, an answer and options that write × and x (or ² and ^)
   differently, a True/False statement with "always", "never" or "only", and two questions in one topic with the same
-  answer (`doubts(r, others)`, with the batch or the Questions box as `others`). These don't stop a question: Write questions shows "Sent with
+  answer (`doubts(r, others)`, with the batch or the Questions box as `others`). **Added 11 December 2026:** an answer whose unit no wrong option shares while the
+  options all share one ("6 V" among "6 A; 2 A; 1.5 A", or a unit on the answer only; ² and ^2 count as one unit, and mixed units
+  among the options say nothing: a wrong unit is a fair distractor); an answer that alone starts with a capital, or alone with a small
+  letter (short forms such as DNA and words like pH say nothing); an answer that is an option's letter ("(b)", "b)", "Option C"; a bare
+  B or C is boron or carbon); and a Which/What/Name question asking for what is NOT something (not, never, except, cannot...), as
+  outside multiple choice many answers fit. A fifth, "another question of the chapter has this answer in its words", was tried and
+  dropped: it fired on 19 of the 165 good example questions (the dummy batches, both sample files and the guide's examples); the four
+  kept fire on none of them. Approve works the notes out on every load, so batches already waiting get them too; no database change.
+  Tests: the HoD block of `format.test.ts`, and the last test of `e2e/games/flagged.e2e.ts` (one question per note, in dummy mode).
+  `public/games/instructions.md` (its list of notes, line 50) does not name the four yet: changing it means a new version and an
+  entry in `docs/GAMES_SKILL_TEST_KIT.md`. These don't stop a question: Write questions shows "Sent with
   a note for the HoD", and Approve questions works out the same notes from the question and shows "Please check".
   Each note says, in plain words, what it found (quoting the answer or option), why it matters and what to do ("The
   wrong option "-1.6 x 10^-20" uses the letter "x", while the answer and the other options use the times sign "×". In

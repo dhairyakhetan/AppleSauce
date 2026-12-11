@@ -707,6 +707,26 @@ const STYLE_NAME: Record<string, string> = {
  * they are in plainly true statements far more often, "All living things are made of cells"). */
 const ABSOLUTE = /\b(always|never|none|every|no one|nothing)\b/i;
 const wordCount = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
+/** An answer that is an option's letter ("(b)", "c)", "Option C"), not the answer itself. A bare "B" or "C" is left
+ * alone: it may be boron or carbon. */
+const LETTER_ANSWER = /^(?:\(\s*[a-e]\s*\)|[a-e]\s*\)|option\s*\(?\s*[a-e]\s*\)?)\.?$/i;
+/** A question that asks for the one thing that is NOT something ("Which gas does not burn?"): outside multiple choice
+ * many answers fit, and the crossword, matching and fill in the blank show no options. */
+const ASKS_NOT = /^(?:which|what|who|where|name|identify|give|select|pick|choose)\b[^?]*?\b(not|never|except|cannot|can't|isn't|aren't|doesn't|don't|won't)\b/i;
+/** A choice that starts with a number: the number, then whatever unit follows ("9.8 m/s²", "-1.6 × 10^-19 C", "12"). */
+const NUMBER_FIRST = /^[-+−]?\d[\d.,]*(?:[/:]\d[\d.,]*)?(?:\s*[×x*]\s*10\s*\^?\s*[-−+]?\d+)?\s*(.*)$/i;
+/** (² and ^2 are the same unit written two ways: that is the times-and-powers note's to say, not this one's) */
+const unitAsWritten = (s: string) => s.trim().match(NUMBER_FIRST)?.[1].replace(/\.$/, '').trim() ?? null;
+const unitOf = (s: string) => unitAsWritten(s)?.replace(/²/g, '^2').replace(/³/g, '^3').replace(/\s+/g, '').toLowerCase() ?? null;
+/** Whether a choice starts with a capital letter; null for one that starts with a number, a symbol or an all-capitals
+ * word ("DNA", "ATP"), which says nothing about how the others are written. */
+const capital = (s: string): boolean | null => {
+  const first = s.trim().split(/\s+/)[0] ?? '';
+  // (and "pH", "mRNA", "iPhone": a capital inside the word means it is always written that way)
+  if (!/^\p{L}/u.test(first) || (first.length > 1 && (first === first.toUpperCase() || /\p{Lu}/u.test(first.slice(1))))) return null;
+  const c = first[0];
+  return c === c.toLowerCase() ? (c === c.toUpperCase() ? null : false) : true;
+};
 
 export function doubts(
   r: Pick<Row, 'question' | 'answer' | 'also' | 'fill' | 'wrong_options'> & Partial<Pick<Row, 'chapter_id' | 'chapter' | 'topic_no'>>,
@@ -751,6 +771,22 @@ export function doubts(
     }
     break;
   }
+  // ... or by its unit: the only choice with one, or the only one without ("2 km" among "3", "4", "5")
+  const unit = r.answer && wrong.length >= 2 ? unitOf(r.answer) : null;
+  const units = wrong.map(unitOf);
+  if (unit !== null && units.every((u) => u !== null) && new Set(units).size === 1 && units[0] !== unit) {
+    const say = (u: string) => (u ? `the unit "${u}"` : 'no unit');
+    out.push(`The answer "${r.answer}" has ${say(unitAsWritten(r.answer)!)}, but every wrong option has ${say(unitAsWritten(wrong[0])!)}. In multiple choice the one that looks different is easy to pick: give the wrong options the answer's unit too, or mix the units among them.`);
+  }
+  // ... or by a capital letter: the only choice that starts with one, or the only one that doesn't
+  const cap = wrong.length >= 2 ? capital(r.answer) : null;
+  const caps = wrong.map(capital);
+  if (cap !== null && caps.every((c) => c === !cap)) {
+    out.push(`The answer "${r.answer}" starts with ${cap ? 'a capital letter' : 'a small letter'}, but every wrong option starts with ${cap ? 'a small one' : 'a capital'}. In multiple choice the one that looks different is easy to pick, so start them all the same way.`);
+  }
+  if (LETTER_ANSWER.test(r.answer.trim())) {
+    out.push(`The answer "${r.answer}" looks like the letter of an option. The options are shuffled and given new letters, and the other games show no options at all, so write the answer itself.`);
+  }
   for (const o of wrong) {
     // only for answers made of words: a formula option ("kq/r^2") holding the answer's formula ("kq/r") is plainly wrong
     const x = [r.answer, ...(r.also ?? [])].find((a) => WORDY.test(a) && shows(o, { answer: a }));
@@ -761,6 +797,9 @@ export function doubts(
     const word = r.question.match(ABSOLUTE)?.[0];
     if (word) out.push(`This True/False statement says "${word}". Statements with that word are often true only sometimes, so check that the answer holds every time.`);
   }
+  // a question that asks for what something is NOT: in the games without options, many answers fit
+  const not = !isTrueFalse(r.answer) ? r.question.match(ASKS_NOT)?.[1] : undefined;
+  if (not) out.push(`The question asks with "${not}". Without the options in front of them (the crossword, matching and fill in the blank show none) many answers can fit, so check that only "${r.answer}" is right, or ask it the other way round.`);
   // two questions under one topic with the same answer: often the same fact asked twice, and matching can't use both
   const where = (q: Partial<Pick<Row, 'chapter_id' | 'chapter' | 'topic_no'>>) => `${q.chapter_id ?? q.chapter ?? ''}\u0000${q.topic_no ?? ''}`;
   const twin = !isTrueFalse(r.answer) && others.find((o) => o !== (r as object) && where(o) === where(r) && sameAnswer(o.answer, r.answer) && loose(o.question) !== loose(r.question));
