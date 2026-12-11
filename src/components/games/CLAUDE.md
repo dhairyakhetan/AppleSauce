@@ -185,17 +185,14 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   never left Supabase), and the page, noticing on its next renewal or when the tab is back, says "Press Get questions to fetch again".
   Waiting shows only the person's own batches, oldest first, with no tag (the Reject buttons are red); `hod_set_status` refuses a batch held by someone else unless the caller is an admin. Taking someone off the team gives their held batches back at once.
   Stats: every claim is also in `games.claim_log`; admins read `select jsonb_pretty(games.claim_stats());` (batches and questions given,
-  approved and rejected, per reviewer). Until the SQL is run, Get questions says it isn't set up and nobody holds anything. Tests: the end of
+  approved and rejected, per reviewer). Tests: the end of
   `database.test.ts` (including the paste file on an older install), `games-fake-api.test.ts`, `reviewer-details.test.ts`, `e2e/games/getquestions.e2e.ts`.
-- **A database that hasn't had `games_update.sql` still works (5 December 2026):** merging this code to the live site before the SQL is run breaks
-  nothing. `realGamesApi.hasUpdate()` (`api.ts`) asks once, by calling the update's harmless `claims_keepalive`, whether the update's functions
-  are there (`NOT_THERE` matches the database's "could not find the function / schema cache" words and nothing else; a refusal or a lost
-  connection counts as "there" and is asked again). Without them: Approve questions (HoDs and admins, as before the update) shows everything that is
-  waiting from the older `hod_questions` and `hod_approved`, with one line saying the update isn't installed, and no Get questions, Details, tour,
-  holds or ten-batch cheer (`ApproveQuestions` `old`); members can't approve then, so `/games` opens Write questions for them and they have no
-  Approve tab (`Games.tsx`, `GAMES_PARTS` `may(r, old)`); the Team page's numbers are left out; Write questions, Try the games, Chapters and the rest
-  need nothing from the update. Dummy mode shows it with `?dummy=1&legacy=1`. Tests: `lib/games/api-old-database.test.ts`,
-  `e2e/games/old-database.e2e.ts`. Run `games_update.sql` once and everything switches over by itself (a reload).
+- **No fallback for a database without `games_update.sql` (removed 11 December 2026):** from 5 to 11 December the site carried a second
+  mode (`hasUpdate()`, `noUpdate`, `?dummy=1&legacy=1`, the older `hod_questions` and `hod_approved`) for a database that had not had
+  the Get questions update. The live database has it (everything up to Shikshaq commit 5be81d8 was run), so the mode could never
+  happen and was taken out: Approve questions always uses `my_waiting` and `my_decided`, members always have it, and `/games` always
+  opens it. The one check left is `hasSkip()` for `games_pending.sql` (Skip batch, Skip question, the skipped list sent with Get
+  questions): `lib/games/api-skip.test.ts`. If Approve ever stops loading on a database with no `my_waiting`, run `games_update.sql`.
 - **Skip batch (9 December 2026):** next to Copy batch on Approve questions, "Skip batch" (with a "Yes, skip it" / "Keep it" ask) lets a person
   give a batch back when they don't know its topic. `release_batch(p_batch)` deletes their hold on it (`can_approve` only; nothing else changes), the
   page drops it from Waiting, and the batch ids are kept only in the browser (`lib/games/skipped.ts`, `localStorage` `games.skippedBatches` =

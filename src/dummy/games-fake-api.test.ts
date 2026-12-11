@@ -266,7 +266,7 @@ describe('the dummy games database', () => {
 
   it('dummy page only: "Dummy questions" batches never run out for Class 9 and below, and run out after 4 from Class 10', async () => {
     const drain = async (grade: number) => {
-      const api = createFakeGamesApi(false, true, false, true);
+      const api = createFakeGamesApi(false, true, true);
       api.setRole('admin');
       let got = 0;
       for (let press = 0; press < 8; press++) {
@@ -284,7 +284,7 @@ describe('the dummy games database', () => {
     expect(high.got).toBe(4);
     expect(high.r?.nextBoard).toBe('CBSE'); // then the popup offers a board that has some
     // Go to: every board has its own four, and the popup keeps offering one until all are done
-    const api0 = createFakeGamesApi(false, true, false, true);
+    const api0 = createFakeGamesApi(false, true, true);
     api0.setRole('admin');
     const d12 = { board: 'ISC', grade: 12, subjects: [] as string[] };
     const run = async (board: string, other: boolean) => {
@@ -301,7 +301,7 @@ describe('the dummy games database', () => {
     while (at.next) { offered.push(at.next); const next = at.next; at = await run(next, true); expect(at.got).toBeGreaterThanOrEqual(4); }
     expect(offered).toEqual(['CBSE']); // ISC is Class 11 and 12, so only CBSE; then "Try again later"
     // every dummy question trips exactly one "Please check" note (the two "same answer" ones trip theirs together)
-    const api = createFakeGamesApi(false, true, false, true);
+    const api = createFakeGamesApi(false, true, true);
     api.setRole('admin');
     await api.claimBatches({ board: 'X', grade: 5, subjects: [] }, 1);
     const qs = (await api.loadMine()).questions;

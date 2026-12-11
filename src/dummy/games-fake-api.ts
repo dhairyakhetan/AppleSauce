@@ -1071,9 +1071,8 @@ export type FakeGamesApi = GamesApi & {
 
 /** `slow`: each call takes a moment, like the real database, so loading states show (tests pass false). */
 /** `sample`: start with the sample list of chapters around the made-up ones (dummy mode), or the made-up ones only (tests). */
-/** `legacy`: a database that hasn't had games_update.sql: no Get questions, everything waiting is shown (HoDs and admins only), no team numbers. */
 /** `endless`: the dummy page's own Get questions, which makes "Dummy questions" batches when a board has nothing real left (DUMMY_BLOCKS). */
-export function createFakeGamesApi(slow = true, sample = true, legacy = false, endless = false): FakeGamesApi {
+export function createFakeGamesApi(slow = true, sample = true, endless = false): FakeGamesApi {
   const wait = (ms = 250) => (slow ? new Promise((done) => setTimeout(done, ms)) : Promise.resolve());
   let s = seed(sample);
   /** Get questions: who holds which batch (by email, with when it was last seen), as the database's claims table does: a 15 minute lease. */
@@ -1277,8 +1276,7 @@ export function createFakeGamesApi(slow = true, sample = true, legacy = false, e
       return out;
     },
 
-    async hasUpdate() { return !legacy; },
-    async hasSkip() { return !legacy; },
+    async hasSkip() { return true; },
     async skipBatch(batchId: string) {
       await wait(100);
       need('team');
@@ -1289,10 +1287,6 @@ export function createFakeGamesApi(slow = true, sample = true, legacy = false, e
     async loadMine() {
       await wait();
       need('team');
-      if (legacy) {
-        if (roleOf() === 'member') throw new Error('Only HoDs and admins can approve questions.');
-        return bankOf(s.questions.filter((q) => q.status === 'pending'));
-      }
       return bankOf(s.questions.filter((q) => q.status === 'pending' && heldByMe(q.batch)));
     },
 
@@ -1339,7 +1333,6 @@ export function createFakeGamesApi(slow = true, sample = true, legacy = false, e
     },
 
     async claimBatches(d: ReviewerDetails, want = 3, other = false, skip: string[] = []): Promise<ClaimResult> {
-      if (legacy) throw new Error("Get questions isn't set up on the database yet. Ask the moderator to run games_update.sql.");
       await wait(300);
       need('hod');
       const me = DUMMY_ME.email;
@@ -1395,7 +1388,6 @@ export function createFakeGamesApi(slow = true, sample = true, legacy = false, e
     },
 
     async keepClaims(): Promise<string[]> {
-      if (legacy) return [];
       await wait(100);
       need('hod');
       const held: string[] = [];
@@ -1425,7 +1417,6 @@ export function createFakeGamesApi(slow = true, sample = true, legacy = false, e
 
     async loadTeamActivity(): Promise<TeamActivity[]> {
       await wait();
-      if (legacy) return [];
       need('hod');
       if (roleOf() === 'member') throw new Error('Only HoDs and admins can see this.');
       const weekAgo = Date.now() - 7 * 86_400_000;
