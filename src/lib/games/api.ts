@@ -17,12 +17,6 @@ export interface SendResult { batchIds: string[]; sent: number; already: number 
 export interface SaveResult { changed: string[]; skipped: string[] }
 
 export interface GamesApi {
-  /**
-   * Whether the database has the Get questions update (supabase/games/games_update.sql). A database without it is still
-   * fully usable: Write questions, Try the games, the Team and Chapters pages work as before, and Approve questions shows what
-   * is waiting the way it used to (HoDs and admins only, no Get questions). Asked once and remembered.
-   */
-  hasUpdate(): Promise<boolean>;
   /** The signed-in person's role on the games team; null when they aren't on it; 'reauth' when this sign-in (a
    * password) doesn't prove their email. Asked every time a page opens. */
   myRole(): Promise<RoleCheck>;
@@ -39,7 +33,11 @@ export interface GamesApi {
   /** Get questions. Gives the person a few batches (up to `want`, counting any they still hold) that fit their
    * details: their board, their class and the ones below it, never one above (`other`: a board they said yes to instead of their own, lowest class first); no batch
    * ever goes to two people. */
-  claimBatches(details: ReviewerDetails, want?: number, other?: boolean): Promise<ClaimResult>;
+  claimBatches(details: ReviewerDetails, want?: number, other?: boolean, skip?: string[]): Promise<ClaimResult>;
+  /** Whether the database can give one batch back (Skip batch); false until games_update.sql has been run in its newest form. */
+  hasSkip(): Promise<boolean>;
+  /** Gives back one batch the person holds, so someone else can be given it. Which ones they skipped is kept on their own device. */
+  skipBatch(batchId: string): Promise<void>;
   /** Renews the person's holds (a 15 minute lease, asked every couple of minutes while the page is open and in use) and
    * gives back the batches still held: one that lapsed is gone, and the person fetches again. */
   keepClaims(): Promise<string[]>;
@@ -105,9 +103,11 @@ async function ask<T>(call: PromiseLike<{ data: T | null; error: { message: stri
 interface DbQuestion extends Omit<Row, 'line'> {
   question_id: string; batch_id?: string; status?: Status; note?: string; reviewed_at?: string | null;
   approved_at?: string; teacher?: string; sent_at?: string;
+  /** `Source: memory`: written from the AI's own knowledge, not the official book. */
+  from_memory?: boolean;
 }
 const fromDb = (r: DbQuestion): BankQuestion => ({
-  ...r, line: 0, also: r.also ?? [], fill: r.fill ?? null, wrong_options: r.wrong_options ?? [], id: r.question_id, batch: r.batch_id ?? '', status: r.status ?? 'approved', note: r.note ?? '', reviewedAt: r.reviewed_at ?? r.approved_at ?? null,
+  ...r, line: 0, also: r.also ?? [], fill: r.fill ?? null, wrong_options: r.wrong_options ?? [], id: r.question_id, batch: r.batch_id ?? '', status: r.status ?? 'approved', note: r.note ?? '', reviewedAt: r.reviewed_at ?? r.approved_at ?? null, fromMemory: r.from_memory === true ? true : undefined,
 });
 
 /** Questions from the HoD desk's functions, with their batches. */
@@ -117,32 +117,28 @@ function toBank(rows: DbQuestion[]): Bank {
   return { batches: [...batches.values()], questions: rows.map(fromDb) };
 }
 
-/** The database's words for a function (or the whole `games` schema) that isn't there: the update hasn't been run. */
+/** The database's words for a function (or the whole `games` schema) that isn't there: its SQL hasn't been run. */
 export const NOT_THERE = /could not find the function|schema cache|PGRST202|PGRST106|42883|function [^ ]+ does not exist|schema "?games"? does not exist/i;
 
-let updateKnown: Promise<boolean> | null = null;
-/** Asks once whether the update is on the database, by calling one of its harmless functions; the answer is kept. A failed
- * connection or a refusal says nothing about it, so it counts as "yes" and is asked again next time. */
-export function hasUpdate(): Promise<boolean> {
-  updateKnown ??= (async () => {
+/** Whether the database has the one-batch release (Skip batch and Skip question, games_pending.sql): asked once, by calling it
+ * with no batch, and remembered; a lost connection is asked again next time. */
+let skipKnown: Promise<boolean> | null = null;
+export function hasSkip(): Promise<boolean> {
+  skipKnown ??= (async () => {
     try {
-      const r = await db().rpc('claims_keepalive');
-      if (r.error && NOT_THERE.test(r.error.message)) return false;
-      return true;
+      const r = await db().rpc('release_batch', { p_batch: '' });
+      return !(r.error && NOT_THERE.test(r.error.message));
     } catch {
-      updateKnown = null;
-      return true;
+      skipKnown = null;
+      return false;
     }
   })();
-  return updateKnown;
+  return skipKnown;
 }
-/** Forgets the answer (a test, or after the update has just been run). */
-export const forgetUpdate = () => { updateKnown = null; };
-
-const NEEDS_UPDATE = "Get questions isn't set up on the database yet. Ask the moderator to run games_update.sql.";
+/** Forgets the answer (a test). */
+export const forgetSkip = () => { skipKnown = null; };
 
 export const realGamesApi: GamesApi = {
-  hasUpdate,
   myRole: () => ask<RoleCheck>(db().rpc('my_role')),
   loadCatalog: () => ask<ListChapter[]>(db().rpc('catalog')),
 
@@ -165,31 +161,24 @@ export const realGamesApi: GamesApi = {
     return out;
   },
 
-  /* Without the update the older functions answer (HoDs and admins only, everything that is waiting, no names shown). */
-  loadMine: async () => {
-    if (!(await hasUpdate())) return toBank((await ask<DbQuestion[]>(db().rpc('hod_questions'))).filter((q) => q.status === 'pending'));
-    return toBank(await ask<DbQuestion[]>(db().rpc('my_waiting')));
-  },
-  loadDecided: async (status, after) => {
-    if (!(await hasUpdate())) {
-      if (status === 'rejected') return toBank(after ? [] : (await ask<DbQuestion[]>(db().rpc('hod_questions'))).filter((q) => q.status === 'rejected'));
-      return toBank(await ask<DbQuestion[]>(db().rpc('hod_approved', { before_at: after?.reviewedAt ?? null, before_id: after?.id ?? null, take: APPROVED_PAGE })));
-    }
-    return toBank(await ask<DbQuestion[]>(db().rpc('my_decided', { p_status: status, before_at: after?.reviewedAt ?? null, before_id: after?.id ?? null, take: APPROVED_PAGE })));
-  },
+  loadMine: async () => toBank(await ask<DbQuestion[]>(db().rpc('my_waiting'))),
+  loadDecided: async (status, after) => toBank(await ask<DbQuestion[]>(db().rpc('my_decided', { p_status: status, before_at: after?.reviewedAt ?? null, before_id: after?.id ?? null, take: APPROVED_PAGE }))),
   saveStatus: (ids, status, reason = '') => ask<SaveResult>(db().rpc('hod_set_status', { ids, new_status: status, reason })),
-  claimBatches: async (d, want = 3, other = false) => {
-    if (!(await hasUpdate())) throw new Error(NEEDS_UPDATE);
-    const r = await ask<{ claimed: string[]; holding: string[]; next_board?: string | null }>(db().rpc('claim_batches', { p_board: d.board, p_grade: d.grade, p_subjects: d.subjects, p_want: want, p_other: other }));
+  hasSkip,
+  skipBatch: async (batchId) => { await ask<number>(db().rpc('release_batch', { p_batch: batchId })); },
+  claimBatches: async (d, want = 3, other = false, skip = []) => {
+    // the skipped list goes only to a database that can read it (the older Get questions has no such argument)
+    const skipped = skip.length && (await hasSkip()) ? { p_skip: skip.slice(-500) } : {};
+    const r = await ask<{ claimed: string[]; holding: string[]; next_board?: string | null }>(db().rpc('claim_batches', { p_board: d.board, p_grade: d.grade, p_subjects: d.subjects, p_want: want, p_other: other, ...skipped }));
     return { claimed: r.claimed, holding: r.holding, nextBoard: r.next_board ?? null };
   },
-  keepClaims: async () => ((await hasUpdate()) ? ask<string[]>(db().rpc('claims_keepalive')) : []),
-  releaseClaims: async () => { if (await hasUpdate()) await ask<number>(db().rpc('release_claims')); },
+  keepClaims: () => ask<string[]>(db().rpc('claims_keepalive')),
+  releaseClaims: async () => { await ask<number>(db().rpc('release_claims')); },
 
   /* The whole bank in one answer (a function, not a table read, so there is no 1,000-row page limit), in order. */
   loadQuestionBank: async () => (await ask<DbQuestion[]>(db().rpc('bank'))).map(fromDb),
 
-  loadTeamActivity: async () => (!(await hasUpdate()) ? [] : await ask<{ email: string; name: string | null; role: GamesRole; moderator: boolean; approved_week: number; rejected_week: number; approved_all: number; rejected_all: number }[]>(db().rpc('team_activity')))
+  loadTeamActivity: async () => (await ask<{ email: string; name: string | null; role: GamesRole; moderator: boolean; approved_week: number; rejected_week: number; approved_all: number; rejected_all: number }[]>(db().rpc('team_activity')))
     .map((p): TeamActivity => ({ email: p.email, name: p.name, role: p.role, moderator: p.moderator, approvedWeek: p.approved_week, rejectedWeek: p.rejected_week, approvedAll: p.approved_all, rejectedAll: p.rejected_all })),
   loadPeople: () => ask<Person[]>(db().rpc('admin_people')),
   setPersonRole: async (email, role) => { await ask<null>(db().rpc('admin_set_role', { person: email, new_role: role })); },

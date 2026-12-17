@@ -169,7 +169,7 @@ describe('installing it', () => {
     const old = await supabaseLike();
     await old.exec(installable());
     // as it was before: none of the new tables or functions, and the approving functions HoDs and admins only
-    await old.exec(`drop table games.claim_log, games.claims; drop function games.claim_batches(text, int, text[], int, boolean), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.can_approve(), games.my_waiting(), games.my_decided(text, timestamptz, text, int);`);
+    await old.exec(`drop table games.claim_log, games.claims; drop function games.claim_batches(text, int, text[], int, boolean, text[]), games.release_batch(text), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.can_approve(), games.my_waiting(), games.my_decided(text, timestamptz, text, int);`);
     await old.exec(`create function games.claim_batches(p_board text, p_grade int, p_subjects text[] default '{}', p_want int default 3) returns jsonb language sql as $$ select '{}'::jsonb $$;`); // the four-argument one of before
     await old.exec(`create function games.is_hod() returns boolean language sql stable security definer set search_path = '' as $$ select coalesce(games.team_role() in ('hod', 'admin'), false) $$;
       create function games.hod_questions() returns jsonb language plpgsql stable security definer set search_path = '' as $$ begin if not games.is_hod() then raise exception 'Only HoDs and admins can approve questions.'; end if; return '[]'; end $$;
@@ -194,6 +194,35 @@ describe('installing it', () => {
     expect((await old.query<Json>(`select count(*)::int n from games.claims`)).rows[0].n).toBe(0);
   }, 60_000);
 
+  it('games_pending.sql takes the live database (as at 7 December) to exactly what install.sql makes today, says ok, and can be run again', async () => {
+    const paste = readFileSync('supabase/games/games_pending.sql', 'utf8');
+    const asLive = readFileSync('supabase/games/archive/install_as_live_20261207.sql', 'utf8')
+      .replace(`'games_install.moderator', '${MODERATOR}'`, "'games_install.moderator', 'mod@x.in'").replace("'games_install.dry_run', 'yes'", "'games_install.dry_run', 'no'");
+    const live = await supabaseLike();
+    await live.exec(asLive);
+    const check = paste.slice(paste.indexOf('select', paste.indexOf('-- The check:')));
+    const rows = async () => (await live.query<Json>(check)).rows.map((r) => `${r.what}: ${r.result}`);
+    const ok = ['column: ok', 'functions: ok', 'closed to signed-out: ok', 'holds last 2 minutes: ok'];
+    expect(await rows().catch(() => [])).not.toEqual(ok); // not there yet
+    await live.exec(paste);
+    expect(await rows()).toEqual(ok);
+    await live.exec(paste); // safe to run again
+    expect(await rows()).toEqual(ok);
+    // the same functions, word for word, and the same columns as a fresh install of today's install.sql
+    const fresh = await supabaseLike();
+    await fresh.exec(installable());
+    const shape = async (d: PGlite) => ({
+      functions: (await d.query<Json>(`select p.oid::regprocedure::text as name, pg_get_functiondef(p.oid) as def from pg_proc p where p.pronamespace = 'games'::regnamespace order by 1`)).rows,
+      columns: (await d.query<Json>(`select table_name, column_name, data_type, column_default, is_nullable from information_schema.columns where table_schema = 'games' order by 1, 2`)).rows,
+      anon: (await d.query<Json>(`select p.proname from pg_proc p where p.pronamespace = 'games'::regnamespace and has_function_privilege('authenticated', p.oid, 'EXECUTE') order by 1`)).rows,
+    });
+    const [a, b] = [await shape(live), await shape(fresh)];
+    expect(a.functions.map((f) => f.name)).toEqual(b.functions.map((f) => f.name));
+    for (const [i, f] of a.functions.entries()) expect(f.def, f.name as string).toBe(b.functions[i].def);
+    expect(a.columns).toEqual(b.columns);
+    expect(a.anon).toEqual(b.anon);
+  }, 60_000);
+
   it('a second run stops at "create schema games", changing nothing', async () => {
     expect(await failure(db, installable())).toMatch(/schema "games" already exists/);
     expect(await count('games.team where moderator')).toBe(1);
@@ -211,7 +240,7 @@ describe('installing it', () => {
     expect(await callable('anon')).toEqual([]);
     expect(await callable('authenticated')).toEqual(['admin_list', 'admin_people', 'admin_remove', 'admin_save_chapters', 'admin_set_role',
       'admin_topic_questions', 'bank', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'hod_set_status', 'my_decided', 'my_role', 'my_waiting',
-      'release_claims', 'submit_batch', 'team_activity']);
+      'release_batch', 'release_claims', 'submit_batch', 'team_activity']);
   });
 });
 
@@ -859,12 +888,12 @@ describe('Get questions: giving batches to reviewers', () => {
 
   it('a hold is a lease the page keeps renewing; one that lapses (tab closed, person away) can be taken by someone else', async () => {
     // renewing keeps it: still theirs a while after, and the hold's time moves on
-    await admin(`update games.claims set seen_at = now() - interval '14 minutes' where batch_id = '${batches.c12}'`);
+    await admin(`update games.claims set seen_at = now() - interval '90 seconds' where batch_id = '${batches.c12}'`);
     expect(await value('hod2@x.in', 'select games.claims_keepalive()')).toContain(batches.c12);
     expect((await admin(`select seen_at > now() - interval '1 minute' as fresh from games.claims where batch_id = '${batches.c12}'`))[0].fresh).toBe(true);
     expect((await claim('hod@x.in', 'CBSE', 12, ['English'], 1)).claimed).toEqual([]); // still held by hod2
-    // after 15 minutes without a renewal it lapses: it is no longer theirs, and renewing does not bring it back
-    await admin(`update games.claims set seen_at = now() - interval '16 minutes' where batch_id = '${batches.c12}'`);
+    // after 2 minutes without a renewal it lapses: it is no longer theirs, and renewing does not bring it back
+    await admin(`update games.claims set seen_at = now() - interval '3 minutes' where batch_id = '${batches.c12}'`);
     expect(await value('hod2@x.in', 'select games.claims_keepalive()')).not.toContain(batches.c12);
     expect((await value('hod2@x.in', 'select games.my_waiting()') as Json[]).filter((q) => q.batch_id === batches.c12)).toEqual([]);
     expect((await claim('hod@x.in', 'CBSE', 12, ['English'], 1)).claimed).toEqual([batches.c12]);
@@ -995,5 +1024,58 @@ describe('Get questions: giving batches to reviewers', () => {
     expect(await value('hod2@x.in', 'select games.claims_keepalive()')).not.toEqual([]); // hod2's are untouched
     refused(await as('stranger@x.in', 'select games.release_claims()'), /Only people on the games team/);
     refused(await as('stranger@x.in', 'select games.claims_keepalive()'), /Only people on the games team/);
+  });
+});
+
+
+describe('Skip batch and the from-memory flag', () => {
+  const E7 = (text: string) => Q(text, 'Answer', { chapter_id: 'CBSE07ENG01', topic_id: null, topic_no: null, topic: '', board: 'CBSE', class: 7, subject: 'English', chapter_no: 1, chapter: 'Prose' });
+  const hold = (batch: string, who: string) => admin(`insert into games.claims (batch_id, reviewer) values ($1, $2) on conflict (batch_id) do update set reviewer = excluded.reviewer, claimed_at = now(), seen_at = now()`, [batch, who]);
+  const claim = (email: string, skip: string[]) =>
+    value(email, 'select games.claim_batches($1, $2, $3::text[], $4, $5, $6::text[])', ['CBSE', 7, [], 3, false, skip]) as Promise<{ claimed: string[]; holding: string[] }>;
+
+  beforeAll(async () => {
+    await admin(`insert into games.chapters (chapter_id, board, class, subject, chapter_no, name) values ('CBSE07ENG01', 'CBSE', 7, 'English', 1, 'Prose') on conflict do nothing`);
+  });
+
+  it('a question sent with from_memory keeps the flag, and the reviewer\'s lists carry it; one sent without is not flagged', async () => {
+    const r = await sent('ann@x.in', [{ ...Q('Memory flag question one', 'Alpha'), from_memory: true }, Q('Memory flag question two', 'Beta')]) as { question_ids: string[]; batch_id: string };
+    expect(await admin('select from_memory from games.questions where question_id = any($1::text[]) order by question', [r.question_ids])).toEqual([{ from_memory: true }, { from_memory: false }]);
+    await hold(r.batch_id, 'hod@x.in');
+    const mine = (await value('hod@x.in', 'select games.my_waiting()')) as Json[];
+    expect(mine.filter((q) => q.batch_id === r.batch_id).map((q) => [q.question, q.from_memory]).sort()).toEqual([['Memory flag question one', true], ['Memory flag question two', false]]);
+    await admin('delete from games.claims where batch_id = $1', [r.batch_id]);
+  });
+
+  it('release_batch gives back one batch of the caller\'s and no other, and says whether it did', async () => {
+    const a = (await sent('ann@x.in', [E7('Release batch test one')]) as { batch_id: string }).batch_id;
+    const b = (await sent('ben@x.in', [E7('Release batch test two')]) as { batch_id: string }).batch_id;
+    await hold(a, 'hod@x.in'); await hold(b, 'hod@x.in');
+    expect(await value('hod2@x.in', 'select games.release_batch($1)', [a])).toBe(0); // not theirs: nothing happens
+    expect(await value('hod@x.in', 'select games.release_batch($1)', [a])).toBe(1);
+    expect(await value('hod@x.in', 'select games.release_batch($1)', [a])).toBe(0); // already gone
+    expect((await admin('select batch_id from games.claims where batch_id = any($1::text[]) order by 1', [[a, b]])).map((x) => x.batch_id)).toEqual([b]); // the other one is still held
+    expect(await value('hod@x.in', 'select games.release_batch($1)', [''])).toBe(0);
+    refused(await as('stranger@x.in', 'select games.release_batch($1)', [b]), /Only people on the games team/);
+    await admin('delete from games.claims where batch_id = any($1::text[])', [[a, b]]);
+  });
+
+  it('Get questions never gives a batch the person skipped (the list is sent from their own device), and gives it to others', async () => {
+    await admin(`delete from games.claims`);
+    await admin(`delete from games.questions where chapter_id = 'CBSE07ENG01'`);
+    const a = (await sent('ann@x.in', [E7('Skip list batch one')]) as { batch_id: string }).batch_id;
+    const b = (await sent('ben@x.in', [E7('Skip list batch two')]) as { batch_id: string }).batch_id;
+    // batches other tests left waiting are held by someone else for this test, so only a and b can be given
+    await admin(`insert into games.claims (batch_id, reviewer) select distinct q.batch_id, 'parked@x.in' from games.questions q where q.status = 'pending' and q.batch_id <> all($1::text[])`, [[a, b]]);
+    const first = await claim('hod2@x.in', [a]);
+    expect(first.claimed).toContain(b);
+    expect(first.claimed).not.toContain(a);
+    await admin('delete from games.claims where reviewer = $1', ['hod2@x.in']);
+    expect((await claim('hod2@x.in', [a, b])).claimed).toEqual([]); // both skipped: nothing for them
+    expect((await claim('hod@x.in', [])).claimed.sort()).toEqual([a, b].sort()); // someone who skipped nothing is given both
+    await admin(`delete from games.claims where reviewer <> 'parked@x.in'`);
+    // an empty list, or none at all, behaves as before
+    expect((await value('hod2@x.in', 'select games.claim_batches($1, $2, $3::text[], $4, $5)', ['CBSE', 7, [], 3, false]) as { claimed: string[] }).claimed.sort()).toEqual([a, b].sort());
+    await admin('delete from games.claims');
   });
 });

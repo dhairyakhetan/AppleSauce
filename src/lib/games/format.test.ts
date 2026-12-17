@@ -758,6 +758,61 @@ describe('what the page is unsure of goes to the HoD, without stopping the quest
     for (const r of rows) expect(doubts(r, rows), r.question).toEqual([]);
   });
 
+  it('an answer with a unit the wrong options don\'t share (the odd one out), and no note when units are mixed or the same', () => {
+    const note = 'The answer "6 V" has the unit "V", but every wrong option has the unit "A". In multiple choice the one that looks different is easy to pick: give the wrong options the answer\'s unit too, or mix the units among them.';
+    expect(read(block('Potential difference across 2 ohms carrying 3 amperes', '6 V', '6 A; 2 A; 1.5 A', 'With 3 A through 2 ohms the potential difference is ___ here.')).doubts).toEqual([note]);
+    // no unit on the answer, one on every option (and the other way round)
+    expect(read(block('Number of sides of a hexagon', '6', '5 cm; 7 cm; 8 cm', 'A hexagon has ___ sides in all.')).doubts[0]).toMatch(/^The answer "6" has no unit, but every wrong option has the unit "cm"/);
+    const boil = format(`${head}Q: Boiling point of water at sea level\nA: 100 °C\nAlso: 100 C\nFill: Water boils at ___ at sea level.\nWrong: 90; 80; 120\nLevel: easy`);
+    expect(boil.issues).toEqual([]);
+    expect(doubts(boil.rows[0])[0]).toMatch(/^The answer "100 °C" has the unit "°C", but every wrong option has no unit/);
+    // near misses: the same unit everywhere, units mixed among the options, words, a year, fractions, × or ^ in the number
+    for (const [a, w] of [['6 V', '5 V; 2 V; 9 V'], ['6 V', '6 A; 2 V; 1.5 Ω'], ['1857', '1856; 1858; 1757'], ['3/4', '1/4; 2/3; 5/6'], ['Volt', 'Ampere; Ohm; Watt'], ['-1.6 × 10^-19 C', '+1.6 × 10^-19 C; -1.6 × 10^-18 C; 1.6 x 10^-20 C']] as const) {
+      expect(read(block('Pick the right value for this one', a, w)).doubts.filter((d) => /every wrong option has/.test(d)), `${a} | ${w}`).toEqual([]);
+    }
+    // ² against ^2 is one unit written two ways: only the times-and-powers note speaks
+    const area = read(block('Area of a square of side 3 m', '9 m²', '6 m^2; 12 m^2; 3 m^2', 'A square of side 3 m has an area of ___.')).doubts;
+    expect(area).toHaveLength(1);
+    expect(area[0]).toMatch(/raised power/);
+  });
+
+  it('an answer that alone starts with a capital (or alone with a small letter)', () => {
+    expect(read(block('Instrument that measures potential difference', 'Voltmeter', 'ammeter; galvanometer; ohmmeter', 'Potential difference is measured with a ___ in circuits.')).doubts)
+      .toEqual(['The answer "Voltmeter" starts with a capital letter, but every wrong option starts with a small one. In multiple choice the one that looks different is easy to pick, so start them all the same way.']);
+    expect(read(block('Instrument that measures potential difference', 'voltmeter', 'Ammeter; Galvanometer; Ohmmeter', 'Potential difference is measured with a ___ in circuits.')).doubts[0])
+      .toMatch(/^The answer "voltmeter" starts with a small letter, but every wrong option starts with a capital/);
+    // near misses: all the same, mixed options, a short form (DNA), a word always written so (pH), numbers, one option, another script
+    for (const [a, w] of [['Voltmeter', 'Ammeter; Galvanometer; Ohmmeter'], ['Voltmeter', 'ammeter; Galvanometer; ohmmeter'], ['DNA', 'protein; lipid; starch'], ['pH', 'Acidity; Density; Mass'], ['Newton', '9.8; 10; 1'], ['কলকাতা', 'mumbai; delhi; chennai'], ['कोलकाता', 'मुंबई; दिल्ली; चेन्नई']] as const) {
+      expect(read(block('Pick the right one for this question', a, w)).doubts.filter((d) => /starts with a/.test(d)), `${a} | ${w}`).toEqual([]);
+    }
+  });
+
+  it('an answer that is the letter of an option, never a bare B or C (boron, carbon)', () => {
+    for (const a of ['(b)', 'b)', 'Option C', 'option (d)', 'Option b.']) {
+      expect(doubts({ question: 'Pick the right one', answer: a, also: [], fill: null, wrong_options: [] }), a)
+        .toEqual([`The answer "${a}" looks like the letter of an option. The options are shuffled and given new letters, and the other games show no options at all, so write the answer itself.`]);
+    }
+    for (const a of ['B', 'C', 'Vitamin C', 'Optics', 'Carbon (C)']) {
+      expect(doubts({ question: 'Pick the right one', answer: a, also: [], fill: null, wrong_options: [] }).filter((d) => /letter of an option/.test(d)), a).toEqual([]);
+    }
+    // through the checker: "Option B" passes it and only gets the note
+    const r = read(block('Which option is right here', 'Option B', 'Option A; Option C; Option D', 'The right one is ___ in the list.'));
+    expect(r.issues).toEqual([]);
+    expect(r.doubts.some((d) => /letter of an option/.test(d))).toBe(true);
+  });
+
+  it('a question that asks for what something is NOT: many answers fit outside multiple choice', () => {
+    const note = (w: string, a: string) => `The question asks with "${w}". Without the options in front of them (the crossword, matching and fill in the blank show none) many answers can fit, so check that only "${a}" is right, or ask it the other way round.`;
+    expect(read(block('Which gas does not support burning', 'Nitrogen', 'Oxygen; Air; Ozone', 'A burning candle goes out in a jar of ___ gas.')).doubts).toEqual([note('not', 'Nitrogen')]);
+    expect(read(block('Name the metal that cannot be cut with a knife', 'Iron', 'Sodium; Potassium; Lithium', 'Unlike sodium, ___ cannot be cut with a knife.')).doubts).toEqual([note('cannot', 'Iron')]);
+    expect(read(block('Which of the planets is NOT a gas giant', 'Mars', 'Jupiter; Saturn; Neptune', 'The rocky planet among them is ___ in the list.')).doubts).toEqual([note('NOT', 'Mars')]);
+    // near misses: a why or how question, "knot" and "non-metal", no "not" at all, and a True/False statement
+    for (const q of ['What do we call a substance that does not dissolve in water', 'What are organisms that cannot be seen with the naked eye called', 'Name the type of reaction in which heat is not given out', 'Why does ice not sink in water', 'Which knot holds best under load', 'Name a non-metal that conducts electricity', 'Which metal is most reactive']) {
+      expect(read(block(q, 'Graphite', 'Sulphur; Iodine; Phosphorus', 'The odd one out here is ___ in fact.')).doubts.filter((d) => /asks with/.test(d)), q).toEqual([]);
+    }
+    expect(doubts(format(`${head}Q: Iron does not rust in dry air\nA: True\nLevel: easy`).rows[0])).toEqual([]);
+  });
+
   it('formulas are not "two answers", and a formula option holding the answer\'s formula is plainly wrong', () => {
     expect(read(block('Field and potential gradient', 'E = -dV/dr', 'E = +dV/dr; E = Vr; E = V/r', 'The field is the negative potential gradient, written ___.')).doubts).toEqual([]);
     expect(read(block('Potential of a point charge', 'kq/r', 'kq/r^2; kqr; kr/q', 'Potential due to a point charge is ___.')).doubts).toEqual([]);
@@ -804,5 +859,36 @@ describe('--force', () => {
 
   it('a --force with no question above it is an error', () => {
     expect(format(`${head}--force\n`).issues.some((x) => x.level === 'error' && /no Q: line above/.test(x.text))).toBe(true);
+  });
+});
+
+describe('Source: memory', () => {
+  it('a question made from memory gets a "Please check" note; one from the book does not', () => {
+    const base = { question: 'Battle of 1757', answer: 'Plassey', also: [], fill: null, wrong_options: ['Buxar', 'Panipat', 'Haldighati'] };
+    expect(doubts({ ...base, fromMemory: true })).toEqual(['This question was made from memory, not from the book. Check the question and the answer against the book.']);
+    expect(doubts(base)).toEqual([]);
+  });
+
+  const head = 'Board: CBSE\nClass: 8\nSubject: Social Science\nChapter 4: Colonialism\n\n';
+  const good = 'Q: Battle of 1757 in which Clive won\nA: Plassey\nFill: In 1757 Clive won at ___ against the Nawab.\nWrong: Buxar; Panipat; Haldighati\nLevel: easy\n';
+
+  it('marks a question as written from the AI\'s own knowledge, with no problem, and only that one', () => {
+    const r = format(`${head}${good}Source: memory\n\n${good.replace('Plassey', 'Buxar').replace('Buxar; Panipat', 'Plassey; Panipat').replace('1757', '1764')}`);
+    expect(r.issues).toEqual([]);
+    expect(r.rows.map((x) => x.fromMemory)).toEqual([true, undefined]);
+  });
+
+  it('takes the word in any case, with a full stop, and in the export reads back the same', () => {
+    expect(format(`${head}${good}source: Memory.\n`).rows[0].fromMemory).toBe(true);
+    const r = format(`${head}${good}Source: memory\n`);
+    expect(blockOf(r.rows[0])).toContain('\nSource: memory');
+    expect(format(asText(r.rows)).rows[0].fromMemory).toBe(true);
+  });
+
+  it('is an error for any other word or a second line, and goes into the record the database takes only when set', () => {
+    expect(format(`${head}${good}Source: the textbook\n`).issues.some((x) => x.level === 'error' && /can only say memory/.test(x.text))).toBe(true);
+    expect(format(`${head}${good}Source: memory\nSource: memory\n`).issues.some((x) => /already has a Source: line/.test(x.text))).toBe(true);
+    expect(toRecord(format(`${head}${good}Source: memory\n`).rows[0]).from_memory).toBe(true);
+    expect('from_memory' in toRecord(format(`${head}${good}`).rows[0])).toBe(false);
   });
 });

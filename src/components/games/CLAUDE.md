@@ -19,6 +19,17 @@ to, so anything changed there stays changed.
 - Never run SQL that writes on the live database yourself. Give it to the user, rehearsed first inside a transaction
   that raises at the end, with a backup taken before it is run.
 
+## SQL the live database still needs: ONE file, `supabase/games/games_pending.sql` (owner, 11 December 2026)
+
+The live database is as it was at Shikshaq commit 5be81d8 (7 December 2026): nothing written since has been run. **Every new database
+change goes into `games_pending.sql`** (a new numbered, dated part, and a line in its list at the top), never into a separate paste file,
+and the file is sent to the owner after every change to it. It stays one transaction, safe to run twice, games schema only, no row
+changed, with "The check" after `commit;` (every row ok). `database.test.ts` ("games_pending.sql takes the live database...") installs
+`archive/install_as_live_20261207.sql` (install.sql at 5be81d8), runs the file twice and requires every games function, word for word,
+every column and every grant to equal a fresh `install.sql`: so a change to `install.sql` that is not also in the pending file fails it.
+Once the owner says it has been run, start the file again empty (and replace the archived "as live" copy with the install.sql of that
+day). The older separate files are in `supabase/games/archive/` (do not run them).
+
 ## The games team (`/games`)
 
 A staff team like the papers and teachers teams, for the revision games: people
@@ -94,8 +105,8 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   the made-up Heat is the list's Heat Transfer in Nature), and their header lines are rewritten to match (`MOVED`).
   It starts with something for every part: approved questions the games play with; waiting batches, one of them
   (Meera Iyer's ISC Class 12 Physics, `WAITING_PHYSICS`) mostly fine but with one of each "Please check" note, so
-  Approve all asks first and the flagged box has work; and a few rejected questions with their reasons (`REJECTED_HEAT`, `REJECTED_REACTIONS`) for the Rejected tab.
-  The tests start with the made-up chapters only (`createFakeGamesApi(false, false)`).
+  Approve all asks first and the flagged box has work (it has the notes that existed on 2 December; the Dummy questions batches below have every note); and a few rejected questions with their reasons (`REJECTED_HEAT`, `REJECTED_REACTIONS`) for the Rejected tab.
+  The 2028 CISCE syllabus pass (9 December 2026) took 12 chapters out of this list (ICSE 9 Biology 13 and 16, ICSE 9 History & Civics 4 and 5, ICSE 9 Maths 4, 7 and 20, ISC 11 Maths 4 and 14, ISC 12 Maths 13, 14 and 16) and added ICSE 10 Biology 15 The Respiratory System; the numbers of the others were not changed, so the codes of existing questions stay. The live list is changed on the Chapters page (Bulk remove, Bulk add), never by this file. The tests start with the made-up chapters only (`createFakeGamesApi(false, false)`).
   Dummy mode is in its own chunk loaded only in the test build, so none of this reaches the live site.
   Its banner switches between admin, HoD, member, not on the team, and signed
   in with a password.
@@ -120,7 +131,17 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   doesn't fit the gap (`fillGap`: the word before the ___ is the answer's first word, or the word after it is in the
   answer), an answer much longer than every wrong option, an answer and options that write × and x (or ² and ^)
   differently, a True/False statement with "always", "never" or "only", and two questions in one topic with the same
-  answer (`doubts(r, others)`, with the batch or the Questions box as `others`). These don't stop a question: Write questions shows "Sent with
+  answer (`doubts(r, others)`, with the batch or the Questions box as `others`). **Added 11 December 2026:** an answer whose unit no wrong option shares while the
+  options all share one ("6 V" among "6 A; 2 A; 1.5 A", or a unit on the answer only; ² and ^2 count as one unit, and mixed units
+  among the options say nothing: a wrong unit is a fair distractor); an answer that alone starts with a capital, or alone with a small
+  letter (short forms such as DNA and words like pH say nothing); an answer that is an option's letter ("(b)", "b)", "Option C"; a bare
+  B or C is boron or carbon); and a Which/What/Name question asking for what is NOT something (not, never, except, cannot...), as
+  outside multiple choice many answers fit. A fifth, "another question of the chapter has this answer in its words", was tried and
+  dropped: it fired on 19 of the 165 good example questions (the dummy batches, both sample files and the guide's examples); the four
+  kept fire on none of them. Approve works the notes out on every load, so batches already waiting get them too; no database change.
+  Tests: the HoD block of `format.test.ts`, and the last test of `e2e/games/flagged.e2e.ts` (one question per note, in dummy mode).
+  `public/games/instructions.md` (its list of notes, line 50) does not name the four yet: changing it means a new version and an
+  entry in `docs/GAMES_SKILL_TEST_KIT.md`. These don't stop a question: Write questions shows "Sent with
   a note for the HoD", and Approve questions works out the same notes from the question and shows "Please check".
   Each note says, in plain words, what it found (quoting the answer or option), why it matters and what to do ("The
   wrong option "-1.6 x 10^-20" uses the letter "x", while the answer and the other options use the times sign "×". In
@@ -144,7 +165,13 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   tabs) opens "Your details" as a popup (`Dialog`: board, grade, subjects wanted first, optional); it also **opens by itself once**, the first
   time someone arrives with no details saved (`games.detailsAsked`), and pressing Get questions with none asks for them and goes on; they are kept
   in this browser (`games.reviewerDetails`). The first time batches arrive, a **tour** points at each real button in turn like `/checker`'s
-  walkthrough (`Tour.tsx`, `APPROVE_TOUR`, `data-tour` attributes; seen once, `games.approveTourSeen`). **The flow is final (2 December 2026), dummy mode included:** the person opens Approve, the Details popup opens by itself the first time, and NOTHING is given until they press Get questions (with no details saved, it opens the popup and goes on once saved). They may keep asking for batches. `claim_batches(board, grade, subjects, want, p_other)` gives batches of their board in **their class and every class below it, never above** (subject match first, then the highest class). When their board has nothing left it returns `next_board` (the other board with the most batches for them, a name only) and the page asks "The questions for ISC Class 11 and below are finished. Would you like to check CBSE Class 11 and below?" with **Yes, continue** (`p_other`: that board, the lowest class first going up to theirs; remembered for the page's life and tried after their own board on every later press) and **No, leave** (back to the empty page; pressing Get questions asks again); when no board has anything it says so in a line. Every ten batches checked in a session (`localStorage` `games.batchesChecked` = `{n, at}`; counted when a decision leaves a batch with nothing waiting; **a session ends after an hour with nothing decided**, then the count starts at 0) a dialog with confetti (`Confetti.tsx`: a burst thrown up and out from the middle of the screen that then falls, none for reduced motion), a green medal with the count and a short double buzz on phones says "You've checked 10 batches in one session!!" and asks "Would you like to continue?" (**Yes, continue** gets more if nothing is held; **Leave** gives the holds back). In dummy mode only, what the dummy "you" sends is held by them at once (the real database never gives anyone their own batch), so write, send and approve can be tried alone.
+  walkthrough (`Tour.tsx`, `APPROVE_TOUR`, `data-tour` attributes; seen once, `games.approveTourSeen`). **The flow is final (2 December 2026), dummy mode included:** the person opens Approve, the Details popup opens by itself the first time, and NOTHING is given until they press Get questions (with no details saved, it opens the popup and goes on once saved). They may keep asking for batches. `claim_batches(board, grade, subjects, want, p_other)` gives batches of their board in **their class and every class below it, never above** (subject match first, then the highest class). When their board has nothing left it returns `next_board` (the other board with the most batches for them, a name only) and the page asks "The questions for ISC Class 11 and below are finished. Would you like to check CBSE Class 11 and below?" with **Yes, continue** (`p_other`: that board, the lowest class first going up to theirs; remembered for the page's life and tried after their own board on every later press) and **No, leave** (back to the empty page; pressing Get questions asks again); **since 11 December 2026 both cases are ONE short popup** (`finished`, class `games-grow` in `games.css`: it grows in from 0.9 and
+  shrinks back the same way, no bounce, a plain fade with less motion): a green tick, "No more ISC questions", "For Class 12 and below."
+  and, when another board has some, **Go to CBSE?** (that board, lowest class first) and **Not now**; when none has, "Try again later."
+  with **OK** and **Change details** (opens Your details; saving goes on to Get questions with the new details). It used to be two
+  popups and a line of text. **No celebration (removed 11 December 2026, owner):** a person checks as many batches as they like with
+  nothing popping up; the ten-batch dialog, its confetti (`Confetti.tsx`, deleted) and the `games.batchesChecked` count are gone (an old
+  count left in a browser is ignored). In dummy mode only, what the dummy "you" sends is held by them at once (the real database never gives anyone their own batch), so write, send and approve can be tried alone.
   **Approve questions shows a person only their own (2 December 2026, the main new thing):** Waiting is just the batches they were given (`games.my_waiting()`), Approved and Rejected are what THEY approved or rejected
   (`games.my_decided(status, ...)`, a page at a time, on `reviewed_by`). Nobody sees the whole waiting pile, how many are waiting, who wrote a batch (no name or email anywhere in Approve) or what others decided: no counts on the tabs
   or the Approve link, and `waiting_count`, `hod_questions`, `hod_approved`, `bank_count`, `claims_now` no longer exist. `hod_set_status` lets a non-admin decide only questions in a batch they hold (even a lapsed lease nobody took over) or that they decided themselves
@@ -158,17 +185,28 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   never left Supabase), and the page, noticing on its next renewal or when the tab is back, says "Press Get questions to fetch again".
   Waiting shows only the person's own batches, oldest first, with no tag (the Reject buttons are red); `hod_set_status` refuses a batch held by someone else unless the caller is an admin. Taking someone off the team gives their held batches back at once.
   Stats: every claim is also in `games.claim_log`; admins read `select jsonb_pretty(games.claim_stats());` (batches and questions given,
-  approved and rejected, per reviewer). Until the SQL is run, Get questions says it isn't set up and nobody holds anything. Tests: the end of
+  approved and rejected, per reviewer). Tests: the end of
   `database.test.ts` (including the paste file on an older install), `games-fake-api.test.ts`, `reviewer-details.test.ts`, `e2e/games/getquestions.e2e.ts`.
-- **A database that hasn't had `games_update.sql` still works (5 December 2026):** merging this code to the live site before the SQL is run breaks
-  nothing. `realGamesApi.hasUpdate()` (`api.ts`) asks once, by calling the update's harmless `claims_keepalive`, whether the update's functions
-  are there (`NOT_THERE` matches the database's "could not find the function / schema cache" words and nothing else; a refusal or a lost
-  connection counts as "there" and is asked again). Without them: Approve questions (HoDs and admins, as before the update) shows everything that is
-  waiting from the older `hod_questions` and `hod_approved`, with one line saying the update isn't installed, and no Get questions, Details, tour,
-  holds or ten-batch cheer (`ApproveQuestions` `old`); members can't approve then, so `/games` opens Write questions for them and they have no
-  Approve tab (`Games.tsx`, `GAMES_PARTS` `may(r, old)`); the Team page's numbers are left out; Write questions, Try the games, Chapters and the rest
-  need nothing from the update. Dummy mode shows it with `?dummy=1&legacy=1`. Tests: `lib/games/api-old-database.test.ts`,
-  `e2e/games/old-database.e2e.ts`. Run `games_update.sql` once and everything switches over by itself (a reload).
+- **No fallback for a database without `games_update.sql` (removed 11 December 2026):** from 5 to 11 December the site carried a second
+  mode (`hasUpdate()`, `noUpdate`, `?dummy=1&legacy=1`, the older `hod_questions` and `hod_approved`) for a database that had not had
+  the Get questions update. The live database has it (everything up to Shikshaq commit 5be81d8 was run), so the mode could never
+  happen and was taken out: Approve questions always uses `my_waiting` and `my_decided`, members always have it, and `/games` always
+  opens it. The one check left is `hasSkip()` for `games_pending.sql` (Skip batch, Skip question, the skipped list sent with Get
+  questions): `lib/games/api-skip.test.ts`. If Approve ever stops loading on a database with no `my_waiting`, run `games_update.sql`.
+- **Skip batch (9 December 2026):** next to Copy batch on Approve questions, "Skip batch" (with a "Yes, skip it" / "Keep it" ask) lets a person
+  give a batch back when they don't know its topic. `release_batch(p_batch)` deletes their hold on it (`can_approve` only; nothing else changes), the
+  page drops it from Waiting, and the batch ids are kept only in the browser (`lib/games/skipped.ts`, `localStorage` `games.skippedBatches` =
+  `{since, ids}`; forgotten 14 days after the FIRST skip, at most 500) and sent with every Get questions as `claim_batches(..., p_skip)`, which never
+  gives those batches back to that person. `hasSkip()` (`api.ts`) probes `release_batch('')` once; without the SQL the button is hidden and
+  `p_skip` is not sent, so an older database still works. Dummy mode: `fake api` `skipBatch` and `claimBatches(..., skip)`. Tests: `skipped.test.ts`,
+  the end of `database.test.ts`.
+- **`Source: memory` (9 December 2026):** an optional line in a question's block that the AI writes itself on every question it wrote from its own
+  knowledge instead of the owner's material or an official book (`format.ts`: any other word is an error, a second one is an error; `Row.fromMemory`;
+  `blockOf` writes it back; `toRecord` sends `from_memory: true` only when set; `games.questions.from_memory`, filled by `submit_batch`). Since 11 December 2026
+  it is a real note (`MEMORY_NOTE` from `doubts`), so a batch with one counts as flagged (Approve all asks first, the flagged box shows
+  it, Write questions sends it "with a note"); being the most important note it is drawn first and apart, orange ("Made from memory:",
+  `bg-brand-subtle`, `RowsTable`), the others staying blue under "Please check". The files panel counts them. The skill and the
+  kit's master prompt tell the AI to use it only when the owner's prompt allows its own memory. Without the SQL column the flag is simply not stored.
 - **Try the games** (`TryGames.tsx`, `Revise.tsx` full size): the same Board, Class, Subject and Chapter dropdowns as Write
   questions (`Picker`), listing only chapters with enough approved questions for at least one game (`playable`), highest
   class first and opening there. With none, it plays the page's own example (its good questions) and says "(demo mode)"
@@ -327,3 +365,31 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   good block in part C against the checker. `docs/GAMES_SKILL_TEST_KIT.md` is the test to rerun in
   fresh chats after a change. The checker leaves out a chatbot's own sentences around its code block,
   so a whole reply can be pasted.
+- **Dummy questions never run out (11 December 2026, dummy mode ONLY):** `createFakeGamesApi(..., endless)` is true only in
+  `GamesDummy.tsx` (the tests keep the real rules). When the person's own board has nothing real left, Get questions makes "Dummy
+  questions" batches (`DUMMY_BLOCKS` in `games-fake-api.ts`, 15 short questions such as "Dummy: unit differs", each tripping one
+  note, the two "same answer" ones together, and "Dummy: made from memory" with its orange note) in their board, class and subjects (in turn): without end for Class 9 and
+  below, and four PER BOARD from Class 10 (`DUMMY_HIGH_MAX`), so the "No more" popup can be seen. A board taken with Go to gets its
+  own four too, and once nothing real is left the popup offers a board for the class that still has some (CBSE, and ICSE up to
+  Class 10 or ISC from Class 11), so Go to keeps working until every one is done, then "Try again later". (Before 11 December the
+  other board got none, so it ran dry after a batch or two and no Go to was offered.)
+  The live site never makes anything up. Tests: `games-fake-api.test.ts` ("dummy page only"), `getquestions.e2e.ts`.
+- **Return all (11 December 2026):** in the "N batches to check" strip at the top of Waiting, one tap gives back EVERY batch the person
+  holds (`release_claims`, which the live database already has), with no question asked (pressed Get questions by mistake, or not now).
+  The batches are not remembered as skipped, so they can be given to them again. (It was a Return batch button on each batch for a day.)
+- **Skip question (11 December 2026):** a small "Skip" after Approve and Reject on each waiting question (`aria-label` "Skip question";
+  shown only when the database has `release_batch`, like Skip batch). The question is hidden from the person's batch (kept for the
+  browser tab in `sessionStorage` `games.skippedQuestions`) and left out of everything: Approve all N, Reject all, the flagged box, the
+  batch count. Nothing is stored on the server for one question: once a batch has nothing left but skipped questions, the page gives the
+  batch back (`release_batch`) and puts it on the device's skip list, so the skipped questions go to someone else and Get questions comes
+  back. Test: "Skip question ..." in `getquestions.e2e.ts`.
+- **Batch header (11 December 2026):** one main action. The title is bigger; under it the board, class and subject chips, then Copy
+  batch and Skip batch as small text buttons (`GHOST`); on the right Reject all (red text on a card, 5.3:1 in dark mode) and Approve all
+  N (solid green, last). Each question's Skip is smaller still.
+- **Holds: 5 minutes on the page, 2 minutes closed (11 December 2026):** the page renews every 45 seconds while it is open (hidden
+  tabs included; `BEAT_MS`), and gives the batches back itself after 5 minutes with no click, key, scroll or touch (`IDLE_MS`), saying
+  "Your batches went back". Closing or reloading no longer gives them back at once: the database lets a hold go 2 minutes after the
+  last renewal, so a reload keeps them. That needs part 2 of `supabase/games/games_pending.sql` (below): `my_waiting`, `claim_batches`
+  and `claims_keepalive` with "15 minutes" changed to "2 minutes" and nothing else. `install.sql` and `games_update.sql` say 2 minutes
+  too. Until it is run a closed page's batches go back after 15 minutes. Tests: `database.test.ts` (the lease test, at 2 minutes),
+  `games-fake-api.test.ts`, `getquestions.e2e.ts` ("5 minutes").

@@ -51,10 +51,8 @@ type Part = 'write' | 'approve' | 'play' | 'team' | 'chapters';
 /* Approving is the main job: /games opens Approve questions for HoDs and admins, who see it first in the tabs; people who can
    only write (members) land on Write questions at /games. Write questions has its own address, /games/write, for everyone;
    /games/approve keeps working. */
-/* `old`: the database hasn't had games_update.sql. Everything still works as it did before the update, except that approving is
-   then for HoDs and admins only (as it was), so members land on Write questions. */
-const GAMES_PARTS: { key: Part; path: string; label: string; may: (r: GamesRole, old?: boolean) => boolean }[] = [
-  { key: 'approve', path: '/games', label: 'Approve questions', may: (r, old) => !old || r !== 'member' },
+const GAMES_PARTS: { key: Part; path: string; label: string; may: (r: GamesRole) => boolean }[] = [
+  { key: 'approve', path: '/games', label: 'Approve questions', may: () => true },
   { key: 'write', path: '/games/write', label: 'Write questions', may: () => true },
   { key: 'play', path: '/games/play', label: 'Try the games', may: () => true },
   { key: 'team', path: '/games/team', label: 'Team', may: (r) => r === 'admin' || r === 'hod' },
@@ -137,16 +135,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
   const reauth = role.role === 'reauth';
   const r: GamesRole | null | undefined = role.role === 'reauth' ? null : role.role;
   /** Which part is open: /games itself is Approve questions for everyone on the team (Get questions is the main thing). */
-  // whether the database has the Get questions update (asked once the person is known to be on the team)
-  const [updated, setUpdated] = useState<boolean | undefined>(undefined);
-  useEffect(() => {
-    if (!r) return;
-    let current = true;
-    api.hasUpdate().then((u) => { if (current) setUpdated(u); }, () => { if (current) setUpdated(true); });
-    return () => { current = false; };
-  }, [api, r]);
-  const old = updated === false;
-  const part: Part | null = urlPart === 'home' ? (old && r === 'member' ? 'write' : 'approve') : urlPart;
+  const part: Part | null = urlPart === 'home' ? 'approve' : urlPart;
 
   // the fixed list of chapters and topics, for Write questions
   const [catalog, setCatalog] = useState<{ list?: ListChapter[]; error?: string }>({});
@@ -191,7 +180,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
 
   // a part stays mounted once opened
   const [opened, setOpened] = useState<Set<Part>>(new Set());
-  const here = part && r && GAMES_PARTS.find((x) => x.key === part)!.may(r, old) ? part : null;
+  const here = part && r && GAMES_PARTS.find((x) => x.key === part)!.may(r) ? part : null;
   useEffect(() => { if (here) setOpened((o) => (o.has(here) ? o : new Set(o).add(here))); }, [here]);
   // the tabs' highlight glides to the part chosen, and the part fades and rises in (kept mounted, so nothing in it is lost)
   const partBox = useRef<HTMLDivElement>(null);
@@ -254,7 +243,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
 
   const parts: Record<Part, () => ReactNode> = {
     write: () => <WriteQuestions api={api} canAttach={moderator} active={here === 'write'} onFilesChange={setFileCount} discard={discard} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
-    approve: () => <ApproveQuestions api={api} canDownload={r === 'admin'} catalog={catalog.list} noUpdate={updated === undefined ? undefined : old} />,
+    approve: () => <ApproveQuestions api={api} canDownload={r === 'admin'} catalog={catalog.list} />,
     play: () => <TryGames api={api} />,
     team: () => <Team api={api} me={email} canManage={r === 'admin'} />,
     chapters: () => <Chapters api={api} onChanged={() => setCatalogTry((n) => n + 1)} />,
@@ -266,7 +255,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
         <h1 className="text-lg font-semibold text-foreground">{label}</h1>
         <nav aria-label="Games team" className="relative flex max-w-full flex-wrap items-center gap-1 rounded-[20px] bg-muted p-1 sm:rounded-full">
           {here && <SlidingPill active={here} className="bg-card shadow-sm" />}
-          {GAMES_PARTS.filter((x) => x.may(r, old)).map((x) => {
+          {GAMES_PARTS.filter((x) => x.may(r)).map((x) => {
             return (
               <Link key={x.key} to={x.path} aria-current={x.key === here ? 'page' : undefined} data-pill={x.key}
                 className={cn('relative z-[1] flex h-10 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',

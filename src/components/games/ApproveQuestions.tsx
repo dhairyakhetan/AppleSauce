@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, ChevronDown, Copy, Download, Inbox, Loader2, SlidersHorizontal } from 'lucide-react';
+import { Check, ChevronDown, Copy, Download, Inbox, Loader2, SkipForward, SlidersHorizontal, Undo2 } from 'lucide-react';
 import { nextTabKey } from '@/components/admin/AdminTabs';
 import { APPROVED_PAGE, type GamesApi } from '@/lib/games/api';
 import { setStatus, toCSV, toJSON, type Bank, type BankQuestion, type Batch, type ListChapter, type ReviewerDetails, type Status } from '@/lib/games/rows';
 import { boardsOf, gradesOf, readDetails, saveDetails, subjectsOf } from '@/lib/games/reviewer-details';
+import { SKIP_DAYS, skipBatchHere, skippedBatches } from '@/lib/games/skipped';
 import { DetailsPanel } from './GetQuestions';
 import { APPROVE_TOUR, Tour } from './Tour';
-import { Confetti } from './Confetti';
 import { cn } from '@/lib/utils';
 import { btn, chip, copyText, download, FIELD, offerUndo, plural, useEnter, useLatch, when } from './helpers';
 import { Empty, Loading, LoadFailed, Morph, Reveal, RowsTable, SlidingPill } from './shared';
@@ -42,6 +42,8 @@ interface Review {
 }
 
 type Decided = 'approved' | 'rejected';
+/** Which chapter a question is in (older questions without a chapter code: by its board, class, subject and chapter). */
+const chapterKey = (q: BankQuestion) => q.chapter_id ?? [q.board, q.class, q.subject, q.chapter_no, q.chapter].join('|');
 const NO_PAGES = { started: false, loading: false, done: false, last: undefined as BankQuestion | undefined };
 
 /** Adds questions (and their batches) the page doesn't have yet. */
@@ -55,30 +57,20 @@ const withWaiting = (b: Bank | null, mine: Bank): Bank => merge({ batches: b?.ba
 /** Puts these questions back as they were. */
 const restore = (b: Bank, qs: BankQuestion[]): Bank => ({ ...b, questions: b.questions.map((q) => qs.find((o) => o.id === q.id) ?? q) });
 
-/** Renewing a hold: every 2 minutes while the page is visible and was used in the last 10; the database lets a hold go after 15 without. */
-const BEAT_MS = 2 * 60_000;
-const IDLE_MS = 10 * 60_000;
+/** Renewing a hold: every 45 seconds while the page is open; 5 minutes with nothing touched gives the batches back. Closed, the
+ * database lets a hold go 2 minutes after the last renewal (15 until games_pending.sql is run). */
+const BEAT_MS = 45_000;
+const IDLE_MS = 5 * 60_000;
 const TOUR_SEEN = 'games.approveTourSeen';
+const SKIPPED_QS = 'games.skippedQuestions';
+/** Small text buttons for the lesser actions (Copy batch, Skip batch, Skip on a question): no fill until pointed at. */
+const GHOST = 'tap-44 inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] font-semibold text-warm-secondary transition-colors hover:bg-card hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus [&_svg]:size-3.5 [&_svg]:shrink-0';
 const DETAILS_ASKED = 'games.detailsAsked';
 const flag = (key: string) => { try { return !!localStorage.getItem(key); } catch { return false; } };
 const setFlag = (key: string) => { try { localStorage.setItem(key, '1'); } catch { /* private window: asked again next visit */ } };
-/** After this many batches checked in one session, and every this many more, a small celebration asks whether to go on. A session is
- * kept in this browser and ends after an hour with nothing checked (the count then starts again at 0). */
-const MILESTONE = 10;
-const CHECKED = 'games.batchesChecked';
-const SESSION_MS = 60 * 60_000;
-const readChecked = () => {
-  try {
-    const v = JSON.parse(localStorage.getItem(CHECKED) ?? 'null') as { n?: number; at?: number } | null;
-    return v && typeof v.n === 'number' && typeof v.at === 'number' && Date.now() - v.at < SESSION_MS ? v.n : 0;
-  } catch { return 0; }
-};
-const writeChecked = (n: number) => { try { localStorage.setItem(CHECKED, JSON.stringify({ n: Math.max(0, n), at: Date.now() })); } catch { /* private window: counted for this page only */ } };
 
 /** `canDownload`: admins can download a chapter's approved questions. */
-export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api: GamesApi; canDownload: boolean;
-  /** The database hasn't had games_update.sql (true), has it (false), or isn't known yet (undefined). Without it there is no Get questions: everything waiting is shown, as it was before. */
-  noUpdate?: boolean;
+export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi; canDownload: boolean;
   /** The fixed list of chapters, for the boards, grades and subjects in "Your details" (without it, what the questions here have). */
   catalog?: ListChapter[] }) {
   /** The page's copy: the person's waiting questions, and the approved and rejected pages loaded so far. */
@@ -106,21 +98,32 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [getting, setGetting] = useState(false);
   const [gotNote, setGotNote] = useState('');
+  /** Skip batch: whether the database can give one batch back, and the batch whose "skip it?" question is open. */
+  const [canSkip, setCanSkip] = useState(false);
+  const [skipAsk, setSkipAsk] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    api.hasSkip().then((ok) => { if (current) setCanSkip(ok); }, () => {});
+    return () => { current = false; };
+  }, [api]);
+  /** Skip question: questions the person passed over, hidden from their batch (kept for this browser tab). When only skipped questions
+   * are left in a batch, the batch goes back (`release_batch`) and is not given to them again (the device's skip list). */
+  const [skippedQs, setSkippedQs] = useState<Set<string>>(() => { try { return new Set(JSON.parse(sessionStorage.getItem(SKIPPED_QS) ?? '[]') as string[]); } catch { return new Set(); } });
+  const skipQuestion = (id: string) => setSkippedQs((s) => {
+    const next = new Set(s).add(id);
+    try { sessionStorage.setItem(SKIPPED_QS, JSON.stringify([...next])); } catch { /* storage blocked: this visit only */ }
+    return next;
+  });
+  const releasing = useRef(new Set<string>());
   /** The person has decided something this visit: the empty page then says they are done, not that nothing is there. */
   const [didSome, setDidSome] = useState(false);
   /** Get questions was pressed before there were details: it goes on once they are saved. */
   const wantGet = useRef(false);
   /** Their board has nothing more (up to their class) and they said yes to another board: it is tried after their own each time, until they close the page. */
   const [asBoard, setAsBoard] = useState<string | null>(null);
-  /** Their board is finished: asking whether to check another board that has questions for them (which one finished, which is offered, and their details). */
-  const [finished, setFinished] = useState<{ board: string; next: string; d: ReviewerDetails } | null>(null);
-  /** Batches checked this session; at every MILESTONE a celebration asks whether to go on (`celebrate` is the number it says). */
-  const checked = useRef(readChecked());
-  const [celebrate, setCelebrate] = useState<number | null>(null);
+  /** Nothing left on this board for their class and below: one popup, offering the other board that has some (`next`), or saying so. */
+  const [finished, setFinished] = useState<{ board: string; next: string | null; d: ReviewerDetails } | null>(null);
   const shownFinished = useLatch(finished);
-  const shownCelebrate = useLatch(celebrate);
-  // the milestone is felt as well as seen: one short double buzz on phones, on the same frame the medal and confetti appear
-  useEffect(() => { if (celebrate !== null) navigator.vibrate?.([14, 60, 22]); }, [celebrate]);
   useEffect(() => {
     if (!gotNote) return;
     const t = window.setTimeout(() => setGotNote(''), 8000);
@@ -133,54 +136,68 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
   const tourWanted = useRef(false);
   const closeTour = useCallback(() => { setTour(false); setFlag(TOUR_SEEN); }, []);
   /** What the page holds right now, for the timer that renews the person's batches (which must not be restarted by every change). */
-  const waitingBatches = [...new Set((bank?.questions ?? []).filter((q) => q.status === 'pending').map((q) => q.batch))];
+  const allWaiting = (bank?.questions ?? []).filter((q) => q.status === 'pending');
+  /** What the person still has to decide: their waiting questions less the ones they skipped. */
+  const toDecide = allWaiting.filter((q) => !skippedQs.has(q.id));
+  const waitingBatches = [...new Set(toDecide.map((q) => q.batch))];
+  // a batch with nothing left but skipped questions goes back at once, and is not given to this person again
+  const onlySkipped = [...new Set(allWaiting.filter((q) => skippedQs.has(q.id)).map((q) => q.batch))]
+    .filter((b) => !waitingBatches.includes(b) && !releasing.current.has(b));
+  useEffect(() => {
+    for (const b of onlySkipped) {
+      releasing.current.add(b);
+      api.skipBatch(b).then(() => {
+        skipBatchHere(b);
+        setBank((x) => x && { ...x, questions: x.questions.filter((q) => !(q.batch === b && q.status === 'pending')) });
+      }, (e: Error) => { releasing.current.delete(b); setSaveError(`Couldn't give back the skipped questions: ${e.message}`); });
+    }
+  }, [onlySkipped.join(), api]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef<string[]>([]);
   latest.current = waitingBatches;
 
   /** Asks the database what the person holds now (keeping what is on screen until it answers). */
   const load = useCallback(() => {
-    if (noUpdate === undefined) return; // not known yet which functions the database has
     setError('');
     api.loadMine().then((m) => setBank((b) => withWaiting(b, m)), (e: Error) => setError(e.message));
-  }, [api, noUpdate]);
+  }, [api]);
   useEffect(load, [load]);
 
-  // Renew the person's hold while they are here and working; let it go when they are not (tab hidden or untouched for a while):
-  // the batches then go back to the pool, and the person is told to fetch again. Closing the tab gives them back at once when it can.
+  // Renew the person's hold while the page is open; 5 minutes with nothing touched gives the batches back at once, and the person is
+  // told to fetch again. A closed page stops renewing, so the database lets them go 2 minutes later (a reload in between keeps them).
   const holding = waitingBatches.length > 0;
   useEffect(() => {
-    if (!holding || noUpdate) return;
+    if (!holding) return;
     let last = Date.now();
     const touch = () => { last = Date.now(); };
     const events = ['pointerdown', 'keydown', 'scroll', 'touchstart'] as const;
     for (const e of events) window.addEventListener(e, touch, { passive: true });
-    const beat = (force: boolean) => {
-      if (!force && (document.hidden || Date.now() - last > IDLE_MS)) return;
+    const beat = () => {
+      if (Date.now() - last > IDLE_MS) {
+        void api.releaseClaims().catch(() => {}).finally(() => { setTimedOut(true); load(); });
+        return;
+      }
       api.keepClaims().then((held) => {
         if (!latest.current.some((id) => !held.includes(id))) return;
         setTimedOut(true);
         load();
       }, () => {});
     };
-    const timer = window.setInterval(() => beat(false), BEAT_MS);
-    const back = () => { if (!document.hidden) beat(true); }; // back after a while: find out at once whether they lapsed
+    const timer = window.setInterval(beat, BEAT_MS);
+    const back = () => { if (!document.hidden) beat(); }; // back after a while: find out at once whether they lapsed
     document.addEventListener('visibilitychange', back);
-    const leave = () => { void api.releaseClaims().catch(() => {}); };
-    window.addEventListener('pagehide', leave);
     return () => {
       window.clearInterval(timer);
       for (const e of events) window.removeEventListener(e, touch);
       document.removeEventListener('visibilitychange', back);
-      window.removeEventListener('pagehide', leave);
     };
-  }, [holding, noUpdate, api, load]);
+  }, [holding, api, load]);
 
   // the first time after the update, with no details yet: the Details popup opens by itself, once
   useEffect(() => {
-    if (noUpdate || !bank || details || flag(DETAILS_ASKED)) return;
+    if (!bank || details || flag(DETAILS_ASKED)) return;
     setFlag(DETAILS_ASKED);
     setDetailsOpen(true);
-  }, [noUpdate, bank, details]);
+  }, [bank, details]);
 
   // the first time batches are in: what each button does
   useEffect(() => {
@@ -230,7 +247,7 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
     setGotNote('');
     setTimedOut(false);
     setSaveError('');
-    const ask = (board: string, other: boolean) => api.claimBatches({ ...d, board }, 3, other).then((r) => ({ r, board }));
+    const ask = (board: string, other: boolean) => api.claimBatches({ ...d, board }, 3, other, skippedBatches()).then((r) => ({ r, board }));
     const nothing = (x: { r: { claimed: string[]; holding: string[] } }) => !x.r.claimed.length && !x.r.holding.length;
     (pick ? ask(pick, true) : ask(d.board, false).then((x) => (nothing(x) && asBoard ? ask(asBoard, true) : x)))
       .then(({ r, board }) => {
@@ -240,8 +257,7 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
         if (r.claimed.length) return; // given: they are on the page, which says so
         if (r.holding.length) { setGotNote(`You still have ${plural(r.holding.length, 'batch', 'batches')} to check. Get questions comes back when ${r.holding.length === 1 ? 'it is' : 'they are'} all decided.`); return; }
         // nothing for them on this board: another board that has questions for them is offered, or it is said that there are none
-        if (r.nextBoard) setFinished({ board, next: r.nextBoard, d });
-        else setGotNote(`There are no more questions for ${board} Class ${d.grade} and below right now. Try again later.`);
+        setFinished({ board, next: r.nextBoard, d });
       }, (e: Error) => {
         setSaveError(/claim_batches|does not exist|schema cache/i.test(e.message) ? "Get questions isn't set up on the database yet. Ask the moderator to run its SQL file." : e.message);
       }).finally(() => setGetting(false));
@@ -281,16 +297,6 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
     setSaveError('');
     setLeaving(new Set(ids));
     if (status !== 'pending') setDidSome(true);
-    // batches this decision finishes (nothing in them left waiting): counted for the session, with a celebration at every MILESTONE
-    const touched = [...new Set(old.filter((q) => q.status === 'pending').map((q) => q.batch))];
-    const finishedNow = status === 'pending' ? 0 : touched.filter((b) => !before.questions.some((q) => q.batch === b && q.status === 'pending' && !ids.includes(q.id))).length;
-    if (status !== 'pending') writeChecked(readChecked()); // any decision is activity: the session goes on for another hour
-    if (finishedNow && !noUpdate) {
-      const was = readChecked(); // an hour with nothing checked has started it again from 0
-      checked.current = was + finishedNow;
-      writeChecked(checked.current);
-      if (Math.floor(checked.current / MILESTONE) > Math.floor(was / MILESTONE)) window.setTimeout(() => setCelebrate(checked.current), 600);
-    }
     setTimeout(() => {
       setBank((b) => setStatus(b ?? before, ids, status, note, new Date().toISOString()));
       setLeaving(new Set());
@@ -314,7 +320,6 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
     const did = status === 'approved' ? 'approved' : status === 'rejected' ? 'rejected' : 'moved to waiting';
     const undo = () => {
       setBank(before);
-      if (finishedNow) { checked.current = Math.max(0, readChecked() - finishedNow); writeChecked(checked.current); }
       // put each question back as it was (rejected questions keep their own reason), one group after another
       const groups = new Map<string, BankQuestion[]>();
       for (const q of old) groups.set(`${q.status}\u0000${q.note}`, [...(groups.get(`${q.status}\u0000${q.note}`) ?? []), q]);
@@ -328,7 +333,7 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
   /** A question's "Please check" notes, unless the reviewer cleared them; `qs` its batch, for notes that compare questions. */
   const notesOf = (q: BankQuestion, qs: BankQuestion[]) => (cleared.has(q.id) ? [] : doubts(q, qs));
   const clearNotes = (ids: string[], on = true) => { for (const id of ids) { if (on) cleared.add(id); else cleared.delete(id); } setNotesTick((n) => n + 1); };
-  const waitingIn = (batch: string) => bank.questions.filter((q) => q.batch === batch && q.status === 'pending');
+  const waitingIn = (batch: string) => toDecide.filter((q) => q.batch === batch);
   const flaggedIn = (batch: string) => { const qs = waitingIn(batch); return qs.filter((q) => notesOf(q, qs).length); };
   /** "Approve all": straight away, unless some of the batch is flagged. */
   const approveAll = (batch: string) => {
@@ -336,13 +341,33 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
     if (flagged) { setReviewWhy(''); setReview({ batch, phase: 'ask', n: flagged, total: waitingIn(batch).length, sent: [], cleared: [] }); }
     else act(waitingIn(batch).map((q) => q.id), 'approved');
   };
+  /** Gives a batch back (the person doesn't know its topic): it goes to someone else, and this device never asks for it again for two weeks. */
+  const doSkip = (id: string) => {
+    setSkipAsk(null);
+    setSaveError('');
+    api.skipBatch(id).then(() => {
+      skipBatchHere(id);
+      setBank((b) => b && { ...b, questions: b.questions.filter((q) => !(q.batch === id && q.status === 'pending')) });
+      setGotNote(`Skipped. It goes to someone else, and you won't be given it again for ${SKIP_DAYS / 7} weeks.`);
+    }, (e: Error) => setSaveError(`Couldn't skip that batch: ${e.message}`));
+  };
+  /** Return all: gives every batch they hold back at once, no questions asked (pressed by mistake, or not now). They can come back to them. */
+  const returnAll = () => {
+    setSaveError('');
+    api.releaseClaims().then(() => { setGotNote('Returned.'); load(); }, (e: Error) => setSaveError(`Couldn't return the batches: ${e.message}`));
+  };
+  /** Closing the flagged box: questions just rejected in it take the box's Undo with them, so the usual toast offers it instead. */
+  const closeReview = () => {
+    if (review?.undoSend && review.sent.length) offerUndo(`${plural(review.sent.length, 'question')} rejected`, review.undoSend);
+    setReview(null);
+  };
   const copyBatch = async (batch: string, qs: BankQuestion[]) => {
     if (!(await copyText(asText(qs)))) { setSaveError("Couldn't copy the batch. Select the questions and copy them instead."); return; }
     setCopied(batch);
     window.setTimeout(() => setCopied((c) => (c === batch ? null : c)), 1800);
   };
 
-  const shown = bank.questions.filter((q) => q.status === tab);
+  const shown = tab === 'pending' ? toDecide : bank.questions.filter((q) => q.status === tab);
   const rowClass = (q: BankQuestion) => (leaving.has(q.id) ? 'opacity-0' : '');
 
   /** The "why is this being rejected?" box, under a row or a batch. */
@@ -369,6 +394,11 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
             <div className="flex flex-wrap gap-2 pb-1" data-tour={q.id === firstRow ? 'row' : undefined}>
               <button type="button" className={chip('approve')} onClick={() => act([q.id], 'approved')}><Check aria-hidden /> Approve</button>
               <button type="button" className={chip('reject')} onClick={() => { setBack({ where: q.id, ids: [q.id] }); setReason(''); }}>Reject</button>
+              {canSkip && (
+                <button type="button" aria-label="Skip question" title="Not sure? Leave it for someone else" onClick={() => skipQuestion(q.id)} className={cn(GHOST, 'text-[12px] hover:bg-muted')}>
+                  <SkipForward aria-hidden /> Skip
+                </button>
+              )}
             </div>
           </Reveal>
           {whyBox(q.id, [q.id])}
@@ -389,14 +419,13 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
     .filter((x) => x.qs.length)
     .sort((x, y) => x.b.at.localeCompare(y.b.at) || x.b.id.localeCompare(y.b.id));
   /** How many batches the person still has to check: Get questions is out of the way until it is none. */
-  const working = tab === 'pending' ? byBatch.length : new Set(bank.questions.filter((q) => q.status === 'pending').map((q) => q.batch)).size;
+  const working = waitingBatches.length;
 
   /** A batch is one chapter: its name and where it sits (older batches that mix chapters just say how many). */
   const batchTitle = (qs: BankQuestion[]) => {
-    const key = (q: BankQuestion) => q.chapter_id ?? `${q.board}|${q.class}|${q.subject}|${q.chapter_no}|${q.chapter}`;
     const q = qs[0];
-    const one = qs.every((x) => key(x) === key(q));
-    const title = !one ? `${new Set(qs.map(key)).size} chapters` : [q.chapter_no !== null && `Chapter ${q.chapter_no}`, q.chapter].filter(Boolean).join(': ') || 'No chapter';
+    const one = qs.every((x) => chapterKey(x) === chapterKey(q));
+    const title = !one ? `${new Set(qs.map(chapterKey)).size} chapters` : [q.chapter_no !== null && `Chapter ${q.chapter_no}`, q.chapter].filter(Boolean).join(': ') || 'No chapter';
     const chips = one ? [q.board, q.class && `Class ${q.class}`, q.subject].filter(Boolean) as string[] : [];
     return { title, chips, one };
   };
@@ -422,11 +451,9 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
             </button>
           ))}
         </div>
-        {!noUpdate && (
-          <button type="button" data-tour="details" className={cn(chip('card'), 'min-h-11 px-4 text-[14px]')} aria-haspopup="dialog" onClick={() => setDetailsOpen(true)}>
-            <SlidersHorizontal aria-hidden /> Details
-          </button>
-        )}
+        <button type="button" data-tour="details" className={cn(chip('card'), 'min-h-11 px-4 text-[14px]')} aria-haspopup="dialog" onClick={() => setDetailsOpen(true)}>
+          <SlidersHorizontal aria-hidden /> Details
+        </button>
       </div>
 
       {gotNote && <p className="rounded-2xl bg-card px-4 py-3 text-center text-[14px] text-foreground" role="status" aria-live="polite">{gotNote}</p>}
@@ -447,29 +474,24 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
       </Dialog>
       {tour && <Tour steps={APPROVE_TOUR} label="What each button does" onClose={closeTour} />}
 
-      {/* their own class is finished: go on with the classes below it, or leave it there */}
+      {/* nothing left on this board for their class and below: go to the board that has some, or leave it there (it grows in) */}
       <Dialog open={!!finished} onOpenChange={(o) => { if (!o) setFinished(null); }}>
-        <DialogContent className="max-w-md rounded-2xl bg-card">
-          <DialogTitle className="pr-8">The questions for {shownFinished?.board} Class {shownFinished?.d.grade} and below are finished.</DialogTitle>
-          <DialogDescription>Would you like to check {shownFinished?.next} Class {shownFinished?.d.grade} and below? You start with its lowest classes and are never given a class above yours.</DialogDescription>
+        <DialogContent className="games-grow max-w-sm rounded-2xl bg-card text-center">
+          <div aria-hidden className="mx-auto grid size-14 place-items-center rounded-full bg-mint-solid text-[#06210F]"><Check className="size-7" strokeWidth={2.5} /></div>
+          <DialogTitle className="pr-0 text-xl">No more {shownFinished?.board} questions</DialogTitle>
+          <DialogDescription>For Class {shownFinished?.d.grade} and below.{shownFinished?.next ? '' : ' Try again later.'}</DialogDescription>
           <div className="flex flex-col gap-2 sm:flex-row-reverse">
-            <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => { const f = finished; setFinished(null); if (f) { setAsBoard(f.next); runClaim(f.d, f.next); } }}>Yes, continue</button>
-            <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => setFinished(null)}>No, leave</button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* every MILESTONE batches in a session */}
-      {celebrate !== null && <Confetti />}
-      <Dialog open={celebrate !== null} onOpenChange={(o) => { if (!o) setCelebrate(null); }}>
-        <DialogContent className="max-w-md rounded-2xl bg-card text-center">
-          <div aria-hidden className="mx-auto grid size-16 place-items-center rounded-full bg-mint-solid text-2xl font-semibold tabular-nums text-[#06210F] shadow-sm motion-safe:animate-pop">{shownCelebrate}</div>
-          <DialogTitle className="pr-0 text-xl">You've checked {shownCelebrate} batches in one session!!</DialogTitle>
-          <DialogDescription>Would you like to continue?</DialogDescription>
-          <div className="flex flex-col gap-2 sm:flex-row-reverse">
-            <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => { setCelebrate(null); if (!holding) getQuestions(); }}>Yes, continue</button>
-            <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')}
-              onClick={() => { setCelebrate(null); void api.releaseClaims().catch(() => {}).finally(() => { setTimedOut(false); load(); }); }}>Leave</button>
+            {shownFinished?.next ? (
+              <>
+                <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => { const f = finished; setFinished(null); if (f?.next) { setAsBoard(f.next); runClaim(f.d, f.next); } }}>Go to {shownFinished.next}?</button>
+                <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => setFinished(null)}>Not now</button>
+              </>
+            ) : (
+              <>
+                <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => setFinished(null)}>OK</button>
+                <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => { setFinished(null); wantGet.current = true; setDetailsOpen(true); }}>Change details</button>
+              </>
+            )}
           </div>
         </DialogContent>
       </Dialog>
@@ -478,17 +500,15 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
         {tab === 'pending' && (
           <>
             {/* what they hold, in one line; or, with nothing to check, the main event: Get questions */}
-            {noUpdate ? (
-              <p className="rounded-2xl bg-muted px-4 py-3 text-[14px] text-warm-prose" role="status">
-                <b className="text-foreground">{working > 0 ? `${plural(working, 'batch', 'batches')} waiting.` : 'Nothing is waiting right now.'}</b>{' '}
-                The database hasn't had its latest update yet, so this shows everything that is waiting. Get questions turns on once the moderator runs games_update.sql.
-              </p>
-            ) : working > 0 ? (
-              <div data-tour="get" className="flex items-center gap-3 rounded-2xl bg-muted px-4 py-3">
+            {working > 0 ? (
+              <div data-tour="get" className="flex flex-wrap items-center gap-3 rounded-2xl bg-muted px-4 py-3">
                 <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-subtle text-brand-deep"><Inbox className="size-[18px]" aria-hidden /></span>
-                <p data-tour="time" className="text-[14px] text-warm-prose">
+                <p data-tour="time" className="min-w-0 flex-1 basis-56 text-[14px] text-warm-prose">
                   <b className="text-foreground">{plural(working, 'batch', 'batches')} to check.</b> {working === 1 ? 'It is' : 'They are'} yours while this page is open and you are working. Get questions comes back when {working === 1 ? 'it is' : 'every one is'} decided.
                 </p>
+                <button type="button" className={chip('card', 'ml-auto shrink-0')} onClick={returnAll} title="Give them all back for now">
+                  <Undo2 aria-hidden /> Return all
+                </button>
               </div>
             ) : getting ? (
               <div role="status" className="flex flex-col items-center gap-3 rounded-[24px] bg-muted px-6 py-12 text-center">
@@ -513,26 +533,38 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
 
             {byBatch.map(({ b, qs }, bi) => { const t = batchTitle(qs); return (
               <section key={b.id} aria-label={`Batch: ${t.title}`} className="animate-fade-slide-up flex flex-col gap-3 rounded-[24px] bg-muted p-4 sm:p-6">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div data-tour={bi === 0 ? 'batch' : undefined} className="flex min-w-0 flex-col gap-1.5">
-                    <h2 className="text-lg font-semibold leading-snug text-foreground">{t.title}</h2>
+                <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+                  <div data-tour={bi === 0 ? 'batch' : undefined} className="flex min-w-0 flex-col gap-2">
+                    <h2 className="text-xl font-semibold leading-tight tracking-[-0.01em] text-foreground">{t.title}</h2>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {t.chips.map((c) => <span key={c} className="rounded-full bg-card px-2.5 py-0.5 text-[12px] font-semibold text-warm-secondary">{c}</span>)}
                       <span className="text-[12px] text-warm-meta">{plural(qs.length, 'question')} · Sent {when(b.at)}</span>
                     </div>
+                    <div className="-ml-2.5 flex flex-wrap items-center">
+                      <button type="button" className={GHOST} onClick={() => void copyBatch(b.id, qs)} aria-live="polite">
+                        {copied === b.id ? <><Check aria-hidden /> Copied</> : <><Copy aria-hidden /> Copy batch</>}
+                      </button>
+                      {canSkip && skipAsk !== b.id && back?.where !== `batch:${b.id}` && (
+                        <button type="button" className={GHOST} onClick={() => setSkipAsk(b.id)} title="Don't know this topic? Give the batch back for someone else">
+                          <SkipForward aria-hidden /> Skip batch
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2" data-tour={bi === 0 ? 'all' : undefined}>
-                    <button type="button" className={chip('card')} onClick={() => void copyBatch(b.id, qs)} aria-live="polite">
-                      {copied === b.id ? <><Check aria-hidden /> Copied</> : <><Copy aria-hidden /> Copy batch</>}
-                    </button>
-                    {back?.where !== `batch:${b.id}` && (
-                      <>
-                        <button type="button" className={btn('approve')} onClick={() => approveAll(b.id)}><Check aria-hidden /> Approve all {qs.length}</button>
-                        <button type="button" className={btn('reject')} onClick={() => { setBack({ where: `batch:${b.id}`, ids: qs.map((q) => q.id) }); setReason(''); }}>Reject all</button>
-                      </>
-                    )}
-                  </div>
+                  {back?.where !== `batch:${b.id}` && (
+                    <div className="flex flex-wrap items-center gap-2" data-tour={bi === 0 ? 'all' : undefined}>
+                      <button type="button" className={btn('card', 'text-destructive')} onClick={() => { setBack({ where: `batch:${b.id}`, ids: qs.map((q) => q.id) }); setReason(''); }}>Reject all</button>
+                      <button type="button" className={btn('approve', 'px-5')} onClick={() => approveAll(b.id)}><Check aria-hidden /> Approve all {qs.length}</button>
+                    </div>
+                  )}
                 </div>
+                {skipAsk === b.id && (
+                  <div role="group" aria-label="Skip this batch?" className="flex flex-wrap items-center gap-2 rounded-2xl bg-card px-4 py-3 text-[14px] text-foreground">
+                    <p className="min-w-0 flex-1">Skip this batch? It goes to someone else, and you won't be given it again for {SKIP_DAYS / 7} weeks.</p>
+                    <button type="button" className={chip('brand')} onClick={() => doSkip(b.id)}>Yes, skip it</button>
+                    <button type="button" className={chip('card')} onClick={() => setSkipAsk(null)}>Keep it</button>
+                  </div>
+                )}
                 {whyBox(`batch:${b.id}`, qs.map((q) => q.id))}
                 <div className="rounded-2xl bg-card p-3 sm:p-4">
                   <RowsTable rows={qs} keyOf={(q) => q.id} extra={rowActions} rowClass={rowClass} doubts={(q) => notesOf(q, qs)} onClearDoubts={(q) => clearNotes([q.id])} oneChapter={t.one} />
@@ -560,22 +592,14 @@ export function ApproveQuestions({ api, canDownload, catalog, noUpdate }: { api:
           </>
         )}
       </div>
-      {/* closed with questions just rejected: the box's own Undo goes with it, so the usual toast offers it instead */}
-      <Dialog open={!!review} onOpenChange={(o) => {
-        if (o) return;
-        if (review?.undoSend && review.sent.length) offerUndo(`${plural(review.sent.length, 'question')} rejected`, review.undoSend);
-        setReview(null);
-      }}>
+      <Dialog open={!!review} onOpenChange={(o) => { if (!o) closeReview(); }}>
         {shownReview && (() => {
           const rv = shownReview;
           const all = waitingIn(rv.batch);
           const flagged = flaggedIn(rv.batch).filter((q) => !rv.sent.includes(q.id));
           const phase = rv.phase === 'list' && !flagged.length && (rv.sent.length || rv.cleared.length) ? 'done' : rv.phase;
           const rest = all.filter((q) => !rv.sent.includes(q.id));
-          const close = () => {
-            if (rv.undoSend && rv.sent.length) offerUndo(`${plural(rv.sent.length, 'question')} rejected`, rv.undoSend);
-            setReview(null);
-          };
+          const close = closeReview;
           const go = (more: Partial<Review>) => setReview((r) => r && { ...r, ...more });
           const undo = () => {
             clearNotes(rv.cleared, false);
@@ -678,7 +702,7 @@ function ChapterList({ questions, batches, rowActions, rowClass, download: dl }:
   const sentAt = new Map(batches.map((b) => [b.id, b.at]));
   const groups = new Map<string, BankQuestion[]>();
   for (const q of questions) {
-    const k = q.chapter_id ?? [q.board, q.class, q.subject, q.chapter_no, q.chapter].join('|');
+    const k = chapterKey(q);
     groups.set(k, [...(groups.get(k) ?? []), q]);
   }
   // most recent first: when a question in it was last approved or rejected (or else sent)

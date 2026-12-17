@@ -886,6 +886,73 @@ function seed(sample: boolean): State {
   return s;
 }
 
+/**
+ * Dummy mode only: when the person's board has nothing real left, Get questions makes "Dummy questions" batches, so it never
+ * runs out for Class 9 and below, and runs out after DUMMY_HIGH_MAX of them on each board for Class 10 and up (to see the "run out" popup and its "Go to").
+ * Each question trips one "Please check" note and says which in its own words. The live site never does this.
+ */
+const DUMMY_BLOCKS = `Q: Dummy: two answers
+A: Red or blue
+Wrong: Pink or green; Black or grey; Tan or teal
+
+Q: Dummy: full stop
+A: Cat.
+Wrong: Dog; Cow; Pig
+
+Q: Dummy: long answer
+A: A very long answer here
+Wrong: One; Two; Six
+
+Q: Dummy: × and x
+A: 2 × 3
+Wrong: 2 x 4; 3 x 3; 4 x 2
+
+Q: Dummy: option holds answer
+A: Salt
+Wrong: Rock salt; Sugar; Sand
+
+Q: Dummy: this is always true
+A: True
+
+Q: Dummy: unit differs
+A: 6 V
+Wrong: 6 A; 2 A; 1 A
+
+Q: Dummy: capital differs
+A: Apple
+Wrong: mango; grape; lemon
+
+Q: Dummy: option letter
+A: Option B
+Wrong: Option A; Option C; Option D
+
+Q: Which dummy is not red
+A: Blue
+Wrong: Red; Crimson; Scarlet
+
+Q: Dummy: city in the map
+A: Pune
+Wrong: Goa; Agra; Ooty
+
+Q: Dummy: word twice
+A: Becomes big
+Fill: It becomes ___ now.
+Wrong: Small; Tiny; Short
+
+Q: Dummy: same answer one
+A: Seven
+Wrong: Six; Five; Four
+
+Q: Dummy: same answer two
+A: Seven
+Wrong: Two; Nine; Ten
+
+Q: Dummy: made from memory
+A: Rain
+Wrong: Snow; Hail; Fog
+Source: memory`;
+const DUMMY_HIGH_MAX = 4;
+
 /** Adds rows as one batch, by the database's rules. */
 function add(s: State, rows: Row[], who: { email: string; name: string }, at = new Date().toISOString()) {
   const day = indiaDay(at);
@@ -1004,13 +1071,17 @@ export type FakeGamesApi = GamesApi & {
 
 /** `slow`: each call takes a moment, like the real database, so loading states show (tests pass false). */
 /** `sample`: start with the sample list of chapters around the made-up ones (dummy mode), or the made-up ones only (tests). */
-/** `legacy`: a database that hasn't had games_update.sql: no Get questions, everything waiting is shown (HoDs and admins only), no team numbers. */
-export function createFakeGamesApi(slow = true, sample = true, legacy = false): FakeGamesApi {
+/** `endless`: the dummy page's own Get questions, which makes "Dummy questions" batches when a board has nothing real left (DUMMY_BLOCKS). */
+export function createFakeGamesApi(slow = true, sample = true, endless = false): FakeGamesApi {
   const wait = (ms = 250) => (slow ? new Promise((done) => setTimeout(done, ms)) : Promise.resolve());
   let s = seed(sample);
   /** Get questions: who holds which batch (by email, with when it was last seen), as the database's claims table does: a 15 minute lease. */
   let claims = new Map<string, { reviewer: string; at: number }>();
-  const HOLD_MS = 15 * 60_000;
+  const HOLD_MS = 2 * 60_000;
+  /** Dummy questions batches made so far (dummy mode only). */
+  let dummyIds = 0;
+  const dummyMade = new Map<string, number>(); // made-up batches given out, per board (lower case)
+  const madeOn = (board: string) => dummyMade.get(board) ?? 0;
   /** Signed in with a password: on the team or not, nothing counts until they sign in with Google or a link. */
   let password = false;
   const me = () => s.team.find((p) => p.email === DUMMY_ME.email) ?? null;
@@ -1205,15 +1276,17 @@ export function createFakeGamesApi(slow = true, sample = true, legacy = false): 
       return out;
     },
 
-    async hasUpdate() { return !legacy; },
+    async hasSkip() { return true; },
+    async skipBatch(batchId: string) {
+      await wait(100);
+      need('team');
+      const c = claims.get(batchId);
+      if (c && c.reviewer === DUMMY_ME.email) claims.delete(batchId);
+    },
 
     async loadMine() {
       await wait();
       need('team');
-      if (legacy) {
-        if (roleOf() === 'member') throw new Error('Only HoDs and admins can approve questions.');
-        return bankOf(s.questions.filter((q) => q.status === 'pending'));
-      }
       return bankOf(s.questions.filter((q) => q.status === 'pending' && heldByMe(q.batch)));
     },
 
@@ -1259,8 +1332,7 @@ export function createFakeGamesApi(slow = true, sample = true, legacy = false): 
       return out;
     },
 
-    async claimBatches(d: ReviewerDetails, want = 3, other = false): Promise<ClaimResult> {
-      if (legacy) throw new Error("Get questions isn't set up on the database yet. Ask the moderator to run games_update.sql.");
+    async claimBatches(d: ReviewerDetails, want = 3, other = false, skip: string[] = []): Promise<ClaimResult> {
       await wait(300);
       need('hod');
       const me = DUMMY_ME.email;
@@ -1279,7 +1351,7 @@ export function createFakeGamesApi(slow = true, sample = true, legacy = false): 
         const liked = (qs: BankQuestion[]) => qs.filter((q) => subs.includes(q.subject)).length / qs.length;
         const board = d.board.trim().toLowerCase();
         const free = s.batches
-          .filter((b) => !s.questions.some((q) => q.batch === b.id && q.teacherEmail === me) && !fresh(b.id))
+          .filter((b) => !s.questions.some((q) => q.batch === b.id && q.teacherEmail === me) && !fresh(b.id) && !skip.includes(b.id))
           .map((b) => ({ b, qs: waitingIn(b.id) }))
           .filter(({ qs }) => qs.length && qs.every((q) => q.class <= d.grade)); // never a class above theirs
         const top = (qs: BankQuestion[]) => Math.max(...qs.map((q) => q.class));
@@ -1289,18 +1361,33 @@ export function createFakeGamesApi(slow = true, sample = true, legacy = false): 
           .sort((x, y) => (other ? 0 : liked(y.qs) - liked(x.qs)) || (other ? top(x.qs) - top(y.qs) : top(y.qs) - top(x.qs)) || x.b.at.localeCompare(y.b.at))
           .slice(0, n - have);
         for (const { b } of fits) { claims.set(b.id, { reviewer: me, at: Date.now() }); claimed.push(b.id); }
-        if (!fits.length) {
+        // dummy mode: nothing real left on this board, so made-up "Dummy questions" batches, endless up to Class 9, four per board from Class 10
+        for (let i = 0; endless && !fits.length && i < n && (d.grade <= 9 || madeOn(board) < DUMMY_HIGH_MAX); i++) {
+          const id = `D${String(++dummyIds).padStart(4, '0')}`;
+          dummyMade.set(board, madeOn(board) + 1);
+          const subject = d.subjects.length ? d.subjects[(dummyIds - 1) % d.subjects.length] : 'Dummy subject';
+          s.batches.push({ id, at: new Date().toISOString() });
+          format(DUMMY_BLOCKS).rows.forEach((r, k) => s.questions.push({
+            ...r, board: d.board.trim(), class: d.grade, subject, chapter_no: null, chapter: 'Dummy questions', chapter_id: id, topic_no: 1, topic: 'Dummy questions', topic_id: `${id}T01`,
+            question_no: k + 1, line: 0, end: undefined, under: undefined, id: `${id}Q${pad2(k + 1)}`, batch: id, status: 'pending', note: '', reviewedAt: null,
+            teacherEmail: MEERA.email, reviewedBy: null,
+          }));
+          claims.set(id, { reviewer: me, at: Date.now() });
+          claimed.push(id);
+        }
+        if (!claimed.length) {
           // nothing on this board: the other board with the most batches for them is offered
           const tally = new Map<string, number>();
           for (const { qs } of free) { const bd = qs[0].board; if (qs.every((q) => q.board === bd) && bd.toLowerCase() !== board) tally.set(bd, (tally.get(bd) ?? 0) + 1); }
           nextBoard = [...tally].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
+          // dummy mode: otherwise a board for their class (ICSE up to Class 10, ISC from 11) that still has made-up batches left
+          if (endless && !nextBoard) nextBoard = ['CBSE', d.grade <= 10 ? 'ICSE' : 'ISC'].find((bd) => bd.toLowerCase() !== board && madeOn(bd.toLowerCase()) < DUMMY_HIGH_MAX) ?? null;
         }
       }
       return { claimed, holding: mine().sort(), nextBoard: claimed.length ? null : nextBoard };
     },
 
     async keepClaims(): Promise<string[]> {
-      if (legacy) return [];
       await wait(100);
       need('hod');
       const held: string[] = [];
@@ -1330,7 +1417,6 @@ export function createFakeGamesApi(slow = true, sample = true, legacy = false): 
 
     async loadTeamActivity(): Promise<TeamActivity[]> {
       await wait();
-      if (legacy) return [];
       need('hod');
       if (roleOf() === 'member') throw new Error('Only HoDs and admins can see this.');
       const weekAgo = Date.now() - 7 * 86_400_000;

@@ -104,11 +104,11 @@ export function whyNot(type: GameType, items: Item[], made: boolean): string | n
 }
 
 /** The kinds of line in the Questions box, each with its own colour (`gl-*` in games.css). */
-export type LineKind = 'detail' | 'topic' | 'q' | 'a' | 'also' | 'fill' | 'wrong' | 'level';
+export type LineKind = 'detail' | 'topic' | 'q' | 'a' | 'also' | 'fill' | 'wrong' | 'level' | 'source';
 
 /** What kind of line it is, for its colour (null: a chatbot's sentence or anything else). */
 export function lineKind(line: string): LineKind | null {
-  const m = line.match(/^\s*(q|a|also|fill|wrong|level)\s*\d*\s*:/i);
+  const m = line.match(/^\s*(q|a|also|fill|wrong|level|source)\s*\d*\s*:/i);
   if (m) return m[1].toLowerCase() as LineKind;
   const meta = readMeta(line);
   if (!meta) return null;

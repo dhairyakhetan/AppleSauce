@@ -43,16 +43,19 @@ export interface Row {
   under?: number[];
   /** Sent with `--force`: what the checker said was wrong with it, which was set aside. Not exported. */
   forced?: string[];
+  /** Written from the AI's own knowledge, not the official book (`Source: memory`): the approver checks its facts harder. */
+  fromMemory?: boolean;
 }
 
 // ---------------------------------------------------------------- rows as files
 
-type Record_ = Record<(typeof COLUMNS)[number], string | number | string[] | null>;
+type Record_ = Record<(typeof COLUMNS)[number], string | number | string[] | null> & { from_memory?: boolean };
 
 /** A row as the database sees it: the columns only, with an empty value as null (and an empty list as []). */
 export function toRecord(r: Row): Record_ {
   const out = {} as Record_;
   for (const c of COLUMNS) out[c] = r[c] === '' ? null : r[c];
+  if (r.fromMemory) out.from_memory = true; // only what the database should keep; the files and CSV are unchanged
   return out;
 }
 

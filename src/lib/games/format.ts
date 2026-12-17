@@ -39,8 +39,8 @@ export const MAX_PER_CHAPTER = 80;
  */
 export interface Issue { line: number; level: Level; text: string; fix?: string; oneLine?: true }
 
-type Key = 'q' | 'a' | 'also' | 'fill' | 'wrong' | 'level';
-const LABEL_NAME: Record<Key, string> = { q: 'Q:', a: 'A:', also: 'Also:', fill: 'Fill:', wrong: 'Wrong:', level: 'Level:' };
+type Key = 'q' | 'a' | 'also' | 'fill' | 'wrong' | 'level' | 'source';
+const LABEL_NAME: Record<Key, string> = { q: 'Q:', a: 'A:', also: 'Also:', fill: 'Fill:', wrong: 'Wrong:', level: 'Level:', source: 'Source:' };
 
 export const NO_ANSWER = 'No A: line. Write the answer on the line after the question, as A: ...';
 export const NO_FILL = "No Fill: line, so this question can't be used in fill in the blank. Add the sentence with ___ where the answer goes, as Fill: ...";
@@ -65,7 +65,7 @@ const BRACKETED = /\s([([][^)\]]*\p{L}{2,}[^)\]]*[)\]])/u;
 function readLabel(line: string): { key: Key; value: string } | null {
   const t = line.trim().replace(/^(?:[-*•▪◦·]\s+|\d{1,3}[.)]\s+)/, '').replace(/^\*\*([^*]{1,8}?)\*\*/, '$1')
     .replace(/^q\s*\d{1,3}\s*[:.)]\s*/i, 'Q: '); // a numbered label, as chatbots often write it: "Q1:", "Q 2.", "Q3)"
-  const m = t.match(/^(q|a|also|fill|wrong|level)\s*:\s*(.*)$/i);
+  const m = t.match(/^(q|a|also|fill|wrong|level|source)\s*:\s*(.*)$/i);
   return m ? { key: m[1].toLowerCase() as Key, value: clean(m[2]) } : null;
 }
 
@@ -114,6 +114,8 @@ interface Block {
   fill?: { v: string; line: number };
   wrong?: { v: string[]; line: number };
   level?: { v: string; line: number };
+  /** `Source: memory`: the writer (an AI) says it wrote this from its own knowledge, not from the official book. */
+  source?: { v: string; line: number };
   /** The line of a `--force` in the block. */
   force?: number;
   ctx: Context;
@@ -306,6 +308,9 @@ export function format(raw: string): { rows: Row[]; issues: Issue[] } {
     }
     if (trueFalse && b.also.length) err(b.also[0].line, 'A True/False question has no Also: line.', 'Remove the Also: line (a True/False question has none).');
 
+    // where the facts came from: only "memory" is ever written (a question from the book has no Source line)
+    if (b.source && !/^(?:from\s+)?memory[.!]?$/i.test(b.source.v)) err(b.source.line, 'Source: can only say memory (the question was written from the AI\'s own knowledge, not the book). Leave the line out for a question from the book.', 'Write "Source: memory", or remove the Source: line if the question comes from the book.');
+
     // the level
     if (b.level && !DIFFICULTIES.includes(levelOf(b.level.v))) err(b.level.line, 'The level must be easy, medium or hard.', `Change "Level: ${b.level.v}" to easy, medium or hard.`);
 
@@ -358,6 +363,7 @@ export function format(raw: string): { rows: Row[]; issues: Issue[] } {
       chapter_id: cid, topic_id: tid, board: c.board, class: c.class, subject: c.subject, chapter_no: c.chapter_no, chapter: c.chapter,
       topic_no: topicNo, topic: c.topic, question_no: n, question: q, answer: a, also, fill: b.fill?.v ?? null,
       wrong_options: b.wrong?.v ?? [], difficulty: level && DIFFICULTIES.includes(level) ? level : null,
+      fromMemory: !!b.source && /^(?:from\s+)?memory[.!]?$/i.test(b.source.v) ? true : undefined,
       line: b.line, end: b.end, under: [c.boardLine, c.classLine, c.subjectLine, c.chapterLine, c.topicLine].filter(Boolean),
     };
     rows.push(row);
@@ -418,6 +424,7 @@ export function format(raw: string): { rows: Row[]; issues: Issue[] } {
       if (label.key === 'a') block.a = { v, line };
       else if (label.key === 'fill') block.fill = { v, line };
       else if (label.key === 'level') block.level = { v, line };
+      else if (label.key === 'source') block.source = { v, line };
       else block.wrong = { v: v.split(';').map(clean).filter(Boolean), line };
       return;
     }
@@ -504,7 +511,7 @@ export function problemsByRow(rows: Row[], issues: Issue[]): { byRow: Map<number
   return { byRow, general: issues.filter((x) => !used.has(x)) };
 }
 
-type Written = Pick<Row, 'board' | 'class' | 'subject' | 'chapter_no' | 'chapter' | 'topic_no' | 'topic' | 'question' | 'answer' | 'difficulty'> & Partial<Pick<Row, 'also' | 'fill' | 'wrong_options'>>;
+type Written = Pick<Row, 'board' | 'class' | 'subject' | 'chapter_no' | 'chapter' | 'topic_no' | 'topic' | 'question' | 'answer' | 'difficulty'> & Partial<Pick<Row, 'also' | 'fill' | 'wrong_options' | 'fromMemory'>>;
 
 /** One question as its block of lines. */
 export function blockOf(r: Written): string {
@@ -515,6 +522,7 @@ export function blockOf(r: Written): string {
     ...(r.fill ? [`Fill: ${r.fill}`] : []),
     ...(r.wrong_options?.length ? [`Wrong: ${r.wrong_options.join('; ')}`] : []),
     ...(r.difficulty ? [`Level: ${r.difficulty}`] : []),
+    ...(r.fromMemory ? ['Source: memory'] : []),
   ].join('\n');
 }
 
@@ -699,13 +707,40 @@ const STYLE_NAME: Record<string, string> = {
  * they are in plainly true statements far more often, "All living things are made of cells"). */
 const ABSOLUTE = /\b(always|never|none|every|no one|nothing)\b/i;
 const wordCount = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
+/** An answer that is an option's letter ("(b)", "c)", "Option C"), not the answer itself. A bare "B" or "C" is left
+ * alone: it may be boron or carbon. */
+const LETTER_ANSWER = /^(?:\(\s*[a-e]\s*\)|[a-e]\s*\)|option\s*\(?\s*[a-e]\s*\)?)\.?$/i;
+/** A question that asks for the one thing that is NOT something ("Which gas does not burn?"): outside multiple choice
+ * many answers fit, and the crossword, matching and fill in the blank show no options. */
+/** (a question that asks for a name, "What do we call a substance that does not dissolve?", has one answer: left alone) */
+const NAMES_A_THING = /\b(?:call|called|known as|name of|term|word for|type of|kind of)\b/i;
+const ASKS_NOT = /^(?:which|what|who|where|name|identify|give|select|pick|choose)\b[^?]*?\b(not|never|except|cannot|can't|isn't|aren't|doesn't|don't|won't)\b/i;
+/** A choice that starts with a number: the number, then whatever unit follows ("9.8 m/s²", "-1.6 × 10^-19 C", "12"). */
+const NUMBER_FIRST = /^[-+−]?\d[\d.,]*(?:[/:]\d[\d.,]*)?(?:\s*[×x*]\s*10\s*\^?\s*[-−+]?\d+)?\s*(.*)$/i;
+/** (² and ^2 are the same unit written two ways: that is the times-and-powers note's to say, not this one's) */
+const unitAsWritten = (s: string) => s.trim().match(NUMBER_FIRST)?.[1].replace(/\.$/, '').trim() ?? null;
+const unitOf = (s: string) => unitAsWritten(s)?.replace(/²/g, '^2').replace(/³/g, '^3').replace(/\s+/g, '').toLowerCase() ?? null;
+/** Whether a choice starts with a capital letter; null for one that starts with a number, a symbol or an all-capitals
+ * word ("DNA", "ATP"), which says nothing about how the others are written. */
+const capital = (s: string): boolean | null => {
+  const first = s.trim().split(/\s+/)[0] ?? '';
+  // (and "pH", "mRNA", "iPhone": a capital inside the word means it is always written that way)
+  if (!/^\p{L}/u.test(first) || (first.length > 1 && (first === first.toUpperCase() || /\p{Lu}/u.test(first.slice(1))))) return null;
+  const c = first[0];
+  return c === c.toLowerCase() ? (c === c.toUpperCase() ? null : false) : true;
+};
+
+/** The note on a question made from memory: the most important one, so the page draws it apart, in its own colour (RowsTable). */
+export const MEMORY_NOTE = 'This question was made from memory, not from the book. Check the question and the answer against the book.';
 
 export function doubts(
-  r: Pick<Row, 'question' | 'answer' | 'also' | 'fill' | 'wrong_options'> & Partial<Pick<Row, 'chapter_id' | 'chapter' | 'topic_no'>>,
+  r: Pick<Row, 'question' | 'answer' | 'also' | 'fill' | 'wrong_options'> & Partial<Pick<Row, 'chapter_id' | 'chapter' | 'topic_no' | 'fromMemory'>>,
   /** The other questions sent with it (its batch, or the Questions box), for notes that compare questions. */
   others: readonly (Pick<Row, 'question' | 'answer'> & Partial<Pick<Row, 'chapter_id' | 'chapter' | 'topic_no'>>)[] = [],
 ): string[] {
   const out: string[] = [];
+  // the AI wrote it from its own knowledge ("Source: memory"), not from the book or the owner's notes
+  if (r.fromMemory) out.push(MEMORY_NOTE);
   const picture = [r.question, r.fill ?? ''].map((t) => t.match(MAYBE_PICTURE)?.[0]).find(Boolean);
   if (picture && !NEEDS_PICTURE.test(r.question) && !NEEDS_PICTURE.test(r.fill ?? '')) {
     out.push(`The question says "${picture}", but the games show text only, with no pictures, maps or tables. Check that it can be answered without one.`);
@@ -743,6 +778,22 @@ export function doubts(
     }
     break;
   }
+  // ... or by its unit: the only choice with one, or the only one without ("2 km" among "3", "4", "5")
+  const unit = r.answer && wrong.length >= 2 ? unitOf(r.answer) : null;
+  const units = wrong.map(unitOf);
+  if (unit !== null && units.every((u) => u !== null) && new Set(units).size === 1 && units[0] !== unit) {
+    const say = (u: string) => (u ? `the unit "${u}"` : 'no unit');
+    out.push(`The answer "${r.answer}" has ${say(unitAsWritten(r.answer)!)}, but every wrong option has ${say(unitAsWritten(wrong[0])!)}. In multiple choice the one that looks different is easy to pick: give the wrong options the answer's unit too, or mix the units among them.`);
+  }
+  // ... or by a capital letter: the only choice that starts with one, or the only one that doesn't
+  const cap = wrong.length >= 2 ? capital(r.answer) : null;
+  const caps = wrong.map(capital);
+  if (cap !== null && caps.every((c) => c === !cap)) {
+    out.push(`The answer "${r.answer}" starts with ${cap ? 'a capital letter' : 'a small letter'}, but every wrong option starts with ${cap ? 'a small one' : 'a capital'}. In multiple choice the one that looks different is easy to pick, so start them all the same way.`);
+  }
+  if (LETTER_ANSWER.test(r.answer.trim())) {
+    out.push(`The answer "${r.answer}" looks like the letter of an option. The options are shuffled and given new letters, and the other games show no options at all, so write the answer itself.`);
+  }
   for (const o of wrong) {
     // only for answers made of words: a formula option ("kq/r^2") holding the answer's formula ("kq/r") is plainly wrong
     const x = [r.answer, ...(r.also ?? [])].find((a) => WORDY.test(a) && shows(o, { answer: a }));
@@ -753,6 +804,9 @@ export function doubts(
     const word = r.question.match(ABSOLUTE)?.[0];
     if (word) out.push(`This True/False statement says "${word}". Statements with that word are often true only sometimes, so check that the answer holds every time.`);
   }
+  // a question that asks for what something is NOT: in the games without options, many answers fit
+  const not = !isTrueFalse(r.answer) && !NAMES_A_THING.test(r.question) ? r.question.match(ASKS_NOT)?.[1] : undefined;
+  if (not) out.push(`The question asks with "${not}". Without the options in front of them (the crossword, matching and fill in the blank show none) many answers can fit, so check that only "${r.answer}" is right, or ask it the other way round.`);
   // two questions under one topic with the same answer: often the same fact asked twice, and matching can't use both
   const where = (q: Partial<Pick<Row, 'chapter_id' | 'chapter' | 'topic_no'>>) => `${q.chapter_id ?? q.chapter ?? ''}\u0000${q.topic_no ?? ''}`;
   const twin = !isTrueFalse(r.answer) && others.find((o) => o !== (r as object) && where(o) === where(r) && sameAnswer(o.answer, r.answer) && loose(o.question) !== loose(r.question));

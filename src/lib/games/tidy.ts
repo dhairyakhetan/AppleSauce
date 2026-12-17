@@ -24,8 +24,8 @@ import { DETAIL_KEYS, LABEL, checkBoard, checkClass, checkSubject, distance, fix
 import type { ListChapter } from './rows';
 
 const LEVELS = new Set(['easy', 'medium', 'hard']);
-const QUESTION_LABEL = /^(\s*)(q|a|also|fill|wrong|level)(\s*\d+)?\s*:\s*/i;
-const CANON: Record<string, string> = { q: 'Q', a: 'A', also: 'Also', fill: 'Fill', wrong: 'Wrong', level: 'Level' };
+const QUESTION_LABEL = /^(\s*)(q|a|also|fill|wrong|level|source)(\s*\d+)?\s*:\s*/i;
+const CANON: Record<string, string> = { q: 'Q', a: 'A', also: 'Also', fill: 'Fill', wrong: 'Wrong', level: 'Level', source: 'Source' };
 const FENCE = /^\s*(```|~~~)/;
 
 /** Close enough to be the same name with a slip: a letter or two in a short name, a little more in a long one. */
