@@ -187,6 +187,13 @@ export interface HodCheck {
    * the database file is not pasted: the screen then only has the count and says so.
    */
   ai_only_ids?: string[];
+  /**
+   * Questions the computer cleared (AI auto-clear, 20261218100000). They count as checked: the HOD's Publish is their
+   * person check. Missing before that database file is applied.
+   */
+  computer_cleared?: number;
+  /** Which questions those are, in paper order. */
+  computer_cleared_ids?: string[];
 }
 
 /**
@@ -207,6 +214,8 @@ export function normaliseChecks(raw: unknown): HodCheck[] {
     const out: HodCheck = { key: c.key, label: str(r.label) ?? c.label, ok: r.ok === true, detail: plainCheckDetail(c.key, str(r.detail) ?? '') };
     if (c.key === 'questions_checked' && num(r.ai_only) > 0) out.ai_only = num(r.ai_only);
     if (c.key === 'questions_checked' && Array.isArray(r.ai_only_ids)) out.ai_only_ids = strList(r.ai_only_ids);
+    if (c.key === 'questions_checked' && num(r.computer_cleared) > 0) out.computer_cleared = num(r.computer_cleared);
+    if (c.key === 'questions_checked' && Array.isArray(r.computer_cleared_ids)) out.computer_cleared_ids = strList(r.computer_cleared_ids);
     return out;
   });
 }
@@ -227,6 +236,22 @@ export function aiOnlyText(count: number, marked = false): string | null {
 export function aiOnlyIds(checks: HodCheck[]): string[] | null {
   const c = checks.find((x) => x.key === 'questions_checked');
   return c && Array.isArray(c.ai_only_ids) ? c.ai_only_ids : null;
+}
+
+/** The ids of the questions the computer cleared (empty when none, or before the database file is applied). */
+export function clearedIds(checks: HodCheck[]): string[] {
+  const c = checks.find((x) => x.key === 'questions_checked');
+  return c && Array.isArray(c.computer_cleared_ids) ? c.computer_cleared_ids : [];
+}
+
+/**
+ * The sentence under the questions check when the computer cleared some questions (owner, 18 Dec 2026). They count as
+ * checked; the HOD's look is the person check, and any one can go back to the checkers.
+ */
+export function clearedText(count: number): string | null {
+  if (!Number.isFinite(count) || count <= 0) return null;
+  const which = count === 1 ? '1 question was' : `${count} questions were`;
+  return `${which} cleared by the computer with no student check. ${count === 1 ? 'It is' : 'Each one is'} tagged "Cleared by computer" on the paper. Read ${count === 1 ? 'it' : 'them'} before you publish, and send any that need a person back to the checkers.`;
 }
 
 /**
@@ -684,6 +709,8 @@ export interface PreviewQuestion {
   alternative_label?: string | null;
   /** Passed by the AI with no person checking (from the questions check's ai_only_ids). False when the server does not say. */
   ai_only?: boolean;
+  /** Cleared by the computer (from the questions check's computer_cleared_ids). Tagged yellow; the HOD can send it back. */
+  computer_cleared?: boolean;
 }
 
 export interface PreviewHeader {
@@ -771,6 +798,7 @@ export function normalisePreviewQuestion(raw: unknown): PreviewQuestion | null {
     alternative_group: str(r.alternative_group),
     alternative_label: str(r.alternative_label),
     ai_only: false,
+    computer_cleared: false,
   };
 }
 
@@ -814,10 +842,12 @@ export function normalisePreview(raw: unknown): HodPreview {
   if (!id) throw new Error('The paper preview came back incomplete.');
   const checks = normaliseChecks(r.checks);
   const aiOnly = new Set(aiOnlyIds(checks) ?? []);
+  const cleared = new Set(clearedIds(checks));
   const questions = list(r.questions)
     .map(normalisePreviewQuestion)
     .filter((q): q is PreviewQuestion => q !== null)
     .map((q) => (aiOnly.has(q.id) ? { ...q, ai_only: true } : q))
+    .map((q) => (cleared.has(q.id) ? { ...q, computer_cleared: true } : q))
     .sort((a, b) => a.ord - b.ord);
   const c = obj(r.counts);
   const fromRows = countQuestions(questions);
@@ -1535,7 +1565,7 @@ export function canLeaveOut(q: Pick<PreviewQuestion, 'review_bucket' | 'state'>,
 }
 
 /** Which questions a "Show me" walks through. */
-export type MarkKind = 'junk' | 'pictures' | 'open' | 'ai_only';
+export type MarkKind = 'junk' | 'pictures' | 'open' | 'ai_only' | 'cleared';
 
 export function markedIds(kind: MarkKind, qs: PreviewQuestion[]): string[] {
   return qs
@@ -1547,7 +1577,9 @@ export function markedIds(kind: MarkKind, qs: PreviewQuestion[]): string[] {
           ? q.has_picture && !q.picture_staged && !q.figure_path
           : kind === 'ai_only'
             ? q.ai_only === true
-            : q.state === 'open',
+            : kind === 'cleared'
+              ? q.computer_cleared === true && q.state === 'passed'
+              : q.state === 'open',
     )
     .map((q) => q.id);
 }
@@ -1557,7 +1589,25 @@ export const MARK_WORDS: Record<MarkKind, { one: string; chip: string }> = {
   pictures: { one: 'question whose picture is not on the site yet', chip: 'Picture not copied yet' },
   open: { one: 'question still open', chip: 'Still open' },
   ai_only: { one: 'question checked by the AI only', chip: 'AI only' },
+  cleared: { one: 'question cleared by the computer', chip: 'Cleared by computer' },
 };
+
+/** The yellow of the "Cleared by computer" tag (owner, 18 Dec 2026: "a yellow tag"). Dark text on a pale yellow. */
+export const CLEARED_CHIP_CLASS = 'rounded-full bg-[#FFF1A8] px-2 py-0.5 text-[12px] font-bold text-[#4D3B00]';
+
+/** Added to the Publish question when the computer cleared some questions: ", 3 of them cleared by the computer". */
+export function publishClearedWords(count: number): string {
+  if (!Number.isFinite(count) || count <= 0) return '';
+  return count === 1 ? ', 1 of them cleared by the computer' : `, ${count} of them cleared by the computer`;
+}
+
+/** What the HOD sees after sending a cleared question back. */
+export function sentBackClearedWords(label: string, offReady: boolean): string {
+  const n = label && label !== '?' ? `Question ${label}` : 'The question';
+  return offReady
+    ? `${n} went back to the checkers. The paper left the Ready list until it is checked. Give it to a checker with Auto assign all.`
+    : `${n} went back to the checkers. Give the paper to a checker with Auto assign all.`;
+}
 
 /** "Question 7 saved." (or "Question saved." when the paper gave it no number). */
 export function savedWords(q: Pick<PreviewQuestion, 'display_number' | 'number_path'>): string {

@@ -399,6 +399,10 @@ export const ACTION_LABELS: Record<string, (c: Ctx) => string> = {
   grant_checker: () => 'gave someone checker access',
   revoke_checker: () => 'removed checker access',
   hod_send_back: (c) => `sent ${c.q} back to the checkers`,
+  // AI auto-clear (20261218100000): the computer clears questions, the HOD can send any back
+  computer_clear: (c) => `cleared ${c.q} by itself, with no student check`,
+  computer_clear_undo: (c) => `took back the computer's clear of ${c.q}`,
+  hod_send_back_cleared: (c) => `sent ${c.q}, which the computer had cleared, back to the checkers`,
   hod_ai_redo_approve: (c) => `agreed that ${c.q} needs the AI to redo it`,
   hod_ai_redo_decline: (c) => `declined sending ${c.q} back to the AI`,
   hod_send_to_ai: (c) => `sent ${c.q} to the AI to be read again`,

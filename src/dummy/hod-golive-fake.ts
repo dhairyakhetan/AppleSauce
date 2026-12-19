@@ -62,6 +62,8 @@ interface FQ {
   ai_redo_by_hod?: boolean;
   /** What it was before an HOD sent it, so Undo can put it back. */
   ai_redo_undo?: { pile: Pile; state: FQ['ai_redo_state']; reason: string | null; by_hod: boolean; request: string | null };
+  /** Cleared by the computer (AI auto-clear, 20261218100000): passed with no student check, tagged yellow for the HOD. */
+  computer_cleared?: boolean;
 }
 
 interface FP {
@@ -285,7 +287,8 @@ function seedPapers(): FP[] {
     }),
     questions: [
       q({ ord: 0, kind: 'section_break', body: 'SECTION A', display_number: null, marks: null }),
-      q({ ord: 1, body: 'Name the gas given off when zinc reacts with dilute sulphuric acid.', marks: 2 }),
+      // Cleared by the computer (AI auto-clear): tagged yellow on the preview, and can be sent back to the checkers.
+      q({ ord: 1, body: 'Name the gas given off when zinc reacts with dilute sulphuric acid.', marks: 2, computer_cleared: true }),
       q({
         ord: 2,
         body: 'Look at the diagram of the apparatus and name the part marked $A$.',
@@ -295,7 +298,7 @@ function seedPapers(): FP[] {
         figure_path: 'dummy/q-quadratic.png',
         figure_storage_path: 'dummy/q-quadratic.png',
       }),
-      q({ ord: 3, body: 'Balance: $\\mathrm{H_2 + O_2 \\to H_2O}$', marks: 2, alternative_group: 'or-3' }),
+      q({ ord: 3, body: 'Balance: $\\mathrm{H_2 + O_2 \\to H_2O}$', marks: 2, alternative_group: 'or-3', computer_cleared: true }),
       q({ ord: 4, display_number: '3', body: 'State one use of a catalyst.', marks: 2, alternative_group: 'or-3' }),
     ],
   };
@@ -398,6 +401,7 @@ export interface GoLiveFake {
     setQuestionState(id: string, state: 'pass' | 'set_aside' | 'reopen', note?: string): Promise<string>;
     editQuestion(id: string, version: number, changes: Record<string, unknown>, note?: string): Promise<number>;
     sendBack(id: string, note: string): Promise<void>;
+    sendBackCleared(id: string, note: string): Promise<{ offReady: boolean }>;
     aiRedoDecide(id: string, approve: boolean, note: string): Promise<void>;
     aiRedoList(): Promise<HodAiRedoItem[]>;
     sendToAi(id: string, reason: string): Promise<void>;
@@ -470,6 +474,7 @@ export function createGoLiveFake(record: (what: string) => void, ckNames: (id: s
       !h.general_instructions && !h.instructions_not_printed && 'the general instructions',
     ].filter(Boolean) as string[];
     const junk = rs.filter((x) => x.state !== 'set_aside' && x.scanner_junk);
+    const cleared = rs.filter((x) => x.state === 'passed' && x.computer_cleared === true);
     return normaliseChecks([
       {
         key: 'questions_checked',
@@ -480,7 +485,9 @@ export function createGoLiveFake(record: (what: string) => void, ckNames: (id: s
             ? `${open} ${open === 1 ? 'question is' : 'questions are'} still open. Every question must be passed or set aside.`
             : !rs.some((x) => x.state === 'passed')
               ? 'No question is passed yet. At least one must be passed to go live.'
-              : `All ${rs.length} questions are checked.${aside > 0 ? ` ${aside} ${aside === 1 ? 'question is' : 'questions are'} left out. ${aside === 1 ? 'It' : 'They'} will not go live.` : ''}`,
+              : `All ${rs.length} questions are checked${cleared.length > 0 ? ` (${cleared.length} cleared by the computer)` : ''}.${aside > 0 ? ` ${aside} ${aside === 1 ? 'question is' : 'questions are'} left out. ${aside === 1 ? 'It' : 'They'} will not go live.` : ''}`,
+        computer_cleared: cleared.length,
+        computer_cleared_ids: cleared.map((x) => x.id),
       },
       {
         key: 'pictures_present',
@@ -583,6 +590,8 @@ export function createGoLiveFake(record: (what: string) => void, ckNames: (id: s
     flag_reasons: x.flag_reasons,
     set_aside_reason: x.set_aside_reason,
     scanner_junk: x.scanner_junk,
+    // The real preview marks these from the questions check (normalisePreview); the fake is not normalised, so mark here.
+    computer_cleared: x.computer_cleared === true && x.state === 'passed',
   });
 
   const api: GoLiveFake['api'] = {
@@ -697,6 +706,23 @@ export function createGoLiveFake(record: (what: string) => void, ckNames: (id: s
       x.ai_redo_state = null;
       x.ai_redo_reason = null;
       record(`send back ${id} ${note}`);
+    },
+    async sendBackCleared(id, note) {
+      const { p, q: x } = findQ(id);
+      if (p.approval === 'approved') throw pgError('This paper is already live, so the question cannot be sent back.', '55000');
+      if (!x.computer_cleared || x.state !== 'passed') {
+        throw pgError('This question was not cleared by the computer, so there is nothing to send back.', '22023');
+      }
+      x.state = 'open';
+      x.pile = 'students';
+      x.computer_cleared = false;
+      const offReady = p.approval === 'awaiting';
+      if (offReady) {
+        p.approval = 'none';
+        p.queued_at = null;
+      }
+      record(`send back cleared ${id} ${note}`);
+      return { offReady };
     },
     async aiRedoDecide(id, approve, note) {
       const { q: x } = findQ(id);

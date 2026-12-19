@@ -169,7 +169,7 @@ describe('installing it', () => {
     const old = await supabaseLike();
     await old.exec(installable());
     // as it was before: none of the new tables or functions, and the approving functions HoDs and admins only
-    await old.exec(`drop table games.claim_log, games.claims; drop function games.claim_batches(text, int, text[], int, boolean), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.can_approve(), games.my_waiting(), games.my_decided(text, timestamptz, text, int);`);
+    await old.exec(`drop table games.claim_log, games.claims; drop function games.claim_batches(text, int, text[], int, boolean, text[]), games.release_batch(text), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.can_approve(), games.my_waiting(), games.my_decided(text, timestamptz, text, int);`);
     await old.exec(`create function games.claim_batches(p_board text, p_grade int, p_subjects text[] default '{}', p_want int default 3) returns jsonb language sql as $$ select '{}'::jsonb $$;`); // the four-argument one of before
     await old.exec(`create function games.is_hod() returns boolean language sql stable security definer set search_path = '' as $$ select coalesce(games.team_role() in ('hod', 'admin'), false) $$;
       create function games.hod_questions() returns jsonb language plpgsql stable security definer set search_path = '' as $$ begin if not games.is_hod() then raise exception 'Only HoDs and admins can approve questions.'; end if; return '[]'; end $$;
@@ -1065,14 +1065,17 @@ describe('Skip batch and the from-memory flag', () => {
     await admin(`delete from games.questions where chapter_id = 'CBSE07ENG01'`);
     const a = (await sent('ann@x.in', [E7('Skip list batch one')]) as { batch_id: string }).batch_id;
     const b = (await sent('ben@x.in', [E7('Skip list batch two')]) as { batch_id: string }).batch_id;
+    // batches other tests left waiting are held by someone else for this test, so only a and b can be given
+    await admin(`insert into games.claims (batch_id, reviewer) select distinct q.batch_id, 'parked@x.in' from games.questions q where q.status = 'pending' and q.batch_id <> all($1::text[])`, [[a, b]]);
     const first = await claim('hod2@x.in', [a]);
     expect(first.claimed).toContain(b);
     expect(first.claimed).not.toContain(a);
     await admin('delete from games.claims where reviewer = $1', ['hod2@x.in']);
     expect((await claim('hod2@x.in', [a, b])).claimed).toEqual([]); // both skipped: nothing for them
     expect((await claim('hod@x.in', [])).claimed.sort()).toEqual([a, b].sort()); // someone who skipped nothing is given both
-    await admin('delete from games.claims');
+    await admin(`delete from games.claims where reviewer <> 'parked@x.in'`);
     // an empty list, or none at all, behaves as before
     expect((await value('hod2@x.in', 'select games.claim_batches($1, $2, $3::text[], $4, $5)', ['CBSE', 7, [], 3, false]) as { claimed: string[] }).claimed.sort()).toEqual([a, b].sort());
+    await admin('delete from games.claims');
   });
 });

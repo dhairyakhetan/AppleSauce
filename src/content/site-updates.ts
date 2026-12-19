@@ -3,6 +3,97 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-173",
+    pr: 173,
+    date: "2026-12-19",
+    title: "HOD desk: see what the computer cleared, and send it back",
+    summary: "The computer will soon be able to clear single questions by itself, never a whole paper. Each one carries a yellow Cleared by computer tag, and you can send any of them back to the student checkers. You still read the paper, edit its details and press Publish. No question has been cleared this way yet.",
+    area: "hod",
+    audience: "hod",
+    popup: true,
+    features: [
+      {
+        title: "A yellow tag on questions the computer cleared",
+        body: "A question the computer cleared had no student check, so it is marked in yellow on the paper. The Checks step tells you how many there are and takes you to each one.",
+        steps: [
+          "Open a paper in Ready to go live and go to Checks.",
+          "Press Show me the questions the computer cleared.",
+          "Read each one, and press Next marked to move on.",
+        ],
+        where: "HOD desk, Ready to go live, inside a paper",
+        cta: { label: "Open Ready to go live", to: "/hod?tab=ready" },
+        mockup: { kind: "list", title: "Every question is checked", lines: ["2 cleared by the computer", "Question 1: Cleared by computer", "Question 3: Cleared by computer"], action: "Show me" },
+      },
+      {
+        title: "Send back to the checkers",
+        body: "Not sure about a question the computer cleared? Send it back, and a student checks it. A paper on the Ready list leaves it until that question is checked.",
+        steps: [
+          "Press Send back to the checkers under the question.",
+          "Write why, or leave the box empty.",
+          "Press Send it back, then give the paper to a checker with Auto assign all.",
+        ],
+        where: "HOD desk, Ready to go live, under each question with the yellow tag",
+        cta: { label: "Open Ready to go live", to: "/hod?tab=ready" },
+        mockup: { kind: "dialog", title: "Send back to the checkers", lines: ["The computer cleared this question.", "Why? (you can leave this empty)"], action: "Send it back" },
+      },
+    ],
+    fixes: [],
+  },
+  {
+    id: "pr-172",
+    pr: 172,
+    date: "2026-12-17",
+    title: "Games: skip, return and a clearer Get questions",
+    summary: "Approve questions on the games site lets you skip a batch or a single question, give everything back at once, and tells you plainly when your board has run out. Questions the AI made from memory now carry an orange note, and held batches go back sooner.",
+    area: "games",
+    audience: "team",
+    popup: true,
+    features: [
+      {
+        title: "Skip batch, Skip question and Return all",
+        body: "Do not know a topic? Skip batch gives that batch to someone else, and it is not given to you again. Skip question leaves one question for someone else. Return all gives back every batch you hold at once.",
+        steps: [
+          "Open Approve questions and press Get questions.",
+          "Press Skip batch on a batch you cannot judge, or Skip on a single question.",
+          "Press Return all in the top strip to give everything back.",
+        ],
+        where: "Games site, Approve questions, on each batch and in the top strip",
+        cta: { label: "Open Approve questions", to: "/games/approve" },
+        mockup: { kind: "list", title: "Your batches", lines: ["Batch 1: Light, Class 10", "Batch 2: Acids and bases", "Skip batch", "Return all"] },
+      },
+      {
+        title: "No more questions? Go to another board",
+        body: "When nothing is left on your board for your class and below, a short popup says so and offers the board that still has questions waiting.",
+        steps: [
+          "Press Get questions when your board has run out.",
+          "Read the No more questions popup.",
+          "Press Go to the other board, or close it to stop for now.",
+        ],
+        where: "Games site, Approve questions, after Get questions",
+        cta: { label: "Open Approve questions", to: "/games/approve" },
+        mockup: { kind: "dialog", title: "No more CBSE questions", lines: ["Nothing left for your class and below.", "ICSE has questions waiting."], action: "Go to ICSE?" },
+      },
+      {
+        title: "New Please check notes, made from memory in orange",
+        body: "Four new notes point at likely mistakes: a unit or capital letter only the answer has, an option letter given as the answer, and a NOT question. A question the AI wrote from memory, not the book, gets its own orange note, shown first.",
+        steps: [
+          "Open a batch in Approve questions.",
+          "Look for the orange Made from memory note and check that question against the book.",
+          "Read any other Please check note before approving.",
+        ],
+        where: "Games site, Approve questions, on each flagged question",
+        cta: { label: "Open Approve questions", to: "/games/approve" },
+        mockup: { kind: "checklist", title: "Please check", lines: ["Made from memory: check it against the book", "Only the answer has a unit", "The answer is an option letter"] },
+      },
+    ],
+    fixes: [
+      "The batch header had several buttons of the same weight. Now it has one main action, and the smaller ones are quieter.",
+      "Batches you held stayed yours for 15 minutes after you left. Now they go back after 5 minutes with nothing touched, or 2 minutes after the page is closed.",
+      "Running out of questions showed only a line of text. Now a popup says so and offers the next board.",
+      "Finishing batches set off a celebration that got in the way. It is gone, and one list shows what is left to decide.",
+    ],
+  },
+  {
     id: "pr-171",
     pr: 171,
     date: "2026-12-07",

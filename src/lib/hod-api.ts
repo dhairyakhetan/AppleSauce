@@ -729,6 +729,11 @@ export interface HodApi {
   history(filter: { actor?: string | null; role?: string | null; before?: string | null; limit?: number }): Promise<HistoryRow[]>;
   /** hod_send_back(): a question a student sent up goes back to the students. */
   sendBack(questionId: string, note: string): Promise<void>;
+  /**
+   * hod_send_back_cleared() (20261218100000): a question the computer cleared goes back to the student checkers. The
+   * note may be empty. offReady: the paper was on the Ready list and left it (a paper with an open question cannot stay).
+   */
+  sendBackCleared(questionId: string, note: string): Promise<{ offReady: boolean }>;
   /** hod_ai_redo_decide() (20261118100000): yes marks the question "needs AI review" (the reason stays); no keeps it with the HOD as an ordinary help request. */
   aiRedoDecide(questionId: string, approve: boolean, note: string): Promise<void>;
   /** hod_ai_redo_list() (20261119100000): every question approved for the AI to redo (and those already redone), across papers. */
@@ -947,6 +952,11 @@ export const realHodApi: HodApi = {
   },
   async sendBack(questionId, note) {
     await call('hod_send_back', { p_question_id: questionId, p_note: note });
+  },
+  async sendBackCleared(questionId, note) {
+    const out = await call('hod_send_back_cleared', { p_question_id: questionId, p_note: note.trim() });
+    const o = out && typeof out === 'object' && !Array.isArray(out) ? (out as Record<string, unknown>) : {};
+    return { offReady: o.off_ready === true };
   },
   async aiRedoDecide(questionId, approve, note) {
     await call('hod_ai_redo_decide', { p_question_id: questionId, p_approve: approve, p_note: note || null });
