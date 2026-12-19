@@ -427,3 +427,9 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   of its row, on the question's line (`RowsTable` `side`; Approve's `rowButtons`), and what opens under it (Reject's reason, Edit, a
   rejected question's reason) stays below (`extra`, `rowActions`). Below `lg` the buttons go under the notes as before. How it plays is
   up to `max-w-4xl` from `lg`.
+  **Calmer the same day (owner: "this looks so bad"):** the first try (solid green and red pills with labelled Skip, Edit and Games on
+  every row, and `auto` columns that moved from row to row) was replaced: from `lg` the row's columns have fixed widths (question,
+  answer 14rem, level 4.5rem, buttons 16.5rem), so every row lines up; each question's Approve and Reject are soft (`approveSoft`,
+  `rejectSoft` in `helpers.ts`: a light tint, solid under the pointer), the batch's Approve all staying the one solid button; and
+  Skip, Edit and Games are icons only from `lg` (their names stay for screen readers and as the hover title). "Edited" is a line
+  under the question. Checked at 1024, 1366 and 1600 wide, light and dark.

@@ -32,6 +32,9 @@ const TONES = {
   /** Approve and Reject: two solid fills of equal strength (green and red); under the pointer or the keyboard each gets brighter and richer. */
   approve: 'bg-mint-solid text-[#06210F] shadow-sm transition-[transform,filter] hover:brightness-105 focus-visible:brightness-105',
   reject: 'bg-destructive text-destructive-foreground shadow-sm transition-[transform,filter] hover:brightness-105 focus-visible:brightness-105',
+  /** Approve and Reject on each question: soft, so a list of them stays calm (the batch's Approve all is the solid one); solid under the pointer. */
+  approveSoft: 'bg-success-subtle-bg text-success-subtle-text transition-[transform,background-color,color] hover:bg-mint-solid hover:text-[#06210F] focus-visible:bg-mint-solid focus-visible:text-[#06210F]',
+  rejectSoft: 'bg-destructive/10 text-destructive transition-[transform,background-color,color] hover:bg-destructive hover:text-destructive-foreground focus-visible:bg-destructive focus-visible:text-destructive-foreground',
 } as const;
 export const btn = (tone: keyof typeof TONES, extra?: string) => cn(BTN, TONES[tone], extra);
 /** Smaller chips for actions under each row. */

@@ -402,8 +402,8 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
   );
 
   const gamesButton = (q: BankQuestion) => (
-    <button type="button" aria-label="See it in the games" title="Play this question in each game" onClick={() => setPlaying(q.id)} className={cn(GHOST, 'text-[12px] hover:bg-muted')}>
-      <Gamepad2 aria-hidden /> Games
+    <button type="button" aria-label="See it in the games" title="Games: play it in each game" onClick={() => setPlaying(q.id)} className={cn(GHOST, 'text-[12px] hover:bg-muted lg:size-8 lg:justify-center lg:px-0')}>
+      <Gamepad2 aria-hidden /> <span className="lg:sr-only">Games</span>
     </button>
   );
   /** A question's buttons (beside it on a wide screen, under it narrower) and what opens under it (Reject's reason, Edit). */
@@ -413,23 +413,22 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
       return (
           <Reveal open={!asking}>
             {/* a phone: Approve and Reject share the width, the small buttons on a line under them; wider: one line */}
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pb-1" data-tour={q.id === firstRow ? 'row' : undefined}>
-              <div className="flex w-full gap-2 sm:w-auto">
-                <button type="button" className={chip('approve', 'flex-1 sm:flex-none')} onClick={() => act([q.id], 'approved')}><Check aria-hidden /> Approve</button>
-                <button type="button" className={chip('reject', 'flex-1 sm:flex-none')} onClick={() => { setBack({ where: q.id, ids: [q.id] }); setReason(''); }}>Reject</button>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pb-1 lg:flex-nowrap lg:justify-end lg:gap-x-1" data-tour={q.id === firstRow ? 'row' : undefined}>
+              <div className="flex w-full gap-2 sm:w-auto lg:mr-1">
+                <button type="button" className={chip('approveSoft', 'flex-1 sm:flex-none')} onClick={() => act([q.id], 'approved')}><Check aria-hidden /> Approve</button>
+                <button type="button" className={chip('rejectSoft', 'flex-1 sm:flex-none')} onClick={() => { setBack({ where: q.id, ids: [q.id] }); setReason(''); }}>Reject</button>
               </div>
               {canSkip && (
-                <button type="button" aria-label="Skip question" title="Not sure? Leave it for someone else" onClick={() => skipQuestion(q.id)} className={cn(GHOST, 'text-[12px] hover:bg-muted')}>
-                  <SkipForward aria-hidden /> Skip
+                <button type="button" aria-label="Skip question" title="Skip: not sure? Leave it for someone else" onClick={() => skipQuestion(q.id)} className={cn(GHOST, 'text-[12px] hover:bg-muted lg:size-8 lg:justify-center lg:px-0')}>
+                  <SkipForward aria-hidden /> <span className="lg:sr-only">Skip</span>
                 </button>
               )}
               {canEdit && (
-                <button type="button" aria-label="Edit question" title="Fix a word or two before deciding" onClick={() => { setBack(null); setEditing(q.id); }} className={cn(GHOST, 'text-[12px] hover:bg-muted')}>
-                  <Pencil aria-hidden /> Edit
+                <button type="button" aria-label="Edit question" title="Edit: fix a word or two before deciding" onClick={() => { setBack(null); setEditing(q.id); }} className={cn(GHOST, 'text-[12px] hover:bg-muted lg:size-8 lg:justify-center lg:px-0')}>
+                  <Pencil aria-hidden /> <span className="lg:sr-only">Edit</span>
                 </button>
               )}
               {gamesButton(q)}
-              {q.edited && <span className="text-[12px] text-warm-meta">Edited</span>}
             </div>
           </Reveal>
       );
@@ -445,6 +444,7 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
     if (q.status === 'pending') {
       return (
         <>
+          {q.edited && editing !== q.id && <p className="pb-1 text-[12px] text-warm-meta">Edited</p>}
           {whyBox(q.id, [q.id])}
           <Reveal open={editing === q.id}>
             {shownEditing === q.id && <EditQuestion q={q} others={waitingIn(q.batch)} onSave={(e) => saveEdit(q, e)} onCancel={() => setEditing(null)} />}
