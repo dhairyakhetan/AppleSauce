@@ -11,7 +11,9 @@ import {
 } from '@/lib/games/list-draft';
 import { TOPIC_QUESTIONS_MAX, type AdminChapter, type AdminList, type ListGroup, type Status, type TopicQuestions } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
+import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { BulkAdd } from './BulkAdd';
+import { Popup } from './Popup';
 import { btn, chip, FIELD, plural, when } from './helpers';
 import { Picker, type PickerOption } from './Picker';
 import { Empty, Loading } from './shared';
@@ -19,8 +21,8 @@ import { Empty, Loading } from './shared';
 /* The list of chapters (admins): questions can only be written for a chapter on it. Pick a board, class and subject;
    its chapters are listed, a chapter opens to its topics and a topic to its first questions. Edits (add, rename,
    renumber, delete, open or fix topics) stay on the page, marked, until "Save changes" sends them all at once
-   (games.admin_save_chapters, which checks them again); "Revert changes", or picking another board, class or subject,
-   drops them. A name can change at any time; a number changes, and a chapter or topic is deleted, only while nothing
+   (games.admin_save_chapters, which checks them again); "Revert changes" drops them, and so does picking another board,
+   class or subject, after asking. A name can change at any time; a number changes, and a chapter or topic is deleted, only while nothing
    has been sent for it, as the number is part of each question's ID. */
 
 const EASE = 'ease-[cubic-bezier(0.2,0,0,1)]';
@@ -65,14 +67,19 @@ export function Chapters({ api, onChanged }: { api: GamesApi; onChanged: () => v
     onChanged();
   };
 
-  /** Another board, class or subject: unsaved changes are dropped (the editor below starts again). A board or class with
-   * chapters moves on to its first class and subject that has some. */
+  /** Another board, class or subject, picked while changes are not saved: asked first (`open`; `to` stays while it closes). */
+  const [asking, setAsking] = useState<{ open: boolean; from: ListGroup; to: ListGroup; changes: number } | null>(null);
+  const go = (g: ListGroup) => { keepOpen.current = { chapter: null, topic: null }; setPick(g); };
+
+  /** Another board, class or subject: unsaved changes are dropped (the editor below starts again), so with some it asks
+   * first. A board or class with chapters moves on to its first class and subject that has some. */
   const choose = (key: keyof ListGroup, value: string) => {
     const g = { ...group, [key]: key === 'class' ? Number(value) : value };
     if (key === 'board') { const ks = classesOn(g.board); if (ks.length && !ks.includes(g.class)) g.class = ks[0]; }
     if (key !== 'subject') { const ss = subjectsOn(g.board, g.class); if (ss.length && !ss.includes(g.subject)) g.subject = ss[0]; }
-    keepOpen.current = { chapter: null, topic: null };
-    setPick(g);
+    if (g.board === group.board && g.class === group.class && g.subject === group.subject) return;
+    if (dirty > 0) setAsking({ open: true, from: group, to: g, changes: dirty });
+    else go(g);
   };
 
   return (
@@ -105,6 +112,22 @@ export function Chapters({ api, onChanged }: { api: GamesApi; onChanged: () => v
       )}
 
       {list && <BulkAdd api={api} list={chapters} blocked={dirty > 0} onSaved={saved} />}
+
+      <Dialog open={!!asking?.open} onOpenChange={(o) => { if (!o) setAsking((a) => a && { ...a, open: false }); }}>
+        <Popup className="max-w-md rounded-2xl bg-card">
+          <DialogTitle className="pr-8">Drop your {asking?.changes === 1 ? 'change' : 'changes'}?</DialogTitle>
+          <DialogDescription>
+            {asking?.changes === 1 ? '1 change' : `${asking?.changes ?? 0} changes`} to {asking && `${asking.from.board} class ${asking.from.class} ${asking.from.subject}`} {asking?.changes === 1 ? 'is' : 'are'} not saved yet.
+            Opening {asking ? `${asking.to.board} class ${asking.to.class} ${asking.to.subject}` : 'another list'} drops {asking?.changes === 1 ? 'it' : 'them'}.
+          </DialogDescription>
+          <div className="flex flex-col gap-2 sm:flex-row-reverse">
+            <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => setAsking((a) => a && { ...a, open: false })}>Keep editing</button>
+            <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => { if (asking) go(asking.to); setAsking((a) => a && { ...a, open: false }); }}>
+              Drop and switch
+            </button>
+          </div>
+        </Popup>
+      </Dialog>
     </div>
   );
 }

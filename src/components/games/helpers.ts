@@ -1,5 +1,4 @@
 import { useEffect, useRef, type RefObject } from 'react';
-import { toast } from 'sonner';
 import { usableIn, type GameType, type Item } from '@/lib/games/engine';
 import { CROSSWORD } from '@/lib/games/engine/crossword';
 import { MATCHING } from '@/lib/games/engine/matching';
@@ -71,14 +70,6 @@ export async function copyText(text: string): Promise<boolean> {
     ta.remove();
     return ok;
   }
-}
-
-/** "Undo" for a few seconds after an action, instead of asking "are you sure?". */
-export function offerUndo(what: string, restore: () => void) {
-  // the toast's own timer stops while the pointer is anywhere over its strip along the bottom, and a button just pressed
-  // often leaves the pointer there, so it is closed from here instead
-  const id = toast(`${what}.`, { duration: 7000, action: { label: 'Undo', onClick: restore } });
-  setTimeout(() => toast.dismiss(id), 7000);
 }
 
 export const GAME_NAMES: Record<GameType, string> = { crossword: 'Crossword', wordsearch: 'Word search', matching: 'Matching', fill: 'Fill in the blank', choice: 'Multiple choice' };

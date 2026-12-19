@@ -265,23 +265,99 @@ test('Skip question hides one question; Approve all leaves it out; once only ski
   await expect(page.getByText('Dummy: two answers')).toHaveCount(1); // only the third batch's copy, which was approved
 });
 
-test('Undo takes back only its own change: the rest of the batch, approved after it, stays approved', async ({ page }) => {
+test('one Undo bar: Undo takes back the latest change, then the one before it, each only its own', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'Dummyboard', grade: 5, subjects: [] })));
   await open(page, '/games');
   await page.getByRole('button', { name: 'Get questions' }).click();
   await expect(batches(page)).toHaveCount(3);
-  // one question approved, then the rest of its batch
-  const q = batches(page).first().getByRole('button', { name: 'Approve', exact: true }).first();
-  await q.click();
-  const approvedOne = page.locator('[data-sonner-toast]').filter({ hasText: /^1 question approved/ });
-  await expect(approvedOne).toBeVisible();
+  const all = Number((await batches(page).first().textContent())!.match(/(\d+) questions ·/)![1]);
+  // one question approved, then the rest of its batch: one bar, the latest on it and the other waiting behind
+  await batches(page).first().getByRole('button', { name: 'Approve', exact: true }).first().click();
+  const bar = page.locator('[data-undo-bar][data-state="open"]');
+  await expect(bar).toContainText('1 question approved.');
   await approveFirst(page);
-  await expect(batches(page)).toHaveCount(2);
-  // undoing the first brings back that one question (and its batch, holding only it): the other 14 stay approved
-  // (its toast is stacked behind the newer one, so it is pressed directly)
-  await approvedOne.getByRole('button', { name: 'Undo' }).evaluate((b: HTMLElement) => b.click());
+  await expect(bar).toHaveCount(1);
+  await expect(bar).toContainText(`${all - 1} questions approved.`);
+  await expect(bar).toContainText('1 more');
+  // Undo: the rest of the batch comes back, the one approved first stays approved
+  await bar.getByRole('button', { name: 'Undo' }).click();
   await expect(batches(page)).toHaveCount(3);
-  const back = batches(page).filter({ hasText: /1 question ·/ });
-  await expect(back).toHaveCount(1);
+  await expect(batches(page).filter({ hasText: `${all - 1} questions ·` })).toHaveCount(1);
+  await expect(bar).toContainText('1 question approved.');
+  await expect(bar).not.toContainText('more');
+  // Undo again: that one comes back too, and the bar goes
+  await bar.getByRole('button', { name: 'Undo' }).click();
+  await expect(batches(page).filter({ hasText: `${all - 1} questions ·` })).toHaveCount(0);
+  await expect(batches(page).filter({ hasText: `${all} questions ·` })).toHaveCount(3);
+  await expect(bar).toHaveCount(0);
+});
+
+test('Return all has an Undo that brings the same batches back; they are given back once it goes', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'Dummyboard', grade: 5, subjects: [] })));
+  await open(page, '/games');
+  await page.getByRole('button', { name: 'Get questions' }).click();
+  await expect(batches(page)).toHaveCount(3);
+  const names = await batches(page).evaluateAll((s) => s.map((x) => x.getAttribute('aria-label')));
+  await page.getByRole('button', { name: 'Return all' }).click();
+  await expect(batches(page)).toHaveCount(0);
+  const bar = page.locator('[data-undo-bar][data-state="open"]');
+  await expect(bar).toContainText('3 batches returned.');
+  await bar.getByRole('button', { name: 'Undo' }).click();
+  await expect(batches(page)).toHaveCount(3);
+  expect(await batches(page).evaluateAll((s) => s.map((x) => x.getAttribute('aria-label')))).toEqual(names);
+  // returned and left to go: given back for real, and nothing brings them back on the page
+  await page.getByRole('button', { name: 'Return all' }).click();
+  await expect(bar).toHaveCount(0, { timeout: 12_000 });
+  await page.waitForTimeout(500);
+  await expect(batches(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Get questions' })).toBeVisible();
+});
+
+test('Get questions just after Return all gives the batches back first, then gives new ones', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'Dummyboard', grade: 5, subjects: [] })));
+  await open(page, '/games');
+  await page.getByRole('button', { name: 'Get questions' }).click();
+  await expect(batches(page)).toHaveCount(3);
+  await page.getByRole('button', { name: 'Return all' }).click();
+  await page.getByRole('button', { name: 'Get questions' }).click();
+  await expect(batches(page)).toHaveCount(3);
+  await expect(page.locator('[data-undo-bar][data-state="open"]')).toHaveCount(0);
+});
+
+test('a small Search button on Approved finds a question by any of its words', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'Dummyboard', grade: 5, subjects: [] })));
+  await open(page, '/games');
+  await page.getByRole('button', { name: 'Get questions' }).click();
+  await expect(batches(page)).toHaveCount(3);
+  await approveFirst(page);
+  await page.getByRole('tab', { name: /Approved/ }).click();
+  await page.getByRole('button', { name: 'Search your approved questions' }).click();
+  const box = page.getByRole('searchbox', { name: 'Search your approved questions' });
+  await expect(box).toBeFocused();
+  await box.fill('answers TWO');
+  await expect(page.getByRole('status').filter({ hasText: '1 question found.' })).toBeVisible();
+  await expect(page.getByRole('tabpanel')).toContainText('Dummy: two answers');
+  await expect(page.getByRole('tabpanel')).not.toContainText('Dummy: full stop');
+  await box.fill('zzqqxx nothing like this');
+  await expect(page.getByText(/None of your approved questions has/)).toBeVisible();
+  await box.press('Escape');
+  await expect(box).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Search your approved questions' })).toBeVisible();
+});
+
+test('a quick double click on Approve decides the question once, with one Undo', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'Dummyboard', grade: 5, subjects: [] })));
+  await open(page, '/games');
+  await page.getByRole('button', { name: 'Get questions' }).click();
+  await expect(batches(page)).toHaveCount(3);
+  const all = Number((await batches(page).first().textContent())!.match(/(\d+) questions ·/)![1]);
+  await batches(page).first().getByRole('button', { name: 'Approve', exact: true }).first().dblclick();
+  const bar = page.locator('[data-undo-bar][data-state="open"]');
+  await expect(bar).toContainText('1 question approved.');
+  await expect(bar).not.toContainText('more');
+  await expect(batches(page).first()).toContainText(`${all - 1} questions ·`);
 });

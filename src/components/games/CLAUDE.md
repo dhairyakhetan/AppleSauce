@@ -23,7 +23,7 @@ to, so anything changed there stays changed.
 
 **Run on 19 December 2026 (owner):** the live database is now as `install.sql` was at AppleSauce 84f83514 (kept as
 `archive/install_as_live_20261219.sql`); the file that was run (Skip batch and Skip question, the from-memory flag, 2 minute holds) is
-`archive/games_pending_run_20261219.sql`, and `games_pending.sql` started again from it. **Waiting to be run:** part 1, Edit (19 December 2026). `games_pending_short.sql` is the same change with no comments (owner, 19 December 2026): either one, not both; `database.test.ts` runs both on the live copy and requires each to equal a fresh `install.sql`, so keep them in step. **Every new database change goes into
+`archive/games_pending_run_20261219.sql`, and `games_pending.sql` started again from it. **Waiting to be run:** part 1, Edit, and part 2, each chapter's question count in `catalog()` (both 19 December 2026). `games_pending_short.sql` is the same change with no comments (owner, 19 December 2026): either one, not both; `database.test.ts` runs both on the live copy and requires each to equal a fresh `install.sql`, so keep them in step. **Every new database change goes into
 `games_pending.sql`** (a new numbered, dated part, a line in its list at the top, and its own rows in "The check"), never into a separate
 paste file, and the file is sent to the owner after every change to it. It stays one transaction, safe to run twice, games schema only, no
 row changed, with "The check" after `commit;` (every row ok). `database.test.ts` ("games_pending.sql takes the live database...") installs
@@ -68,6 +68,8 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   edits kept and marked on the page (`lib/games/list-draft.ts`) until "Save
   changes" sends them all at once to `games.admin_save_chapters`, which checks
   them again and refuses a save from a list that changed since it was loaded.
+  Picking another board, class or subject with changes not saved asks first (19 December 2026): a popup, "Drop your
+  changes?", with Keep editing and Drop and switch (`chapters.e2e.ts`).
   Bulk add, at the bottom (`components/games/BulkAdd.tsx`, `readBulk`), takes
   Board, Class and Subject lines with chapters under them, for any number of
   subjects, and saves them all in one call (a list of saves, all or none).
@@ -79,7 +81,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   remove wants Subject after Board and Class). A kept chapter named twice is listed once. In Bulk remove, a block with
   no chapter lines removes every chapter of its subject, even if another block names some; a failed delete asks twice again. Bulk remove has its own
   text (a list written to add is never read as one to delete), and any change to the text or the list disarms its
-  second press. The Chapter dropdown's approved counts load again after each send.
+  second press. The Chapter dropdown's counts load again after each send and each time Write is opened again.
   Until it is installed on the live database, every call in
   `lib/games/api.ts` (`realGamesApi`) fails and the pages say so. The site calls functions only; no role can read the tables.
   `lib/games/database.test.ts` runs the script on PGlite.
@@ -97,7 +99,10 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   Questions box against it as people write (the database refuses the rest
   anyway); Board, Class, Subject and Chapter are dropdowns of what is on
   the list (typing boxes only if the list can't load; classes highest first, here and on every games page), each waiting for the one before (greyed out, "Select Board first" on hover),
-  the Chapter dropdown showing how many approved questions each chapter has; the topics become buttons.
+  the Chapter dropdown showing "N questions" for each chapter: approved and waiting together, rejected left out, with no
+  breakdown (owner, 19 December 2026). The number is `catalog()`'s chapter `questions` (part 2 of `games_pending.sql`); until
+  that is run it is the approved count from `bank()`. Sent questions count at once, and coming back to Write (from Approve,
+  say) loads the list again; the topics become buttons.
 - **Dummy mode:** `?dummy=1` on any `/games` page, or the preview toggle's
   "Games team" buttons, runs the real pages against
   `dummy/games-fake-api.ts`, which keeps the database's rules (list included). Its list of chapters is exactly
@@ -319,8 +324,13 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   adding thousands of lines (about 41 s for 50 files of 300 questions, 1.7 s without it, measured in the dev build). Warnings: a chapter of the list missing, two subjects in one
   file, the same subject twice. Samples: `tools/games-check/samples/CBSE10CAP.txt` (clean: Class 10 Computer Applications, 3 chapters) and
   `CBSE10MMD.txt` (Class 10 Multimedia, 4 mistakes on purpose). Tests: `subject-files.test.ts`, `e2e/games/attach.e2e.ts`.
-- **"Undo" messages** (`offerUndo`) are closed by the page after 7 seconds: the toast's own timer stops while the pointer is over its strip
-  along the bottom, and a button just pressed often leaves it there.
+- **Undo is ONE bar along the bottom (`Undo.tsx`, 19 December 2026, owner: "better undo ui"),** not a pile of toasts where
+  only the front one could be pressed. `offerUndo(what, restore, kept?)` puts a change on it; the latest shows with Undo,
+  earlier ones wait behind it ("2 more") and Undo goes back one at a time, latest first, each within its own 7 seconds (a
+  line along the bar's foot runs down). Keyboard focus on the bar stops the time; the pointer never does (a bar that turns
+  up under a resting pointer would never go). The cross closes it, keeping every change. `kept` runs once a change can no
+  longer be undone; `keepUndo(id)` ends one early. `<UndoBar />` sits once on the games page. Tests: `getquestions.e2e.ts`
+  ("one Undo bar"), `attach.e2e.ts`.
 
 - **Browser tests:** `npm run e2e` (Playwright, `playwright.config.ts`, files in `e2e/games/*.e2e.ts`) starts the dev
   server with the preview tools on and a placeholder Supabase address, and drives Write questions and Chapters in dummy
@@ -384,6 +394,9 @@ ones on the device, with no AI. Brought in from the games site (`main` of
 - **Return all (11 December 2026):** in the "N batches to check" strip at the top of Waiting, one tap gives back EVERY batch the person
   holds (`release_claims`, which the live database already has), with no question asked (pressed Get questions by mistake, or not now).
   The batches are not remembered as skipped, so they can be given to them again. (It was a Return batch button on each batch for a day.)
+  **It has an Undo (19 December 2026):** the batches leave the page at once but stay held until the Undo goes (its `kept`), so
+  Undo brings the same batches back with no new database function. Get questions pressed meanwhile gives them back first, and
+  leaving the page gives them back then.
 - **Skip question (11 December 2026):** a small "Skip" after Approve and Reject on each waiting question (`aria-label` "Skip question";
   shown only when the database has `release_batch`, like Skip batch). The question is hidden from the person's batch (kept for the
   browser tab in `sessionStorage` `games.skippedQuestions`) and left out of everything: Approve all N, Reject all, the flagged box, the

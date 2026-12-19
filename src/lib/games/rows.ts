@@ -139,9 +139,10 @@ export interface ListTopic { topic_id: string; topic_no: number; name: string; q
 /**
  * A chapter on the list, with its topics. `board` and `subject` are their names, as on the site's lists. `open`: the list
  * doesn't fix its topics, so its questions may go under topics of their own; `topics` are then the ones already used
- * (when it is left out, a chapter with no topics is open).
+ * (when it is left out, a chapter with no topics is open). `questions`: how many it has, approved and waiting (rejected ones
+ * left out); missing until games_pending.sql part 2 has been run.
  */
-export interface ListChapter { chapter_id: string; board: string; class: number; subject: string; chapter_no: number; name: string; topics: ListTopic[]; open?: boolean }
+export interface ListChapter { chapter_id: string; board: string; class: number; subject: string; chapter_no: number; name: string; topics: ListTopic[]; open?: boolean; questions?: number }
 
 /** A chapter as admins see it on the Chapters page, with how many questions it and each topic have (of any status:
  * while it has any, its number stays and it can't be deleted). */
@@ -167,3 +168,15 @@ export interface TopicQuestion { question_id: string; question: string; answer: 
 export interface TopicQuestions { total: number; questions: TopicQuestion[] }
 /** The most questions the Chapters page shows under a topic. */
 export const TOPIC_QUESTIONS_MAX = 20;
+
+/** For searching: lower case, accents and extra spaces gone. */
+const searchable = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** Search on the Approved and Rejected tabs: whether every word typed is somewhere in the question, its answers and
+ * options, its chapter or topic, or the reason it was rejected (in any order, case and accents ignored). */
+export function matchesSearch(q: BankQuestion, typed: string): boolean {
+  const words = searchable(typed).split(' ').filter(Boolean);
+  if (!words.length) return true;
+  const all = searchable([q.question, q.answer, ...q.also, q.fill ?? '', ...q.wrong_options, q.chapter, q.topic, q.note, q.chapter_no === null ? '' : `chapter ${q.chapter_no}`].join(' '));
+  return words.every((w) => all.includes(w));
+}

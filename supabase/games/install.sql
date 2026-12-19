@@ -350,6 +350,7 @@ begin
   return coalesce((
     select jsonb_agg(jsonb_build_object('chapter_id', c.chapter_id, 'board', c.board, 'class', c.class, 'subject', c.subject,
                                         'chapter_no', c.chapter_no, 'name', c.name,
+                                        'questions', (select count(*) from games.questions q where q.chapter_id = c.chapter_id and q.status <> 'rejected'),
                                         'open', not exists (select 1 from games.topics t where t.chapter_id = c.chapter_id and t.from_list),
                                         'topics', coalesce((select jsonb_agg(jsonb_build_object('topic_id', t.topic_id, 'topic_no', t.topic_no, 'name', t.name,
                                                                                          'questions', (select count(*) from games.questions q where q.chapter_id = c.chapter_id and q.topic_no = t.topic_no)) order by t.topic_no)

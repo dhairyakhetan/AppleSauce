@@ -10,6 +10,7 @@ import { TryGames } from '@/components/games/TryGames';
 import { WriteQuestions } from '@/components/games/WriteQuestions';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Popup } from '@/components/games/Popup';
+import { UndoBar } from '@/components/games/Undo';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { useAuth } from '@/lib/auth-context';
 import { isDummyMode } from '@/lib/dummy-mode';
@@ -293,6 +294,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
           </div>
         </Popup>
       </Dialog>
+      <UndoBar />
     </Shell>
   );
 }

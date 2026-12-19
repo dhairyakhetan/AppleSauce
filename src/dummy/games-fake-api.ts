@@ -1239,8 +1239,8 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
     async loadCatalog() {
       await wait(150);
       need('team');
-      // each topic with how many questions it has (of any status), as the database says
-      return structuredClone(s.catalog).map((c) => ({ ...c, topics: c.topics.map((t) => ({ ...t, questions: s.questions.filter((q) => !q.demo && q.chapter_id === c.chapter_id && (q.topic_no ?? 0) === t.topic_no).length })) }));
+      // each topic with how many questions it has (of any status), and each chapter its approved and waiting ones, as the database says
+      return structuredClone(s.catalog).map((c) => ({ ...c, questions: s.questions.filter((q) => q.chapter_id === c.chapter_id && q.status !== 'rejected').length, topics: c.topics.map((t) => ({ ...t, questions: s.questions.filter((q) => !q.demo && q.chapter_id === c.chapter_id && (q.topic_no ?? 0) === t.topic_no).length })) }));
     },
 
     async sendBatch(rows) {

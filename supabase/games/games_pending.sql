@@ -4,8 +4,10 @@
 --
 -- What is in it:
 --   1. 19 December 2026: Edit on Approve questions. Until it is run the Edit button stays hidden.
+--   2. 19 December 2026: how many questions each chapter has (approved and waiting, not rejected), for the Chapter list on
+--      Write questions. Until it is run that list counts only the approved ones.
 --
--- At the end the check shows one row: it should say ok.
+-- At the end the check shows two rows: each should say ok.
 
 begin;
 
@@ -63,12 +65,32 @@ end $$;
 revoke execute on function games.edit_question(text, text, text, text[], text, text[]) from public, anon, authenticated;
 grant execute on function games.edit_question(text, text, text, text[], text, text[]) to authenticated;
 
+-- 2. (19 December 2026) The list of chapters says how many questions each chapter has, approved and waiting (rejected
+-- ones left out), shown as "N questions" in the Chapter list on Write questions.
+create or replace function games.catalog() returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if games.team_role() is null then raise exception 'Only people on the games team can see this.'; end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('chapter_id', c.chapter_id, 'board', c.board, 'class', c.class, 'subject', c.subject,
+                                        'chapter_no', c.chapter_no, 'name', c.name,
+                                        'questions', (select count(*) from games.questions q where q.chapter_id = c.chapter_id and q.status <> 'rejected'),
+                                        'open', not exists (select 1 from games.topics t where t.chapter_id = c.chapter_id and t.from_list),
+                                        'topics', coalesce((select jsonb_agg(jsonb_build_object('topic_id', t.topic_id, 'topic_no', t.topic_no, 'name', t.name,
+                                                                                         'questions', (select count(*) from games.questions q where q.chapter_id = c.chapter_id and q.topic_no = t.topic_no)) order by t.topic_no)
+                                                            from games.topics t where t.chapter_id = c.chapter_id), '[]'))
+                     order by c.board, c.class, c.subject, c.chapter_no)
+    from games.chapters c
+  ), '[]');
+end $$;
+
 commit;
 
--- The check: one row, it should say ok.
+-- The check: two rows, each should say ok.
 select 'edit' as what, case when to_regprocedure('games.edit_question(text,text,text,text[],text,text[])') is not null
   and has_function_privilege('authenticated', 'games.edit_question(text,text,text,text[],text,text[])', 'EXECUTE')
   and not has_table_privilege('authenticated', 'games.question_edits', 'SELECT')
   and exists (select 1 from information_schema.columns where table_schema = 'games' and table_name = 'questions' and column_name = 'edited')
   and not exists (select 1 from pg_proc where pronamespace = 'games'::regnamespace and has_function_privilege('anon', oid, 'EXECUTE'))
-  then 'ok' else 'NOT OK' end as result;
+  then 'ok' else 'NOT OK' end as result
+union all select 'chapter counts', case when pg_get_functiondef('games.catalog()'::regprocedure) like '%q.status <> ''rejected''%' then 'ok' else 'NOT OK' end;

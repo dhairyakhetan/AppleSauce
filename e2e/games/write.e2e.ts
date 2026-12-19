@@ -99,6 +99,44 @@ test.describe('the dropdowns', () => {
     await expect(box).toHaveValue(/Board: CBSE\nClass: 7\nSubject: Science\nChapter 7: Heat Transfer in Nature/);
   });
 
+  test('each chapter says how many questions it has, approved and waiting: counted again after a send and after rejecting one', async ({ page }) => {
+    const box = await writePage(page);
+    const pick = async (id: string, option: string) => {
+      await page.locator(id).click();
+      await page.getByRole('option', { name: option, exact: true }).first().click();
+    };
+    await pick('#d-board', 'CBSE');
+    await pick('#d-class', '7');
+    await pick('#d-subject', 'Science');
+    const chapter = (name: RegExp) => page.getByRole('option', { name });
+    await page.locator('#d-chapter').click();
+    const heat = chapter(/Heat Transfer in Nature/).first();
+    await expect(heat).toBeVisible();
+    const before = Number((await heat.textContent())!.match(/(\d+) questions?/)?.[1] ?? 0);
+    expect(await heat.textContent()).not.toMatch(/approved/);
+    await heat.click();
+    // two questions sent: they count at once
+    await box.fill('Board: CBSE\nClass: 7\nSubject: Science\nChapter 7: Heat Transfer in Nature\nTopic 1: Hot and Cold\n\n'
+      + 'Q: Which instrument measures how hot a body is?\nA: Thermometer\nFill: A ___ measures how hot a body is.\nLevel: easy\n\n'
+      + 'Q: Which way of moving heat needs a liquid or a gas to flow?\nA: Convection\nFill: Heat moves through a liquid by ___.\nLevel: easy');
+    await page.getByRole('button', { name: 'Send 2 questions' }).click();
+    await expect(page.getByText('Sent 2 questions for approval.')).toBeVisible({ timeout: 10_000 });
+    await page.locator('#d-chapter').click();
+    await expect(chapter(/Heat Transfer in Nature/).first()).toContainText(`${before + 2} questions`);
+    await page.keyboard.press('Escape');
+    // one rejected on Approve questions (in dummy mode what you send is yours to check): back on Write, it no longer counts
+    await page.getByRole('link', { name: 'Approve questions' }).first().click();
+    const row = page.locator('#games-approve-panel [data-line]').filter({ hasText: 'Which instrument measures how hot a body is?' });
+    await row.getByRole('button', { name: 'Reject', exact: true }).click();
+    const why = page.locator('#games-approve-panel form').filter({ has: page.getByRole('textbox', { name: /being rejected/ }) });
+    await why.getByRole('textbox').fill('Testing the count.');
+    await why.getByRole('button', { name: 'Reject', exact: true }).click();
+    await expect(row).toHaveCount(0);
+    await page.getByRole('link', { name: 'Write questions' }).first().click();
+    await page.locator('#d-chapter').click();
+    await expect(chapter(/Heat Transfer in Nature/).first()).toContainText(`${before + 1} question`);
+  });
+
   test('a long list in the chatbot prompt dialog stays on screen and scrolls', async ({ page }) => {
     await writePage(page);
     await page.getByRole('button', { name: /Copy chatbot prompt/ }).first().click();

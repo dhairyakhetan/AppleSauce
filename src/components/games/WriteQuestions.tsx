@@ -18,7 +18,8 @@ import { DropOverlay, FilesPanel, Processing, Rejected } from './AttachFiles';
 import { ignoredRows } from '@/lib/games/merge';
 import { GamePreview } from './GamePreview';
 import { Guide } from './Guide';
-import { btn, chip, copyText, day, FIELD, GAME_NAMES, lineKind, LINKISH, offerUndo, plural, useLatch } from './helpers';
+import { btn, chip, copyText, day, FIELD, GAME_NAMES, lineKind, LINKISH, plural, useLatch } from './helpers';
+import { offerUndo } from './Undo';
 import { Picker } from './Picker';
 import { ActionIcon, Labelled, Reveal, RowsTable } from './shared';
 import './games.css';
@@ -152,11 +153,18 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
   /** How many approved questions each chapter has (shown in the Chapter dropdown); null until loaded, or if it can't be. */
   const [bankList, setBankList] = useState<BankQuestion[] | null>(null);
   const inBank = useMemo(() => (bankList ? chapterCounts(bankList) : null), [bankList]);
-  /** Counted again after each send (an HoD may have approved some since). */
+  /** Counted again after each send, and each time the person comes back to Write (they may have approved or rejected some since). */
   const [bankTry, setBankTry] = useState(0);
   useEffect(() => {
     api.loadQuestionBank().then(setBankList, () => setBankList(null));
   }, [api, bankTry]);
+  const retryCatalog = useRef(onRetryCatalog);
+  retryCatalog.current = onRetryCatalog;
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (active && !wasActive.current) { setBankTry((n) => n + 1); retryCatalog.current(); }
+    wasActive.current = active;
+  }, [active]);
   const box = useRef<HTMLTextAreaElement>(null);
   const results = useRef<HTMLElement>(null);
   /** The list of questions on the right, which scrolls by itself (side by side only). */
@@ -657,8 +665,9 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
               {listField('class', classesOn.map((n) => ({ value: String(n), label: String(n) })), classOk ? String(classNo) : '', boardOk ? null : 'Board')}
               {listField('subject', subjectsOn.map((x) => ({ value: x, label: x })), subjectOk ? subjectName : '', !boardOk ? 'Board' : !classOk ? 'Class' : null, 'col-span-2 sm:col-span-1')}
               {listField('chapter', listed.map((c) => {
-                const n = inBank?.get(c.chapter_id) ?? 0;
-                return { value: String(c.chapter_no), label: `${c.chapter_no}: ${c.name}`, meta: inBank ? (n ? `${n} approved` : 'No questions yet') : undefined, tone: n ? 'good' as const : undefined };
+                // approved and waiting, rejected left out (an older database gives no count: the approved ones, then)
+                const n = c.questions ?? inBank?.get(c.chapter_id);
+                return { value: String(c.chapter_no), label: `${c.chapter_no}: ${c.name}`, meta: n === undefined ? undefined : n ? `${n} question${n === 1 ? '' : 's'}` : 'No questions yet', tone: n ? 'good' as const : undefined };
               }), chosen ? String(chosen.chapter_no) : '', !boardOk ? 'Board' : !classOk ? 'Class' : !subjectOk ? 'Subject' : null, 'col-span-full')}
             </div>
           ) : (

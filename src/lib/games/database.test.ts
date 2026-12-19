@@ -493,6 +493,17 @@ describe('approving, rejecting, and the bank', () => {
     await decide('mod@x.in', [copy], 'approved');
   });
 
+  it('the list counts each chapter\'s approved and waiting questions, never the rejected ones', async () => {
+    const counted = async () => (await value('ann@x.in', 'select games.catalog()')).find((c: Json) => c.chapter_id === 'CBSE10SCI01').questions;
+    const kept = Number((await admin(`select count(*) n from games.questions where chapter_id = 'CBSE10SCI01' and status <> 'rejected'`))[0].n);
+    expect(kept).toBeGreaterThan(0);
+    expect(await counted()).toBe(kept);
+    await decide('mod@x.in', [copy], 'rejected', 'Testing the count.');
+    expect(await counted()).toBe(kept - 1);
+    await decide('mod@x.in', [copy], 'approved');
+    expect(await counted()).toBe(kept);
+  });
+
   it('approving fills the bank with every column, and the team can read it', async () => {
     const qs = Array.from({ length: 50 }, (_, i) => Q(`Bulk question ${i}?`, `Answer ${i}`, { topic_no: (i % 5) + 1, topic: i % 5 ? `Topic ${(i % 5) + 1}` : 'Equations' }));
     const got: string[] = (await sent('bulk@x.in', qs)).question_ids;

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, ChevronDown, Copy, Download, Gamepad2, Inbox, Loader2, MoreHorizontal, Pencil, SkipForward, SlidersHorizontal, Undo2 } from 'lucide-react';
+import { Check, ChevronDown, Copy, Download, Gamepad2, Inbox, Loader2, MoreHorizontal, Pencil, Search, SkipForward, SlidersHorizontal, Undo2, X } from 'lucide-react';
 import { nextTabKey } from '@/components/admin/AdminTabs';
 import { APPROVED_PAGE, type GamesApi } from '@/lib/games/api';
-import { setStatus, toCSV, toJSON, type QuestionEdit, type Bank, type BankQuestion, type Batch, type ListChapter, type ReviewerDetails, type Status } from '@/lib/games/rows';
+import { matchesSearch, setStatus, toCSV, toJSON, type QuestionEdit, type Bank, type BankQuestion, type Batch, type ListChapter, type ReviewerDetails, type Status } from '@/lib/games/rows';
 import { boardsOf, gradesOf, readDetails, saveDetails, subjectsOf } from '@/lib/games/reviewer-details';
 import { SKIP_DAYS, skipBatchHere, skippedBatches } from '@/lib/games/skipped';
 import { DetailsPanel } from './GetQuestions';
@@ -10,7 +10,8 @@ import { EditQuestion } from './EditQuestion';
 import { openGames, QuestionGames, warmGames } from './QuestionGames';
 import { APPROVE_TOUR, Tour } from './Tour';
 import { cn } from '@/lib/utils';
-import { btn, chip, copyText, download, FIELD, LINKISH, offerUndo, plural, useEnter, useLatch, when } from './helpers';
+import { btn, chip, copyText, download, FIELD, LINKISH, plural, useEnter, useLatch, when } from './helpers';
+import { keepUndo, offerUndo } from './Undo';
 import { Empty, Loading, LoadFailed, Morph, Reveal, RowsTable, SlidingPill } from './shared';
 import { asText, doubts } from '@/lib/games/format';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -90,6 +91,7 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
   const [back, setBack] = useState<{ where: string; ids: string[] } | null>(null); // the "why?" box that is open
   const [reason, setReason] = useState('');
   const [leaving, setLeaving] = useState<Set<string>>(new Set());
+  const leavingNow = useRef(new Set<string>());
   const [downloading, setDownloading] = useState(false);
   const [, setNotesTick] = useState(0);
   /** "Approve all" on a batch with flagged questions asks first, and the same box goes on to show them: one box whose
@@ -169,10 +171,19 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
   const latest = useRef<string[]>([]);
   latest.current = waitingBatches;
 
+  /** Return all, while its Undo is offered: the batches are off the page but still held, and given back once the Undo goes. */
+  const returning = useRef<{ undo: number; batches: Set<string> } | null>(null);
+  // leaving the page while the Undo is up gives them back then
+  useEffect(() => () => { if (returning.current) keepUndo(returning.current.undo); }, []);
+  /** What the person holds, less any batches being returned. */
+  const held = (m: Bank): Bank => {
+    const r = returning.current;
+    return r ? { ...m, questions: m.questions.filter((q) => !(q.status === 'pending' && r.batches.has(q.batch))) } : m;
+  };
   /** Asks the database what the person holds now (keeping what is on screen until it answers). */
   const load = useCallback(() => {
     setError('');
-    api.loadMine().then((m) => setBank((b) => withWaiting(b, m)), (e: Error) => setError(e.message));
+    api.loadMine().then((m) => setBank((b) => withWaiting(b, held(m))), (e: Error) => setError(e.message));
   }, [api]);
   useEffect(load, [load]);
 
@@ -256,7 +267,9 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
       .finally(() => setDownloading(false));
   };
 
-  const selectTab = (t: Status) => { setTab(t); setBack(null); };
+  /** Search on the Approved and Rejected tabs: a small button opens the box; another tab starts it again, closed. */
+  const [search, setSearch] = useState<{ open: boolean; text: string }>({ open: false, text: '' });
+  const selectTab = (t: Status) => { setTab(t); setBack(null); setSearch({ open: false, text: '' }); };
   /** Asks for batches: their own board first (their class and below, never above); `pick`, a board they just said yes to, instead. */
   const runClaim = (d: ReviewerDetails, pick?: string) => {
     setGetting(true);
@@ -279,6 +292,15 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
       }).finally(() => setGetting(false));
   };
   const getQuestions = () => {
+    // batches just returned go back first, so new ones can be given (their Undo goes with them)
+    if (returning.current) {
+      const r = returning.current;
+      returning.current = null;
+      keepUndo(r.undo);
+      setGetting(true);
+      void api.releaseClaims().catch(() => {}).finally(() => { setGetting(false); getQuestions(); });
+      return;
+    }
     if (details) runClaim(details);
     else { wantGet.current = true; setDetailsAuto(false); setDetailsOpen(true); }
   };
@@ -305,17 +327,22 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
 
   /** Rows fade out, then move, and the change is saved; every action can be undone for a few seconds. */
   /** `toast`: offer Undo in a toast (not when the flagged box offers its own). */
-  const act = (ids: string[], status: Status, note = '', toast = true) => {
+  const act = (asked: string[], status: Status, note = '', toast = true) => {
+    // a row on its way out takes no second press (a quick double click would decide it twice, with two Undos)
+    const ids = asked.filter((id) => !leavingNow.current.has(id));
+    if (!ids.length) return () => {};
     const before = bank;
     const old = before.questions.filter((q) => ids.includes(q.id));
     setBack(null);
     setReason('');
     setSaveError('');
-    setLeaving(new Set(ids));
+    for (const id of ids) leavingNow.current.add(id);
+    setLeaving(new Set(leavingNow.current));
     if (status !== 'pending') setDidSome(true);
     setTimeout(() => {
       setBank((b) => setStatus(b ?? before, ids, status, note, new Date().toISOString()));
-      setLeaving(new Set());
+      for (const id of ids) leavingNow.current.delete(id);
+      setLeaving(new Set(leavingNow.current));
     }, 220);
     // after the row has left: questions that stayed rejected (the same question was sent again) come back
     const left = new Promise((done) => setTimeout(done, 240));
@@ -328,7 +355,7 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
       // moved back to waiting: they show there again only while their batch is still the person's; otherwise it is back with everyone
       if (status === 'pending') {
         api.loadMine().then((m) => {
-          setBank((b) => withWaiting(b, m));
+          setBank((b) => withWaiting(b, held(m)));
           if (ids.some((id) => !m.questions.some((q) => q.id === id))) setGotNote('Moved back. Part of it is no longer in a batch you hold, so someone else will check it.');
         }, () => {});
       }
@@ -368,10 +395,27 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
       setGotNote(`Skipped. It goes to someone else, and you won't be given it again for ${SKIP_DAYS / 7} weeks.`);
     }, (e: Error) => setSaveError(`Couldn't skip that batch: ${e.message}`));
   };
-  /** Return all: gives every batch they hold back at once, no questions asked (pressed by mistake, or not now). They can come back to them. */
+  /** Return all: every batch they hold leaves the page at once, with an Undo; they are given back when the Undo goes (or
+   * at once, when the person presses Get questions or leaves the page). */
   const returnAll = () => {
+    if (returning.current) return;
     setSaveError('');
-    api.releaseClaims().then(() => { setGotNote('Returned.'); load(); }, (e: Error) => setSaveError(`Couldn't return the batches: ${e.message}`));
+    const old = allWaiting;
+    const batches = new Set(old.map((q) => q.batch));
+    const give = () => {
+      if (returning.current?.batches !== batches) return;
+      returning.current = null;
+      api.releaseClaims().then(load, (e: Error) => { setSaveError(`Couldn't return the batches: ${e.message}`); load(); });
+    };
+    const undo = offerUndo(`${plural(batches.size, 'batch', 'batches')} returned`, () => {
+      if (returning.current?.batches !== batches) return;
+      returning.current = null;
+      setBank((b) => b && restore(b, old));
+      setGotNote('');
+    }, give);
+    returning.current = { undo, batches };
+    setBank((b) => b && { ...b, questions: b.questions.filter((q) => !(q.status === 'pending' && batches.has(q.batch))) });
+    setGotNote('Returned. Someone else can check them now.');
   };
   /** Closing the flagged box: questions just rejected in it take the box's Undo with them, so the usual toast offers it instead. */
   const closeReview = () => {
@@ -392,7 +436,9 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
   };
 
   const shown = tab === 'pending' ? toDecide : bank.questions.filter((q) => q.status === tab);
-  const rowClass = (q: BankQuestion) => (leaving.has(q.id) ? 'opacity-0' : '');
+  /** What the search finds on the Approved or Rejected tab; null with nothing typed. */
+  const found = tab !== 'pending' && search.open && search.text.trim() ? shown.filter((q) => matchesSearch(q, search.text)) : null;
+  const rowClass = (q: BankQuestion) => (leaving.has(q.id) ? 'pointer-events-none opacity-0' : '');
 
   /** The "why is this being rejected?" box, under a row or a batch. */
   const whyBox = (where: string, ids: string[]) => (
@@ -644,11 +690,40 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
 
         {tab !== 'pending' && (
           <>
-            {hint && <p className="px-1 text-[13px] text-warm-secondary">{hint}</p>}
+            <div className="flex flex-wrap items-center gap-2 px-1">
+              {hint && <p className="min-w-0 flex-1 basis-52 text-[13px] text-warm-secondary">{hint}</p>}
+              {shown.length > 0 && !search.open && (
+                <button type="button" className={chip('card', 'ml-auto size-9 shrink-0 justify-center px-0')} aria-label={`Search your ${tab} questions`} title="Search"
+                  onClick={() => setSearch({ open: true, text: '' })}>
+                  <Search aria-hidden />
+                </button>
+              )}
+              {search.open && (
+                <div className="relative ml-auto w-full sm:w-72">
+                  <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-warm-meta" />
+                  <input autoFocus type="search" value={search.text} aria-label={`Search your ${tab} questions`} placeholder={`Search your ${tab} questions`} autoComplete="off" spellCheck={false}
+                    onChange={(e) => setSearch({ open: true, text: e.target.value })}
+                    onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setSearch({ open: false, text: '' }); } }}
+                    className={cn(FIELD, 'h-9 rounded-full pl-9 pr-9 [&::-webkit-search-cancel-button]:hidden')} />
+                  <button type="button" aria-label="Close search" className="absolute right-1 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full text-warm-secondary hover:bg-muted"
+                    onClick={() => setSearch({ open: false, text: '' })}>
+                    <X className="size-4" aria-hidden />
+                  </button>
+                </div>
+              )}
+            </div>
             {shown.length ? (
               <section className="flex flex-col gap-3 rounded-[24px] bg-muted p-4 sm:p-6">
-                <ChapterList key={tab} questions={shown} batches={bank.batches} rowActions={rowActions} rowButtons={rowButtons} rowClass={rowClass}
-                  download={tab === 'approved' && canDownload ? { busy: downloading, run: downloadChapter } : undefined} />
+                {found && (
+                  <p role="status" className="text-[13px] text-warm-secondary">
+                    {found.length ? `${plural(found.length, 'question')} found.` : `None of your ${tab} questions has "${search.text.trim()}".`}
+                    {page && !page.done && ' Only the ones loaded so far are searched: show older ones to search those too.'}
+                  </p>
+                )}
+                {(found ?? shown).length > 0 && (
+                  <ChapterList key={tab} questions={found ?? shown} batches={bank.batches} rowActions={rowActions} rowButtons={rowButtons} rowClass={rowClass} searching={!!found}
+                    download={tab === 'approved' && canDownload ? { busy: downloading, run: downloadChapter } : undefined} />
+                )}
                 {page && !page.done && (
                   <button type="button" className={btn('card', 'w-fit')} disabled={page.loading} onClick={() => loadMore(tab as Decided)}>{page.loading ? 'Loading…' : `Show older ${tab} questions`}</button>
                 )}
@@ -758,15 +833,19 @@ const CHAPTERS_SHOWN = 10;
  * Approved or rejected questions, one row per chapter (board, class, subject and chapter), the chapter changed most
  * recently first. A row opens to its questions, and, for approved questions, to a download of that chapter.
  */
-function ChapterList({ questions, batches, rowActions, rowButtons, rowClass, download: dl }: {
+function ChapterList({ questions, batches, rowActions, rowButtons, rowClass, searching, download: dl }: {
   questions: BankQuestion[];
   batches: Batch[];
   rowActions: (q: BankQuestion) => ReactNode;
   rowButtons: (q: BankQuestion) => ReactNode;
   rowClass: (q: BankQuestion) => string;
+  /** Showing what a search found: every chapter found is open, and each closes on its own. */
+  searching?: boolean;
   download?: { busy: boolean; run: (chapterId: string, csv: boolean) => void };
 }) {
   const [open, setOpen] = useState<string | null>(null); // one chapter open at a time
+  const [shut, setShut] = useState<Set<string>>(new Set()); // searching: the chapters closed
+  useEffect(() => { if (!searching) setShut(new Set()); }, [searching]);
   const [limit, setLimit] = useState(CHAPTERS_SHOWN);
   const sentAt = new Map(batches.map((b) => [b.id, b.at]));
   const groups = new Map<string, BankQuestion[]>();
@@ -777,14 +856,17 @@ function ChapterList({ questions, batches, rowActions, rowButtons, rowClass, dow
   // most recent first: when a question in it was last approved or rejected (or else sent)
   const latest = (qs: BankQuestion[]) => qs.reduce((m, q) => { const t = q.reviewedAt ?? sentAt.get(q.batch) ?? ''; return t > m ? t : m; }, '');
   const list = [...groups].map(([k, qs]) => ({ k, qs, at: latest(qs) })).sort((x, y) => y.at.localeCompare(x.at));
-  const toggle = (k: string) => setOpen((o) => (o === k ? null : k));
+  const toggle = (k: string) => {
+    if (searching) setShut((x) => { const y = new Set(x); if (!y.delete(k)) y.add(k); return y; });
+    else setOpen((o) => (o === k ? null : k));
+  };
 
   return (
     <>
       <ul className="flex flex-col gap-2">
         {list.slice(0, limit).map(({ k, qs, at }) => {
           const q0 = qs[0];
-          const isOpen = open === k;
+          const isOpen = searching ? !shut.has(k) : open === k;
           const title = [q0.chapter_no !== null && `Chapter ${q0.chapter_no}`, q0.chapter].filter(Boolean).join(': ') || 'No chapter';
           const meta = [q0.board, q0.class && `Class ${q0.class}`, q0.subject].filter(Boolean).join(' · ');
           return (

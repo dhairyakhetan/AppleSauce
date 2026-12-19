@@ -226,3 +226,7 @@
 .games-pop.overlay-modal[data-state="closed"] { animation: games-pop-out 220ms var(--ease-out-strong) both; }
 /* the same motion for a popup that is not a dialog (the tour's card), opening where it is */
 .games-pop-here.overlay-enter-modal { animation: games-pop-in 320ms var(--ease-out-strong) both; }
+
+/* The Undo bar (Undo.tsx): the change shown slides in; the line along its foot runs down. */
+@keyframes games-undo-in { from { opacity: 0; translate: 0 6px; } to { opacity: 1; translate: 0 0; } }
+@keyframes games-undo-time { from { scale: 1 1; } to { scale: 0 1; } }

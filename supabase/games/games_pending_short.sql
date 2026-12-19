@@ -1,4 +1,4 @@
--- Games: Edit on Approve questions. Backup first, paste all, Run. Last row should say ok.
+-- Games: Edit on Approve questions, and each chapter's question count. Backup first, paste all, Run. Both rows should say ok.
 begin;
 alter table games.questions add column if not exists edited boolean not null default false;
 create table if not exists games.question_edits (
@@ -50,10 +50,27 @@ exception
 end $$;
 revoke execute on function games.edit_question(text, text, text, text[], text, text[]) from public, anon, authenticated;
 grant execute on function games.edit_question(text, text, text, text[], text, text[]) to authenticated;
+create or replace function games.catalog() returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if games.team_role() is null then raise exception 'Only people on the games team can see this.'; end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('chapter_id', c.chapter_id, 'board', c.board, 'class', c.class, 'subject', c.subject,
+                                        'chapter_no', c.chapter_no, 'name', c.name,
+                                        'questions', (select count(*) from games.questions q where q.chapter_id = c.chapter_id and q.status <> 'rejected'),
+                                        'open', not exists (select 1 from games.topics t where t.chapter_id = c.chapter_id and t.from_list),
+                                        'topics', coalesce((select jsonb_agg(jsonb_build_object('topic_id', t.topic_id, 'topic_no', t.topic_no, 'name', t.name,
+                                                                                         'questions', (select count(*) from games.questions q where q.chapter_id = c.chapter_id and q.topic_no = t.topic_no)) order by t.topic_no)
+                                                            from games.topics t where t.chapter_id = c.chapter_id), '[]'))
+                     order by c.board, c.class, c.subject, c.chapter_no)
+    from games.chapters c
+  ), '[]');
+end $$;
 commit;
 select 'edit' as what, case when to_regprocedure('games.edit_question(text,text,text,text[],text,text[])') is not null
   and has_function_privilege('authenticated', 'games.edit_question(text,text,text,text[],text,text[])', 'EXECUTE')
   and not has_table_privilege('authenticated', 'games.question_edits', 'SELECT')
   and exists (select 1 from information_schema.columns where table_schema = 'games' and table_name = 'questions' and column_name = 'edited')
   and not exists (select 1 from pg_proc where pronamespace = 'games'::regnamespace and has_function_privilege('anon', oid, 'EXECUTE'))
-  then 'ok' else 'NOT OK' end as result;
+  then 'ok' else 'NOT OK' end as result
+union all select 'chapter counts', case when pg_get_functiondef('games.catalog()'::regprocedure) like '%q.status <> ''rejected''%' then 'ok' else 'NOT OK' end;

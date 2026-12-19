@@ -4,7 +4,8 @@ import type { GamesApi } from '@/lib/games/api';
 import { looksLikeEmail } from '@/lib/email-shape';
 import { ROLE_NAMES, type GamesRole, type Person, type TeamActivity } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
-import { btn, chip, offerUndo } from './helpers';
+import { btn, chip } from './helpers';
+import { offerUndo } from './Undo';
 import { Picker, type PickerOption } from './Picker';
 import { Empty, Loading } from './shared';
 
