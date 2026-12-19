@@ -397,8 +397,8 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   `games-fake-api.test.ts`, `getquestions.e2e.ts` ("5 minutes").
 - **Edit a waiting question (19 December 2026, owner):** on Approve questions each waiting question has a small "Edit" (`aria-label` "Edit
   question") after Skip. It opens the question's Q, A, Also, Fill and Wrong lines in a box (`EditQuestion.tsx`; Level and Source can't be
-  changed there), checked as they are typed by the same `format`, `dbRefuses` and `doubts` as Write questions: a red error or amber
-  problem stops Save, the "Please check" notes show under it and go once fixed. Save sends `games.edit_question(id, question, answer, also,
+  changed there), checked as they are typed by the same `format`, `dbRefuses` and `doubts` as Write questions: a red error stops Save; amber
+  problems (such as "No Fill: line", which a sent question may have) and the "Please check" notes show under it and go once fixed. Save sends `games.edit_question(id, question, answer, also,
   fill, wrong)`, which refuses anyone but the person holding the batch (or an admin) and any question no longer waiting, checks the same
   limits as `submit_batch` and a duplicate in the chapter, keeps the question as it was and as it became in `games.question_edits` (one row
   per real change, no reads for anyone), and sets `games.questions.edited`. The question stays waiting, to be approved or rejected as usual,
@@ -414,3 +414,10 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   this question, and the page says where it is ("This question is 5 Across."). The games it is left out of are listed under it with the
   reason (no Fill line, no Wrong options, letters, True or False, answer in the question, too few in its batch). The puzzles are made once
   per opening. No database change. Tests: `one-question.test.ts`, the last test of `e2e/games/edit.e2e.ts`.
+- **Phone and laptop layout pass (19 December 2026):** the parts row (Approve, Write, Try the games, Team, Chapters) is one row on
+  every screen, scrolling sideways on a phone with the part on screen scrolled into view (`partsRow` in `pages/Games.tsx`; the
+  page itself never moves). Approve's Waiting, Approved and Rejected tabs and Details share one line (Details is its icon below `sm`,
+  `aria-label` "Details"). A waiting question's buttons: on a phone Approve and Reject share the width, with Skip, Edit and Games on a
+  line under them; from `sm` all on one line, lined up with the question and its notes (the row's `extra` has no extra indent there).
+  How it plays keeps Back, "1 of 4" and Next game in a bar stuck to the bottom of the popup while a tall puzzle scrolls, and the popup
+  is at most 92% of the visible screen height (`dvh`). Checked with screenshots at 390 by 844 and 1366 by 860, every part and popup.

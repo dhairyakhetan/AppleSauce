@@ -412,9 +412,12 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
       return (
         <>
           <Reveal open={!asking}>
-            <div className="flex flex-wrap items-center gap-2 pb-1" data-tour={q.id === firstRow ? 'row' : undefined}>
-              <button type="button" className={chip('approve')} onClick={() => act([q.id], 'approved')}><Check aria-hidden /> Approve</button>
-              <button type="button" className={chip('reject')} onClick={() => { setBack({ where: q.id, ids: [q.id] }); setReason(''); }}>Reject</button>
+            {/* a phone: Approve and Reject share the width, the small buttons on a line under them; wider: one line */}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pb-1" data-tour={q.id === firstRow ? 'row' : undefined}>
+              <div className="flex w-full gap-2 sm:w-auto">
+                <button type="button" className={chip('approve', 'flex-1 sm:flex-none')} onClick={() => act([q.id], 'approved')}><Check aria-hidden /> Approve</button>
+                <button type="button" className={chip('reject', 'flex-1 sm:flex-none')} onClick={() => { setBack({ where: q.id, ids: [q.id] }); setReason(''); }}>Reject</button>
+              </div>
               {canSkip && (
                 <button type="button" aria-label="Skip question" title="Not sure? Leave it for someone else" onClick={() => skipQuestion(q.id)} className={cn(GHOST, 'text-[12px] hover:bg-muted')}>
                   <SkipForward aria-hidden /> Skip
@@ -474,20 +477,21 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
     <div className="flex flex-col gap-5">
       {saveError && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">{saveError}</p>}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" aria-label="Questions" data-tour="tabs" className="relative flex max-w-full flex-wrap items-center gap-1 rounded-[20px] bg-muted p-1 sm:w-fit sm:rounded-full">
+      {/* the tabs and Details on one line, a phone included (Details is its icon there) */}
+      <div className="flex items-center justify-between gap-2 sm:gap-3">
+        <div role="tablist" aria-label="Questions" data-tour="tabs" className="relative flex min-w-0 items-center gap-1 overflow-x-auto rounded-full bg-muted p-1 [scrollbar-width:none] sm:w-fit [&::-webkit-scrollbar]:hidden">
           <SlidingPill active={tab} className="bg-card shadow-sm" />
           {TABS.map((t) => (
             <button key={t.key} id={`games-tab-${t.key}`} type="button" role="tab" aria-selected={tab === t.key} aria-controls="games-approve-panel" tabIndex={tab === t.key ? 0 : -1}
               onClick={() => selectTab(t.key)} onKeyDown={onTabKeyDown} data-pill={t.key}
-              className={cn('relative z-[1] flex h-10 items-center rounded-full px-4 text-[14px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+              className={cn('relative z-[1] flex h-10 shrink-0 items-center whitespace-nowrap rounded-full px-3 sm:px-4 text-[14px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
                 tab === t.key ? 'text-foreground' : 'text-warm-secondary hover:text-foreground')}>
               {t.label}
             </button>
           ))}
         </div>
-        <button type="button" data-tour="details" className={cn(chip('card'), 'min-h-11 px-4 text-[14px]')} aria-haspopup="dialog" onClick={() => setDetailsOpen(true)}>
-          <SlidersHorizontal aria-hidden /> Details
+        <button type="button" data-tour="details" aria-label="Details" title="Your details" className={cn(chip('card'), 'min-h-11 shrink-0 px-3 text-[14px] sm:px-4')} aria-haspopup="dialog" onClick={() => setDetailsOpen(true)}>
+          <SlidersHorizontal aria-hidden /> <span className="hidden sm:inline">Details</span>
         </button>
       </div>
 

@@ -181,6 +181,14 @@ export function GamesPage({ api, dummy = false, banner, me }: {
   // a part stays mounted once opened
   const [opened, setOpened] = useState<Set<Part>>(new Set());
   const here = part && r && GAMES_PARTS.find((x) => x.key === part)!.may(r) ? part : null;
+  /** The parts row scrolls sideways on a phone: keep the part on screen in view (sideways only, the page never moves). */
+  const partsRow = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const row = partsRow.current;
+    const on = row?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!row || !on || row.scrollWidth <= row.clientWidth) return;
+    row.scrollTo({ left: on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2, behavior: 'smooth' });
+  }, [here]);
   useEffect(() => { if (here) setOpened((o) => (o.has(here) ? o : new Set(o).add(here))); }, [here]);
   // the tabs' highlight glides to the part chosen, and the part fades and rises in (kept mounted, so nothing in it is lost)
   const partBox = useRef<HTMLDivElement>(null);
@@ -253,12 +261,13 @@ export function GamesPage({ api, dummy = false, banner, me }: {
     <Shell banner={banner}>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <h1 className="text-lg font-semibold text-foreground">{label}</h1>
-        <nav aria-label="Games team" className="relative flex max-w-full flex-wrap items-center gap-1 rounded-[20px] bg-muted p-1 sm:rounded-full">
+        {/* one row on every screen: on a phone it scrolls sideways, with the part on screen kept in view */}
+        <nav aria-label="Games team" ref={partsRow} className="relative flex max-w-full items-center gap-1 overflow-x-auto overscroll-x-contain rounded-full bg-muted p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {here && <SlidingPill active={here} className="bg-card shadow-sm" />}
           {GAMES_PARTS.filter((x) => x.may(r)).map((x) => {
             return (
               <Link key={x.key} to={x.path} aria-current={x.key === here ? 'page' : undefined} data-pill={x.key}
-                className={cn('relative z-[1] flex h-10 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+                className={cn('relative z-[1] flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
                   x.key === here ? 'text-foreground' : 'text-warm-secondary hover:text-foreground')}>
                 {x.label}
               </Link>

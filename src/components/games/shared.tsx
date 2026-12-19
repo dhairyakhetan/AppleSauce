@@ -137,7 +137,7 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, ro
             {onClearDoubts && clear}
           </div>
         )}
-        {extra && <div className="col-span-full pl-9 sm:col-start-2">{extra(r)}</div>}
+        {extra && <div className="col-span-full pl-9 sm:col-start-2 sm:pl-0">{extra(r)}</div>}
       </div>,
     );
   });

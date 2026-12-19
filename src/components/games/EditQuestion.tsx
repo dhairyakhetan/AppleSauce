@@ -28,11 +28,12 @@ export function EditQuestion({ q, others, onSave, onCancel }: {
   const row = rows.length === 1 ? rows[0] : null;
   // what is wrong in the question's own lines (the chapter lines are the question's and were checked when it was sent)
   const mine = issues.filter((x) => x.line >= head);
-  // red errors and amber problems both stop it, as they stop a question on Write questions
+  // a red error stops Save; an amber one (such as "no Fill: line") is shown to check, as the question was sent with it
   const errors = [
     ...(rows.length > 1 ? ['Keep it to one question: only one Q: line.'] : !row ? ['Write the question on a Q: line and the answer on an A: line.'] : []),
-    ...mine.map((x) => x.text),
+    ...mine.filter((x) => x.level === 'error').map((x) => x.text),
   ];
+  const warnings = mine.filter((x) => x.level !== 'error').map((x) => x.text);
   const refused = row && !errors.length ? dbRefuses({ ...row, chapter_id: q.chapter_id }) : null;
   const notes = row ? doubts(row, others.filter((o) => o.id !== q.id)).filter((n) => n !== MEMORY_NOTE) : [];
   const same = text.trim() === startText(q).trim();
@@ -49,7 +50,7 @@ export function EditQuestion({ q, others, onSave, onCancel }: {
   return (
     <form className="mt-2 flex flex-col gap-2 rounded-2xl bg-muted p-3" aria-label="Edit question" onSubmit={(e) => { e.preventDefault(); save(); }}>
       <label htmlFor={`edit-${q.id}`} className="text-[13px] font-semibold text-foreground">Edit the question. It is checked as you type, then you approve or reject it as usual.</label>
-      <textarea id={`edit-${q.id}`} rows={Math.min(8, text.split('\n').length + 1)} value={text} autoFocus spellCheck={false}
+      <textarea id={`edit-${q.id}`} rows={Math.min(10, text.split('\n').length + 2)} value={text} autoFocus spellCheck={false}
         onChange={(e) => { setText(e.target.value); setError(''); }}
         onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onCancel(); } if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); } }}
         className={cn(FIELD, 'resize-y py-2 font-mono text-[14px] leading-relaxed')} />
@@ -60,9 +61,9 @@ export function EditQuestion({ q, others, onSave, onCancel }: {
           {error && <li>{error}</li>}
         </ul>
       )}
-      {notes.length > 0 && (
+      {(warnings.length > 0 || notes.length > 0) && (
         <ul className="flex flex-col gap-1 rounded-xl bg-card px-3 py-2 text-[13px] text-warm-prose" aria-label="Still to check">
-          {notes.map((t) => <li key={t}><b className="text-foreground">Please check:</b> {t}</li>)}
+          {[...warnings, ...notes].map((t) => <li key={t}><b className="text-foreground">Please check:</b> {t}</li>)}
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-2">

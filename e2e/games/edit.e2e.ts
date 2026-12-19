@@ -88,3 +88,16 @@ test('Games: a question plays in each game it can go in, one after another, with
   await page.keyboard.press('Escape');
   await expect(pop).toHaveCount(0);
 });
+
+test('Edit saves a question with no Fill line: that amber notice is shown, not in the way', async ({ page }) => {
+  await start(page);
+  const r = row(page, 'Dummy: two answers');
+  await r.getByRole('button', { name: 'Edit question' }).click();
+  const form = page.getByRole('form', { name: 'Edit question' });
+  const box = form.locator('textarea');
+  await expect(form.getByText(/No Fill: line/)).toBeVisible();
+  await box.fill((await box.inputValue()).replace('A: Red or blue', 'A: Red'));
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(row(page, 'Dummy: two answers').getByText('Edited', { exact: true })).toBeVisible();
+});

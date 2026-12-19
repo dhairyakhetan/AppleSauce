@@ -30,6 +30,11 @@ function Body({ q, others }: { q: BankQuestion; others: BankQuestion[] }) {
   const [round, setRound] = useState(0);
   const now = plays[Math.min(at, plays.length - 1)];
   const go = (i: number) => { setAt(i); setRound((r) => r + 1); };
+  const notIn = out.length > 0 && (
+    <ul className="flex flex-col gap-1 text-[13px] text-warm-secondary" aria-label="Not in">
+      {out.map((g) => <li key={g.type}><b className="text-foreground">Not in {GAME_NAMES[g.type].toLowerCase()}:</b> {g.why}</li>)}
+    </ul>
+  );
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -47,23 +52,20 @@ function Body({ q, others }: { q: BankQuestion; others: BankQuestion[] }) {
                 </button>
               ))}
             </div>
-            <span className="shrink-0 text-[12px] tabular-nums text-warm-meta">{at + 1} of {plays.length}</span>
           </div>
           {now.joined > 0 && <p className="text-[12px] text-warm-meta">{findIt(now.game!, q.id)} With {plural(now.joined, 'other question')} of its batch: a {GAME_NAMES[now.type].toLowerCase()} needs at least 3.</p>}
           <div className="rounded-2xl bg-card p-4">
             <GameView key={`${now.type}|${round}`} game={now.game!} onNext={() => go((at + 1) % plays.length)} />
           </div>
-          <div className="flex justify-between gap-2">
+          {notIn}
+          {/* stays at the bottom of the popup while a tall puzzle scrolls */}
+          <div className="sticky -bottom-6 -mx-6 -mb-6 flex items-center justify-between gap-2 border-t border-border bg-muted px-6 py-3">
             <button type="button" className={chip('card')} disabled={at === 0} onClick={() => go(at - 1)}><ChevronLeft aria-hidden /> Back</button>
+            <span className="text-[12px] tabular-nums text-warm-meta">{at + 1} of {plays.length}</span>
             <button type="button" className={chip('brand')} disabled={at >= plays.length - 1} onClick={() => go(at + 1)}>Next game <ChevronRight aria-hidden /></button>
           </div>
         </>
-      ) : <p className="rounded-2xl bg-card p-4 text-[14px] text-warm-secondary">It isn't in any game yet.</p>}
-      {out.length > 0 && (
-        <ul className="flex flex-col gap-1 text-[13px] text-warm-secondary" aria-label="Not in">
-          {out.map((g) => <li key={g.type}><b className="text-foreground">Not in {GAME_NAMES[g.type].toLowerCase()}:</b> {g.why}</li>)}
-        </ul>
-      )}
+      ) : <><p className="rounded-2xl bg-card p-4 text-[14px] text-warm-secondary">It isn't in any game yet.</p>{notIn}</>}
     </div>
   );
 }
@@ -72,7 +74,7 @@ export function QuestionGames({ q, others, onClose }: { q: BankQuestion | null; 
   const shown = useLatch(q);
   return (
     <Dialog open={!!q} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto rounded-2xl bg-muted">
+      <DialogContent className="max-h-[92dvh] max-w-2xl overflow-y-auto rounded-2xl bg-muted">
         <DialogTitle>How it plays</DialogTitle>
         <DialogDescription className="sr-only">This question in every game it can go in, one after another.</DialogDescription>
         {shown && <Body key={`${shown.id}|${shown.question}|${shown.answer}|${shown.fill}|${shown.wrong_options.join(';')}|${shown.also.join(';')}`} q={shown} others={others} />}
