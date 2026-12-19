@@ -3,6 +3,43 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-173",
+    pr: 173,
+    date: "2026-12-19",
+    title: "HOD desk: see what the computer cleared, and send it back",
+    summary: "The computer will soon be able to clear single questions by itself, never a whole paper. Each one carries a yellow Cleared by computer tag, and you can send any of them back to the student checkers. You still read the paper, edit its details and press Publish. No question has been cleared this way yet.",
+    area: "hod",
+    audience: "hod",
+    popup: true,
+    features: [
+      {
+        title: "A yellow tag on questions the computer cleared",
+        body: "A question the computer cleared had no student check, so it is marked in yellow on the paper. The Checks step tells you how many there are and takes you to each one.",
+        steps: [
+          "Open a paper in Ready to go live and go to Checks.",
+          "Press Show me the questions the computer cleared.",
+          "Read each one, and press Next marked to move on.",
+        ],
+        where: "HOD desk, Ready to go live, inside a paper",
+        cta: { label: "Open Ready to go live", to: "/hod?tab=ready" },
+        mockup: { kind: "list", title: "Every question is checked", lines: ["2 cleared by the computer", "Question 1: Cleared by computer", "Question 3: Cleared by computer"], action: "Show me" },
+      },
+      {
+        title: "Send back to the checkers",
+        body: "Not sure about a question the computer cleared? Send it back, and a student checks it. A paper on the Ready list leaves it until that question is checked.",
+        steps: [
+          "Press Send back to the checkers under the question.",
+          "Write why, or leave the box empty.",
+          "Press Send it back, then give the paper to a checker with Auto assign all.",
+        ],
+        where: "HOD desk, Ready to go live, under each question with the yellow tag",
+        cta: { label: "Open Ready to go live", to: "/hod?tab=ready" },
+        mockup: { kind: "dialog", title: "Send back to the checkers", lines: ["The computer cleared this question.", "Why? (you can leave this empty)"], action: "Send it back" },
+      },
+    ],
+    fixes: [],
+  },
+  {
     id: "pr-172",
     pr: 172,
     date: "2026-12-17",

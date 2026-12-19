@@ -11,6 +11,7 @@ import { displayBodyWithoutDuplicateNumber } from '@/lib/checker-body';
 import { paperSourceName } from '@/lib/school-display';
 import type { HodApi } from '@/lib/hod-api';
 import {
+  CLEARED_CHIP_CLASS,
   MARK_WORDS,
   canLeaveOut,
   errorWords,
@@ -23,6 +24,7 @@ import {
   planLine,
   questionDepths,
   savedWords,
+  sentBackClearedWords,
   useUnsavedMark,
   withLineInFront,
   type HodPreview,
@@ -80,10 +82,16 @@ function labelOf(q: Pick<PreviewQuestion, 'display_number' | 'number_path'>): st
 function DeskChips({ q }: { q: PreviewQuestion }) {
   const unstaged = q.has_picture && !q.picture_staged && !q.figure_path;
   const aiOnly = q.ai_only === true && q.state !== 'set_aside';
-  if (q.state !== 'open' && !q.scanner_junk && !unstaged && !aiOnly) return null;
+  const cleared = q.computer_cleared === true && q.state === 'passed';
+  if (q.state !== 'open' && !q.scanner_junk && !unstaged && !aiOnly && !cleared) return null;
   return (
     <p className="mb-1.5 flex flex-wrap gap-1.5 font-sans" data-testid="desk-chips">
       {q.state === 'open' ? <span className="rounded-full bg-brand px-2 py-0.5 text-[12px] font-bold text-brand-foreground">{MARK_WORDS.open.chip}</span> : null}
+      {cleared ? (
+        <span className={CLEARED_CHIP_CLASS} data-testid="cleared-chip" title="Cleared by the computer with no student check">
+          {MARK_WORDS.cleared.chip}
+        </span>
+      ) : null}
       {aiOnly ? (
         <span className="rounded-full bg-brand-subtle px-2 py-0.5 text-[12px] font-bold text-foreground" data-testid="ai-only-chip" title="Passed by the AI with no person checking">
           {MARK_WORDS.ai_only.chip}
@@ -142,7 +150,7 @@ function SheetQuestion({
   /** The question a "Show me" is pointing at right now. */
   current: boolean;
 }) {
-  const [mode, setMode] = useState<null | 'fix' | 'aside'>(null);
+  const [mode, setMode] = useState<null | 'fix' | 'aside' | 'sendback'>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState('');
@@ -154,10 +162,10 @@ function SheetQuestion({
     reloadOnFresh.current = false;
     setEditorKey((k) => k + 1);
   }, [q.version]);
-  useUnsavedMark(`aside-${q.id}`, mode === 'aside' && note.trim() !== '');
+  useUnsavedMark(`aside-${q.id}`, (mode === 'aside' || mode === 'sendback') && note.trim() !== '');
   const asideRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
-    if (mode === 'aside') asideRef.current?.focus();
+    if (mode === 'aside' || mode === 'sendback') asideRef.current?.focus();
   }, [mode]);
   const label = labelOf(q);
 
@@ -173,6 +181,24 @@ function SheetQuestion({
       backToRow(q.id);
     } catch (err) {
       if (isConflict(err)) reloadOnFresh.current = true;
+      setError(errorWords(err));
+      onChanged();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** A question the computer cleared goes back to the student checkers (hod_send_back_cleared). The reason may be empty. */
+  async function sendBackCleared() {
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await api.sendBackCleared(q.id, note.trim());
+      setMode(null);
+      setNote('');
+      toast.success(sentBackClearedWords(label, out.offReady));
+      onChanged();
+    } catch (err) {
       setError(errorWords(err));
       onChanged();
     } finally {
@@ -300,6 +326,58 @@ function SheetQuestion({
                   Leave it out
                 </button>
               ) : null}
+              {q.computer_cleared === true && q.state === 'passed' ? (
+                <button
+                  type="button"
+                  className={EDIT_BUTTON}
+                  onClick={() => {
+                    setMode(mode === 'sendback' ? null : 'sendback');
+                    setError(null);
+                  }}
+                  aria-expanded={mode === 'sendback'}
+                  aria-label={`Send question ${label} back to the checkers`}
+                  data-testid="send-back-cleared-open"
+                >
+                  Send back to the checkers
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          {mode === 'sendback' ? (
+            <div className="mt-2 rounded-[14px] bg-muted p-3" data-testid="send-back-cleared-form">
+              <p className="mb-2 text-[13px] text-foreground">
+                {/* The paper leaving the Ready list is said here so it is never a surprise. */}
+                The computer cleared this question. Sending it back opens it again for the student checkers. If the paper is
+                on the Ready list, it leaves it until the question is checked.
+              </p>
+              <label className="flex flex-col gap-1 text-[12px] font-semibold text-warm-secondary">
+                Why? (you can leave this empty)
+                <input
+                  ref={asideRef}
+                  value={note}
+                  maxLength={500}
+                  onChange={(ev) => setNote(ev.target.value)}
+                  disabled={busy}
+                  className="min-h-11 rounded-xl bg-card px-3 text-[16px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-focus sm:text-[14px] md:min-h-10"
+                />
+              </label>
+              <div className="mt-2 flex gap-2">
+                <button type="button" className={actionToneClass('dark')} disabled={busy} onClick={() => void sendBackCleared()} data-testid="send-back-cleared-go">
+                  {busy ? 'Sending...' : 'Send it back'}
+                </button>
+                <button
+                  type="button"
+                  className={quietButton}
+                  disabled={busy}
+                  onClick={() => {
+                    setMode(null);
+                    setNote('');
+                    backToRow(q.id);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
           ) : null}
           {mode === 'aside' ? (

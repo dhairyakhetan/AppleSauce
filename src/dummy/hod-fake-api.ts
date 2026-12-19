@@ -438,6 +438,12 @@ export function createFakeHodApi(): FakeHodApi {
       log.push(`send back ${id} ${noteText}`);
       note('hod_send_back', null);
     },
+    async sendBackCleared(id, noteText) {
+      const out = await goLive.api.sendBackCleared(id, noteText);
+      log.push(`send back cleared ${id} ${noteText}`);
+      note('hod_send_back_cleared', null);
+      return out;
+    },
     async pictureUrl(path) {
       return dummyPageDataUrl(path) ?? dummyPictureDataUrl(path);
     },

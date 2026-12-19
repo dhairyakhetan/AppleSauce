@@ -17,6 +17,7 @@ import { useConfirm } from '@/components/ui/use-confirm';
 import { actionToneClass } from '@/lib/checker-button-styles';
 import type { HodApi } from '@/lib/hod-api';
 import {
+  CLEARED_CHIP_CLASS,
   MARK_WORDS,
   OVERRIDE_MAX_REASON,
   OVERRIDE_REASON_LABEL,
@@ -32,6 +33,7 @@ import {
   leftOutConfirmText,
   checkFixHint,
   checksSummary,
+  clearedText,
   errorWords,
   failedChecks,
   headerText,
@@ -52,6 +54,7 @@ import {
   notPublishedWords,
   paperIsQueued,
   paperNotOnList,
+  publishClearedWords,
   queueErrorWords,
 } from '@/lib/hod-publish';
 import { cn } from '@/lib/utils';
@@ -108,6 +111,9 @@ function CheckList({
   const pictureIds = markedIds('pictures', preview.questions);
   // The questions checked by the AI only, marked on the paper once the database says which ones (20261126310000).
   const aiIds = markedIds('ai_only', preview.questions);
+  // The questions the computer cleared (20261218100000), tagged yellow on the paper.
+  const clearedCount = markedIds('cleared', preview.questions).length;
+  const clearedNote = clearedText(clearedCount);
   return (
     <ul className="space-y-2" data-testid="check-list">
       {preview.checks.map((c) => {
@@ -133,6 +139,18 @@ function CheckList({
                   <span className="sr-only">{c.ok ? ': passes' : ': needs fixing'}</span>
                 </p>
                 {c.detail ? <p className="mt-0.5 text-[14px] text-foreground">{c.detail}</p> : null}
+                {/* Questions the computer cleared count as checked, pass or fail; the HOD reads them and can send any back. */}
+                {c.key === 'questions_checked' && clearedNote ? (
+                  <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="cleared-note">
+                    <p className="w-full text-[13px] text-foreground">
+                      <span className={cn(CLEARED_CHIP_CLASS, 'mr-1.5 inline-block align-middle')}>{MARK_WORDS.cleared.chip}</span>
+                      {clearedNote}
+                    </p>
+                    <button type="button" className={SHOW_ME} onClick={() => showMarked('cleared')} data-testid="show-cleared">
+                      Show me the questions the computer cleared
+                    </button>
+                  </div>
+                ) : null}
                 {!c.ok ? (
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <p className="w-full text-[13px] text-warm-secondary">{checkFixHint(c.key)}</p>
@@ -572,7 +590,7 @@ export function PublishFlow({ api, scope, paperId }: { api: HodApi; scope: strin
       title: alreadyLive ? 'Record the approval for this paper?' : 'Put this paper on the site?',
       description: alreadyLive
         ? 'The paper is already live. This only records your yes.'
-        : `${data!.counts.passed} ${data!.counts.passed === 1 ? 'question goes' : 'questions go'} live for visitors. You can hide the paper afterwards from Live papers.`,
+        : `${data!.counts.passed} ${data!.counts.passed === 1 ? 'question goes' : 'questions go'} live for visitors${publishClearedWords(markedIds('cleared', data!.questions).length)}. You can hide the paper afterwards from Live papers.`,
       confirmLabel: alreadyLive ? 'Record it' : 'Publish',
       cancelLabel: 'Not yet',
     });
