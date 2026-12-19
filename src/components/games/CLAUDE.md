@@ -433,3 +433,16 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   `rejectSoft` in `helpers.ts`: a light tint, solid under the pointer), the batch's Approve all staying the one solid button; and
   Skip, Edit and Games are icons only from `lg` (their names stay for screen readers and as the hover title). "Edited" is a line
   under the question. Checked at 1024, 1366 and 1600 wide, light and dark.
+- **The ⋯ menu (19 December 2026, owner):** a waiting question has only Approve, Reject and a "⋯" button (`aria-label` "More options for
+  this question") on every screen, phone included (Approve and Reject share the width there, ⋯ beside them). It opens a menu
+  (`DropdownMenu`, not modal) with **Skip question** (when the database has `release_batch`), **Edit question** (when it has
+  `edit_question`) and **See it in the games**; its focus is not handed back to ⋯ on closing, so the edit box keeps it. Approved and
+  rejected questions keep Move to waiting and the small Games button. The buttons column from `lg` is 13rem. Tests open the menu
+  (`more()` in `edit.e2e.ts`, the Skip question test in `getquestions.e2e.ts`).
+- **How it plays opens with the usual slide (19 December 2026, owner):** it used to freeze the page for about 100 ms as it opened,
+  which ate the start of the slide-up every popup has. Three causes, three fixes: the puzzles are made while the ⋯ menu is open or
+  the Games button is hovered (`warmGames`, kept by the questions' words in `made`); the popup is opened through a small store of its
+  own (`openGames`, `useSyncExternalStore`), so opening it no longer redraws Approve's whole list; and the puzzle itself is drawn
+  just after the slide (`SLIDE_MS`, "Making the puzzle…" meanwhile; at once with reduced motion), in a popup of fixed height
+  (`min(90dvh, 46rem)`, Back and Next pinned to its bottom) so drawing it moves nothing. Measured with the browser's long-task
+  record: 100 ms before, none after.

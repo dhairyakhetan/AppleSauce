@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, ChevronDown, Copy, Download, Gamepad2, Inbox, Loader2, Pencil, SkipForward, SlidersHorizontal, Undo2 } from 'lucide-react';
+import { Check, ChevronDown, Copy, Download, Gamepad2, Inbox, Loader2, MoreHorizontal, Pencil, SkipForward, SlidersHorizontal, Undo2 } from 'lucide-react';
 import { nextTabKey } from '@/components/admin/AdminTabs';
 import { APPROVED_PAGE, type GamesApi } from '@/lib/games/api';
 import { setStatus, toCSV, toJSON, type QuestionEdit, type Bank, type BankQuestion, type Batch, type ListChapter, type ReviewerDetails, type Status } from '@/lib/games/rows';
@@ -7,13 +7,14 @@ import { boardsOf, gradesOf, readDetails, saveDetails, subjectsOf } from '@/lib/
 import { SKIP_DAYS, skipBatchHere, skippedBatches } from '@/lib/games/skipped';
 import { DetailsPanel } from './GetQuestions';
 import { EditQuestion } from './EditQuestion';
-import { QuestionGames } from './QuestionGames';
+import { openGames, QuestionGames, warmGames } from './QuestionGames';
 import { APPROVE_TOUR, Tour } from './Tour';
 import { cn } from '@/lib/utils';
 import { btn, chip, copyText, download, FIELD, offerUndo, plural, useEnter, useLatch, when } from './helpers';
 import { Empty, Loading, LoadFailed, Morph, Reveal, RowsTable, SlidingPill } from './shared';
 import { asText, doubts } from '@/lib/games/format';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 /* Approve questions. A reviewer sees only their own: press Get questions and the batches they are given (one chapter each) are
    theirs to check, shown under Waiting; what they approved and what they rejected themselves are under Approved and Rejected.
@@ -107,8 +108,6 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
   const [canEdit, setCanEdit] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const shownEditing = useLatch(editing);
-  /** The question whose "How it plays" popup is open. */
-  const [playing, setPlaying] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
     api.hasSkip().then((ok) => { if (current) setCanSkip(ok); }, () => {});
@@ -401,8 +400,10 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
     </Reveal>
   );
 
+  /** The other questions of its batch a puzzle may join it with (not the ones skipped). */
+  const othersOf = (q: BankQuestion) => (bank?.questions ?? []).filter((x) => x.batch === q.batch && x.id !== q.id && !skippedQs.has(x.id));
   const gamesButton = (q: BankQuestion) => (
-    <button type="button" aria-label="See it in the games" title="Games: play it in each game" onClick={() => setPlaying(q.id)} className={cn(GHOST, 'text-[12px] hover:bg-muted lg:size-8 lg:justify-center lg:px-0')}>
+    <button type="button" aria-label="See it in the games" title="Games: play it in each game" onPointerEnter={() => warmGames(q, othersOf(q))} onFocus={() => warmGames(q, othersOf(q))} onClick={() => openGames(q, othersOf(q))} className={cn(GHOST, 'text-[12px] hover:bg-muted lg:size-8 lg:justify-center lg:px-0')}>
       <Gamepad2 aria-hidden /> <span className="lg:sr-only">Games</span>
     </button>
   );
@@ -412,23 +413,25 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
       const asking = back?.where === q.id || editing === q.id;
       return (
           <Reveal open={!asking}>
-            {/* a phone: Approve and Reject share the width, the small buttons on a line under them; wider: one line */}
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pb-1 lg:flex-nowrap lg:justify-end lg:gap-x-1" data-tour={q.id === firstRow ? 'row' : undefined}>
-              <div className="flex w-full gap-2 sm:w-auto lg:mr-1">
+            {/* Approve, Reject and ⋯ (Skip, Edit, How it plays) on one line: on a phone Approve and Reject share the width */}
+            <div className="flex items-center gap-2 pb-1 lg:justify-end" data-tour={q.id === firstRow ? 'row' : undefined}>
+              <div className="flex min-w-0 flex-1 gap-2 sm:flex-none">
                 <button type="button" className={chip('approveSoft', 'flex-1 sm:flex-none')} onClick={() => act([q.id], 'approved')}><Check aria-hidden /> Approve</button>
                 <button type="button" className={chip('rejectSoft', 'flex-1 sm:flex-none')} onClick={() => { setBack({ where: q.id, ids: [q.id] }); setReason(''); }}>Reject</button>
               </div>
-              {canSkip && (
-                <button type="button" aria-label="Skip question" title="Skip: not sure? Leave it for someone else" onClick={() => skipQuestion(q.id)} className={cn(GHOST, 'text-[12px] hover:bg-muted lg:size-8 lg:justify-center lg:px-0')}>
-                  <SkipForward aria-hidden /> <span className="lg:sr-only">Skip</span>
-                </button>
-              )}
-              {canEdit && (
-                <button type="button" aria-label="Edit question" title="Edit: fix a word or two before deciding" onClick={() => { setBack(null); setEditing(q.id); }} className={cn(GHOST, 'text-[12px] hover:bg-muted lg:size-8 lg:justify-center lg:px-0')}>
-                  <Pencil aria-hidden /> <span className="lg:sr-only">Edit</span>
-                </button>
-              )}
-              {gamesButton(q)}
+              <DropdownMenu modal={false} onOpenChange={(o) => { if (o) warmGames(q, othersOf(q)); }}>
+                <DropdownMenuTrigger asChild>
+                  <button type="button" aria-label="More options for this question" title="More: skip, edit or see how it plays" className={cn(GHOST, 'size-9 justify-center px-0 hover:bg-muted data-[state=open]:bg-muted data-[state=open]:text-foreground [&_svg]:size-4')}>
+                    <MoreHorizontal aria-hidden />
+                  </button>
+                </DropdownMenuTrigger>
+                {/* focus is not handed back to ⋯ when Edit opens, so the edit box keeps it */}
+                <DropdownMenuContent align="end" className="min-w-52 [&_[role=menuitem]]:gap-2.5 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-warm-secondary" onCloseAutoFocus={(e) => e.preventDefault()}>
+                  {canSkip && <DropdownMenuItem onSelect={() => skipQuestion(q.id)}><SkipForward aria-hidden /> Skip question</DropdownMenuItem>}
+                  {canEdit && <DropdownMenuItem onSelect={() => { setBack(null); setEditing(q.id); }}><Pencil aria-hidden /> Edit question</DropdownMenuItem>}
+                  <DropdownMenuItem onSelect={() => openGames(q, othersOf(q))}><Gamepad2 aria-hidden /> See it in the games</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </Reveal>
       );
@@ -512,11 +515,7 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
         </p>
       )}
 
-      {(() => {
-        const qs = bank?.questions ?? [];
-        const q = qs.find((x) => x.id === playing) ?? null;
-        return <QuestionGames q={q} others={q ? qs.filter((x) => x.batch === q.batch && x.id !== q.id && !skippedQs.has(x.id)) : []} onClose={() => setPlaying(null)} />;
-      })()}
+      <QuestionGames />
       <Dialog open={detailsOpen} onOpenChange={(o) => { if (!o) wantGet.current = false; setDetailsOpen(o); }}>
         <DialogContent className="max-w-lg rounded-2xl bg-muted md:max-w-3xl">
           <DialogTitle className="pr-8">Your details</DialogTitle>

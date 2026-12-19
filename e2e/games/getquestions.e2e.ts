@@ -244,14 +244,18 @@ test('Skip question hides one question; Approve all leaves it out; once only ski
   await page.getByRole('button', { name: 'Get questions' }).click();
   await expect(batches(page)).toHaveCount(3);
   const first = batches(page).first();
-  await first.getByRole('button', { name: 'Skip question' }).first().click();
+  await first.getByRole('button', { name: 'More options for this question' }).first().click();
+  await page.getByRole('menuitem', { name: 'Skip question' }).click();
   await expect(first).not.toContainText('Dummy: two answers');
   await expect(first.getByRole('button', { name: /^Approve all 14$/ })).toBeVisible();
   await approveFirst(page); // approves the 13, never the skipped one
   await expect(batches(page)).toHaveCount(2);
   // a batch where every question is skipped goes back at once
   const second = batches(page).first();
-  for (let i = 0; i < 15; i++) await second.getByRole('button', { name: 'Skip question' }).first().click();
+  for (let i = 0; i < 15; i++) {
+    await second.getByRole('button', { name: 'More options for this question' }).first().click();
+    await page.getByRole('menuitem', { name: 'Skip question' }).click();
+  }
   await expect(batches(page)).toHaveCount(1);
   await approveEverything(page);
   await expect(page.getByRole('button', { name: 'Get questions' })).toBeVisible();

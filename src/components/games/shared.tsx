@@ -91,7 +91,7 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, si
     );
     out.push(
       <div
-        className={cn('animate-fade-slide-up grid grid-cols-[1.75rem_1fr] gap-x-2 gap-y-1 border-b border-border/70 py-2 transition-opacity duration-200 sm:grid-cols-[1.75rem_minmax(0,3fr)_minmax(0,2fr)_auto]', side && 'lg:grid-cols-[1.75rem_minmax(0,1fr)_minmax(0,14rem)_4.5rem_16.5rem]',
+        className={cn('animate-fade-slide-up grid grid-cols-[1.75rem_1fr] gap-x-2 gap-y-1 border-b border-border/70 py-2 transition-opacity duration-200 sm:grid-cols-[1.75rem_minmax(0,3fr)_minmax(0,2fr)_auto]', side && 'lg:grid-cols-[1.75rem_minmax(0,1fr)_minmax(0,16rem)_4.5rem_13rem]',
           bad && 'border-l-4 pl-1', bad === 'error' && 'border-l-destructive', bad === 'warn' && 'border-l-brand', rowClass?.(r))}
         style={delay(shown++)}
         key={keyOf(r, i)}
