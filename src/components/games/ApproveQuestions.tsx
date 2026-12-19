@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, ChevronDown, Copy, Download, Inbox, Loader2, Pencil, SkipForward, SlidersHorizontal, Undo2 } from 'lucide-react';
+import { Check, ChevronDown, Copy, Download, Gamepad2, Inbox, Loader2, Pencil, SkipForward, SlidersHorizontal, Undo2 } from 'lucide-react';
 import { nextTabKey } from '@/components/admin/AdminTabs';
 import { APPROVED_PAGE, type GamesApi } from '@/lib/games/api';
 import { setStatus, toCSV, toJSON, type QuestionEdit, type Bank, type BankQuestion, type Batch, type ListChapter, type ReviewerDetails, type Status } from '@/lib/games/rows';
@@ -7,6 +7,7 @@ import { boardsOf, gradesOf, readDetails, saveDetails, subjectsOf } from '@/lib/
 import { SKIP_DAYS, skipBatchHere, skippedBatches } from '@/lib/games/skipped';
 import { DetailsPanel } from './GetQuestions';
 import { EditQuestion } from './EditQuestion';
+import { QuestionGames } from './QuestionGames';
 import { APPROVE_TOUR, Tour } from './Tour';
 import { cn } from '@/lib/utils';
 import { btn, chip, copyText, download, FIELD, offerUndo, plural, useEnter, useLatch, when } from './helpers';
@@ -106,6 +107,8 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
   const [canEdit, setCanEdit] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const shownEditing = useLatch(editing);
+  /** The question whose "How it plays" popup is open. */
+  const [playing, setPlaying] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
     api.hasSkip().then((ok) => { if (current) setCanSkip(ok); }, () => {});
@@ -398,6 +401,11 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
     </Reveal>
   );
 
+  const gamesButton = (q: BankQuestion) => (
+    <button type="button" aria-label="See it in the games" title="Play this question in each game" onClick={() => setPlaying(q.id)} className={cn(GHOST, 'text-[12px] hover:bg-muted')}>
+      <Gamepad2 aria-hidden /> Games
+    </button>
+  );
   const rowActions = (q: BankQuestion) => {
     if (q.status === 'pending') {
       const asking = back?.where === q.id || editing === q.id;
@@ -417,6 +425,7 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
                   <Pencil aria-hidden /> Edit
                 </button>
               )}
+              {gamesButton(q)}
               {q.edited && <span className="text-[12px] text-warm-meta">Edited</span>}
             </div>
           </Reveal>
@@ -431,7 +440,10 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
       <div className="flex flex-col gap-2 pb-1">
         {q.status === 'rejected' && <p className="rounded-xl bg-brand-subtle px-3 py-2 text-[13px] text-foreground"><b>Rejected:</b> {q.note}</p>}
         {q.edited && <span className="text-[12px] text-warm-meta">Edited before it was decided</span>}
-        <button type="button" className={chip('quiet', 'w-fit')} onClick={() => act([q.id], 'pending')}>Move to waiting</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={chip('quiet', 'w-fit')} onClick={() => act([q.id], 'pending')}>Move to waiting</button>
+          {gamesButton(q)}
+        </div>
       </div>
     );
   };
@@ -486,6 +498,11 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
         </p>
       )}
 
+      {(() => {
+        const qs = bank?.questions ?? [];
+        const q = qs.find((x) => x.id === playing) ?? null;
+        return <QuestionGames q={q} others={q ? qs.filter((x) => x.batch === q.batch && x.id !== q.id && !skippedQs.has(x.id)) : []} onClose={() => setPlaying(null)} />;
+      })()}
       <Dialog open={detailsOpen} onOpenChange={(o) => { if (!o) wantGet.current = false; setDetailsOpen(o); }}>
         <DialogContent className="max-w-lg rounded-2xl bg-muted md:max-w-3xl">
           <DialogTitle className="pr-8">Your details</DialogTitle>

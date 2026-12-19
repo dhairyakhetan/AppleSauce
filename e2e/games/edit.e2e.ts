@@ -58,3 +58,33 @@ test('Edit refuses a broken question, and Cancel and Esc leave it as it was', as
   await expect(page.getByRole('form', { name: 'Edit question' })).toHaveCount(0);
   await expect(r.getByText('Edited', { exact: true })).toHaveCount(0);
 });
+
+test('Games: a question plays in each game it can go in, one after another, with the edited words', async ({ page }) => {
+  await start(page);
+  const r = row(page, 'Dummy: word twice');
+  // after an edit, the popup plays the new words
+  await r.getByRole('button', { name: 'Edit question' }).click();
+  const form = page.getByRole('form', { name: 'Edit question' });
+  const box = form.locator('textarea');
+  await box.fill((await box.inputValue()).replace('Fill: It becomes ___ now.', 'Fill: Heated metal ___ when it warms.'));
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toHaveCount(0);
+  await row(page, 'Dummy: word twice').getByRole('button', { name: 'See it in the games' }).click();
+  const pop = page.getByRole('dialog', { name: 'How it plays' });
+  await expect(pop).toBeVisible();
+  const tabs = pop.getByRole('tab');
+  const n = await tabs.count();
+  expect(n).toBeGreaterThan(1);
+  await expect(pop.getByText(`1 of ${n}`)).toBeVisible();
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+  for (let i = 1; i < n; i++) {
+    await pop.getByRole('button', { name: /^Next game/ }).click();
+    await expect(pop.getByText(`${i + 1} of ${n}`)).toBeVisible();
+    await expect(tabs.nth(i)).toHaveAttribute('aria-selected', 'true');
+  }
+  await expect(pop.getByRole('button', { name: /^Next game/ })).toBeDisabled();
+  await pop.getByRole('tab', { name: 'Fill in the blank' }).click();
+  await expect(pop.getByText('Heated metal')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(pop).toHaveCount(0);
+});

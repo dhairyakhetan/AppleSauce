@@ -406,3 +406,11 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   the old ones are kept, which the owner accepted against "never reworded". Needs part 1 of `games_pending.sql`: until it is run `hasEdit()`
   (probing `edit_question` with an empty id) hides the button. Dummy mode has it (`fake api` `editQuestion`). Writers have no page that shows
   edits. Tests: "Edit on Approve questions" in `database.test.ts`, `e2e/games/edit.e2e.ts`.
+- **How it plays, per question (19 December 2026, owner):** every question on Approve questions (waiting, approved and rejected, edited
+  ones with their new words) has a small "Games" button (`aria-label` "See it in the games"). It opens "How it plays"
+  (`QuestionGames.tsx`): the question in each game it can go in, one after another (game tabs, "1 of 4", Back and Next game), playable,
+  made by the real engine (`lib/games/one-question.ts`, `gamesOf`). Multiple choice and fill in the blank use the question alone; a
+  crossword, word search or matching needs 3, so up to 5 others of its batch join and the puzzle is made again (24 seeds) until it holds
+  this question, and the page says where it is ("This question is 5 Across."). The games it is left out of are listed under it with the
+  reason (no Fill line, no Wrong options, letters, True or False, answer in the question, too few in its batch). The puzzles are made once
+  per opening. No database change. Tests: `one-question.test.ts`, the last test of `e2e/games/edit.e2e.ts`.
