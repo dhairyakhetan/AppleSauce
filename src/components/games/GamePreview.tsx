@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Maximize2 } from 'lucide-react';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Popup } from './Popup';
 import type { Row } from '@/lib/games/rows';
 import { btn } from './helpers';
 import { Revise, type ReviseQuestion } from './Revise';
@@ -50,11 +51,11 @@ export function GamePreview({ rows }: { rows: Row[] }) {
         <Revise compact written questions={questions} />
       )}
       <Dialog open={big} onOpenChange={setBig}>
-        <DialogContent className="max-h-[92vh] max-w-5xl overflow-y-auto rounded-2xl bg-card">
+        <Popup className="max-h-[92vh] max-w-5xl overflow-y-auto rounded-2xl bg-card">
           <DialogTitle>See how it plays</DialogTitle>
           <DialogDescription className="sr-only">Full screen, as students see it.</DialogDescription>
           {big && <Revise written questions={questions} />}
-        </DialogContent>
+        </Popup>
       </Dialog>
     </section>
   );

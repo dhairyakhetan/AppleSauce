@@ -1,15 +1,13 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Popup, POP_MS } from './Popup';
 import type { Game, Item } from '@/lib/games/engine';
 import { gamesOf, type OneGame } from '@/lib/games/one-question';
 import type { BankQuestion } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
 import { GameView } from './GameView';
 import { chip, GAME_NAMES, lessMotion, plural, useLatch } from './helpers';
-
-/** How long the site's popups take to slide in (`overlay-modal`). */
-const SLIDE_MS = 260;
 import { SlidingPill } from './shared';
 
 /* "Games" on Approve questions: one question in every game it can go in, one after another, playable, as a student would get it
@@ -52,10 +50,10 @@ function Body({ q, others }: { q: BankQuestion; others: BankQuestion[] }) {
   const [round, setRound] = useState(0);
   const now = plays[Math.min(at, plays.length - 1)];
   const go = (i: number) => { setAt(i); setRound((r) => r + 1); };
-  // the puzzle is drawn once the popup has slid in (a crossword takes about 80 ms to draw, which would eat the start of the slide)
+  // the puzzle is drawn once the popup has opened (a crossword takes about 80 ms to draw, which would eat the start of the slide)
   const [drawn, setDrawn] = useState(false);
   useEffect(() => {
-    const t = setTimeout(() => setDrawn(true), lessMotion() ? 0 : SLIDE_MS);
+    const t = setTimeout(() => setDrawn(true), lessMotion() ? 0 : POP_MS);
     return () => clearTimeout(t);
   }, []);
   const notIn = out.length > 0 && (
@@ -114,11 +112,11 @@ export function QuestionGames() {
   useEffect(() => () => set(null), []); // leaving Approve closes it
   return (
     <Dialog open={!!open} onOpenChange={(o) => { if (!o) set(null); }}>
-      <DialogContent className="flex h-[min(90dvh,46rem)] max-w-2xl flex-col overflow-y-auto rounded-2xl bg-muted lg:max-w-4xl">
+      <Popup className="flex h-[min(90dvh,46rem)] max-w-2xl flex-col overflow-y-auto rounded-2xl bg-muted lg:max-w-4xl">
         <DialogTitle>How it plays</DialogTitle>
         <DialogDescription className="sr-only">This question in every game it can go in, one after another.</DialogDescription>
         {shown && <Body key={`${shown.q.id}|${shown.q.question}|${shown.q.answer}|${shown.q.fill}|${shown.q.wrong_options.join(';')}|${shown.q.also.join(';')}`} q={shown.q} others={shown.others} />}
-      </DialogContent>
+      </Popup>
     </Dialog>
   );
 }

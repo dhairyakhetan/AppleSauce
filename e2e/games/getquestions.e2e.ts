@@ -94,10 +94,10 @@ test('the first time: the Details popup opens by itself, nothing is given until 
   const finished = page.getByRole('dialog', { name: 'No more ISC questions' });
   await expect(finished).toBeVisible();
   await expect(finished).toContainText('For Class 12 and below.');
-  // it grows in (with less motion it only fades): the games rule, not the site's usual rise
+  // it opens out of its button like every games popup (with less motion it only fades), not the site's usual rise
   expect(await finished.evaluate((el) => getComputedStyle(el).animationName)).toBe('overlay-fade-in');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  expect(await finished.evaluate((el) => getComputedStyle(el).animationName)).toBe('games-grow-in');
+  expect(await finished.evaluate((el) => getComputedStyle(el).animationName)).toBe('games-pop-in');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await finished.getByRole('button', { name: 'Not now' }).click();
   await expect(finished).toHaveCount(0);
@@ -263,4 +263,25 @@ test('Skip question hides one question; Approve all leaves it out; once only ski
   await page.getByRole('tab', { name: 'Approved', exact: true }).click();
   await page.getByRole('button', { name: /Dummy questions/ }).first().click().catch(() => {});
   await expect(page.getByText('Dummy: two answers')).toHaveCount(1); // only the third batch's copy, which was approved
+});
+
+test('Undo takes back only its own change: the rest of the batch, approved after it, stays approved', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'Dummyboard', grade: 5, subjects: [] })));
+  await open(page, '/games');
+  await page.getByRole('button', { name: 'Get questions' }).click();
+  await expect(batches(page)).toHaveCount(3);
+  // one question approved, then the rest of its batch
+  const q = batches(page).first().getByRole('button', { name: 'Approve', exact: true }).first();
+  await q.click();
+  const approvedOne = page.locator('[data-sonner-toast]').filter({ hasText: /^1 question approved/ });
+  await expect(approvedOne).toBeVisible();
+  await approveFirst(page);
+  await expect(batches(page)).toHaveCount(2);
+  // undoing the first brings back that one question (and its batch, holding only it): the other 14 stay approved
+  // (its toast is stacked behind the newer one, so it is pressed directly)
+  await approvedOne.getByRole('button', { name: 'Undo' }).evaluate((b: HTMLElement) => b.click());
+  await expect(batches(page)).toHaveCount(3);
+  const back = batches(page).filter({ hasText: /1 question ·/ });
+  await expect(back).toHaveCount(1);
 });

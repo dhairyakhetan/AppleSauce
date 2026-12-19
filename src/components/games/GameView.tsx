@@ -64,6 +64,9 @@ function MatchingGame({ g, onNext, compact }: { g: Matching } & Required<Props>)
   const [matched, setMatched] = useState<string[]>([]);
   const [wrong, setWrong] = useState<string[]>([]);
   const [mistakes, setMistakes] = useState(0);
+  /** The red flash of a wrong pair: a second wrong pair soon after gets its own full flash (the first one's timer is stopped). */
+  const flashTimer = useRef(0);
+  useEffect(() => () => clearTimeout(flashTimer.current), []);
 
   const pick = (side: 'left' | 'right', id: string) => {
     if (matched.includes(id)) return;
@@ -72,7 +75,8 @@ function MatchingGame({ g, onNext, compact }: { g: Matching } & Required<Props>)
     else {
       setWrong([`${sel.side}:${sel.id}`, `${side}:${id}`]);
       setMistakes((m) => m + 1);
-      setTimeout(() => setWrong([]), 450);
+      clearTimeout(flashTimer.current);
+      flashTimer.current = window.setTimeout(() => setWrong([]), 450);
     }
     setSel(null);
   };

@@ -10,10 +10,11 @@ import { EditQuestion } from './EditQuestion';
 import { openGames, QuestionGames, warmGames } from './QuestionGames';
 import { APPROVE_TOUR, Tour } from './Tour';
 import { cn } from '@/lib/utils';
-import { btn, chip, copyText, download, FIELD, offerUndo, plural, useEnter, useLatch, when } from './helpers';
+import { btn, chip, copyText, download, FIELD, LINKISH, offerUndo, plural, useEnter, useLatch, when } from './helpers';
 import { Empty, Loading, LoadFailed, Morph, Reveal, RowsTable, SlidingPill } from './shared';
 import { asText, doubts } from '@/lib/games/format';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Popup } from './Popup';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 /* Approve questions. A reviewer sees only their own: press Get questions and the batches they are given (one chapter each) are
@@ -57,8 +58,11 @@ const merge = (b: Bank, more: Bank): Bank => {
 };
 /** The page's copy with its waiting questions replaced by what the database says the person holds now (the decided ones stay). */
 const withWaiting = (b: Bank | null, mine: Bank): Bank => merge({ batches: b?.batches ?? [], questions: (b?.questions ?? []).filter((q) => q.status !== 'pending') }, mine);
-/** Puts these questions back as they were. */
-const restore = (b: Bank, qs: BankQuestion[]): Bank => ({ ...b, questions: b.questions.map((q) => qs.find((o) => o.id === q.id) ?? q) });
+/** Puts these questions back as they were (and back on the page, if a reload took them off it: moved to waiting, then undone). */
+const restore = (b: Bank, qs: BankQuestion[]): Bank => {
+  const have = new Set(b.questions.map((q) => q.id));
+  return { ...b, questions: [...b.questions.map((q) => qs.find((o) => o.id === q.id) ?? q), ...qs.filter((q) => !have.has(q.id))] };
+};
 
 /** Renewing a hold: every 45 seconds while the page is open; 5 minutes with nothing touched gives the batches back. Closed, the
  * database lets a hold go 2 minutes after the last renewal (15 until games_pending.sql is run). */
@@ -99,6 +103,8 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
   /** Get questions: the person's saved details, and the box and message around the button. */
   const [details, setDetails] = useState<ReviewerDetails | null>(readDetails);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  /** The Details popup opened by itself (the first visit): it grows in where it is, as no button opened it. */
+  const [detailsAuto, setDetailsAuto] = useState(false);
   const [getting, setGetting] = useState(false);
   const [gotNote, setGotNote] = useState('');
   /** Skip batch: whether the database can give one batch back, and the batch whose "skip it?" question is open. */
@@ -177,7 +183,7 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
     if (!holding) return;
     let last = Date.now();
     const touch = () => { last = Date.now(); };
-    const events = ['pointerdown', 'keydown', 'scroll', 'touchstart'] as const;
+    const events = ['pointerdown', 'keydown', 'scroll', 'wheel', 'touchstart'] as const;
     for (const e of events) window.addEventListener(e, touch, { passive: true });
     const beat = () => {
       if (Date.now() - last > IDLE_MS) {
@@ -204,6 +210,7 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
   useEffect(() => {
     if (!bank || details || flag(DETAILS_ASKED)) return;
     setFlag(DETAILS_ASKED);
+    setDetailsAuto(true);
     setDetailsOpen(true);
   }, [bank, details]);
 
@@ -229,10 +236,11 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
   };
   useEffect(() => { if (tab !== 'pending' && bank && !pages[tab].started) loadMore(tab); });
 
-  /** When a save fails, say so, put the page back as it was and show what the database really holds. */
-  const failed = (e: unknown, before?: Bank) => {
+  /** When a save fails, say so, put its questions back as they were (any later change stays) and show what the database
+   * really holds. */
+  const failed = (e: unknown, old?: BankQuestion[]) => {
     setSaveError(`That change wasn't saved: ${(e as Error).message}`);
-    if (before) setBank(before);
+    if (old) setBank((b) => b && restore(b, old));
     load();
   };
   const refresh = () => { setBank(null); load(); };
@@ -272,7 +280,7 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
   };
   const getQuestions = () => {
     if (details) runClaim(details);
-    else { wantGet.current = true; setDetailsOpen(true); }
+    else { wantGet.current = true; setDetailsAuto(false); setDetailsOpen(true); }
   };
   const saveMine = (d: ReviewerDetails) => {
     saveDetails(d);
@@ -324,15 +332,16 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
           if (ids.some((id) => !m.questions.some((q) => q.id === id))) setGotNote('Moved back. Part of it is no longer in a batch you hold, so someone else will check it.');
         }, () => {});
       }
-    }, (e) => failed(e, before));
+    }, (e) => failed(e, old));
     const did = status === 'approved' ? 'approved' : status === 'rejected' ? 'rejected' : 'moved to waiting';
     const undo = () => {
-      setBank(before);
+      // only these questions go back: another change made since (approving the next batch) stays as it is
+      setBank((b) => b && restore(b, old));
       // put each question back as it was (rejected questions keep their own reason), one group after another
       const groups = new Map<string, BankQuestion[]>();
       for (const q of old) groups.set(`${q.status}\u0000${q.note}`, [...(groups.get(`${q.status}\u0000${q.note}`) ?? []), q]);
       [...groups.values()].reduce<Promise<unknown>>((done, qs) => done.then(() => api.saveStatus(qs.map((q) => q.id), qs[0].status, qs[0].note)), Promise.resolve(null))
-        .then(() => undefined, (e) => failed(e, before));
+        .then(() => undefined, (e) => failed(e));
     };
     if (toast) offerUndo(`${plural(ids.length, 'question')} ${did}`, undo);
     return undo;
@@ -489,6 +498,12 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
   return (
     <div className="flex flex-col gap-5">
       {saveError && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">{saveError}</p>}
+      {/* a later reload that failed (the first one shows its own page): what is on screen may be out of date */}
+      {error && !saveError && (
+        <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">
+          <b>Couldn't check your batches with the database.</b> {error} <button type="button" className={LINKISH} onClick={load}>Try again</button>
+        </p>
+      )}
 
       {/* the tabs and Details on one line, a phone included (Details is its icon there) */}
       <div className="flex items-center justify-between gap-2 sm:gap-3">
@@ -503,7 +518,7 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
             </button>
           ))}
         </div>
-        <button type="button" data-tour="details" aria-label="Details" title="Your details" className={cn(chip('card'), 'min-h-11 shrink-0 px-3 text-[14px] sm:px-4')} aria-haspopup="dialog" onClick={() => setDetailsOpen(true)}>
+        <button type="button" data-tour="details" aria-label="Details" title="Your details" className={cn(chip('card'), 'min-h-11 shrink-0 px-3 text-[14px] sm:px-4')} aria-haspopup="dialog" onClick={() => { setDetailsAuto(false); setDetailsOpen(true); }}>
           <SlidersHorizontal aria-hidden /> <span className="hidden sm:inline">Details</span>
         </button>
       </div>
@@ -517,19 +532,19 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
 
       <QuestionGames />
       <Dialog open={detailsOpen} onOpenChange={(o) => { if (!o) wantGet.current = false; setDetailsOpen(o); }}>
-        <DialogContent className="max-w-lg rounded-2xl bg-muted md:max-w-3xl">
+        <Popup from={detailsAuto ? 'here' : 'button'} className="max-w-lg rounded-2xl bg-muted md:max-w-3xl">
           <DialogTitle className="pr-8">Your details</DialogTitle>
           <DialogDescription>Get questions gives you batches of your board, at or below your grade, with your subjects first. Asked once and kept on this device.</DialogDescription>
           <DetailsPanel initial={details} busy={getting} saveLabel={wantGet.current ? 'Save and get questions' : 'Save details'}
             boards={boardsOf(places)} grades={(b) => gradesOf(places, b)} subjects={(b, g) => subjectsOf(places, b, g)}
             onSave={saveMine} onCancel={() => { wantGet.current = false; setDetailsOpen(false); }} />
-        </DialogContent>
+        </Popup>
       </Dialog>
       {tour && <Tour steps={APPROVE_TOUR} label="What each button does" onClose={closeTour} />}
 
       {/* nothing left on this board for their class and below: go to the board that has some, or leave it there (it grows in) */}
       <Dialog open={!!finished} onOpenChange={(o) => { if (!o) setFinished(null); }}>
-        <DialogContent className="games-grow max-w-sm rounded-2xl bg-card text-center">
+        <Popup className="max-w-sm rounded-2xl bg-card text-center">
           <div aria-hidden className="mx-auto grid size-14 place-items-center rounded-full bg-mint-solid text-[#06210F]"><Check className="size-7" strokeWidth={2.5} /></div>
           <DialogTitle className="pr-0 text-xl">No more {shownFinished?.board} questions</DialogTitle>
           <DialogDescription>For Class {shownFinished?.d.grade} and below.{shownFinished?.next ? '' : ' Try again later.'}</DialogDescription>
@@ -542,11 +557,11 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
             ) : (
               <>
                 <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => setFinished(null)}>OK</button>
-                <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => { setFinished(null); wantGet.current = true; setDetailsOpen(true); }}>Change details</button>
+                <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => { setFinished(null); wantGet.current = true; setDetailsAuto(false); setDetailsOpen(true); }}>Change details</button>
               </>
             )}
           </div>
-        </DialogContent>
+        </Popup>
       </Dialog>
 
       <div ref={panel} role="tabpanel" id="games-approve-panel" aria-labelledby={`games-tab-${tab}`} className="flex flex-col gap-4">
@@ -661,7 +676,7 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
           };
           const them = rv.n === 1 ? 'it' : 'them';
           return (
-            <DialogContent className={cn('max-h-[90vh] overflow-y-auto rounded-2xl bg-card transition-[max-width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none',
+            <Popup className={cn('max-h-[90vh] overflow-y-auto rounded-2xl bg-card transition-[max-width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none',
               phase === 'list' ? 'max-w-3xl' : 'max-w-md')}>
               <Morph step={phase}>
                 {phase === 'ask' ? (
@@ -687,7 +702,7 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
                     </DialogDescription>
                     <div className="flex flex-wrap gap-2">
                       {rest.length > 0
-                        ? <button type="button" className={btn('approve')} onClick={() => { act(rest.map((q) => q.id), 'approved'); setReview(null); }}><Check aria-hidden /> Approve all {rest.length}</button>
+                        ? <button type="button" className={btn('approve')} onClick={() => { closeReview(); act(rest.map((q) => q.id), 'approved'); }}><Check aria-hidden /> Approve all {rest.length}</button>
                         : <button type="button" className={btn('dark')} onClick={close}>Done</button>}
                       <button type="button" className={btn('card')} onClick={undo}>Undo</button>
                     </div>
@@ -728,7 +743,7 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
                   </div>
                 )}
               </Morph>
-            </DialogContent>
+            </Popup>
           );
         })()}
       </Dialog>

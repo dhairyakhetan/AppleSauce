@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { writePage } from './helpers';
+import { open, writePage } from './helpers';
 
 /* Motion that has to be right, measured: a pick's typing never flashes an error, the tabs' highlight glides, and parts
    that open and close grow and shrink from where they are (a second click mid-way turns them around, no jump). */
@@ -89,4 +89,81 @@ test('approving a batch slides the batches below it up, instead of a jump', asyn
   await page.waitForTimeout(500);
   const tops = await framesOf(page, second, press('Approve all', `document.querySelector(${JSON.stringify(first)})`));
   smooth(tops, 400);
+});
+
+/** A popup's centre on screen (and its width) at a moment of its open or close animation, paused there. */
+async function popAt(page: Page, name: string, at: number) {
+  return page.evaluate(([name, at]) => {
+    const a = document.getAnimations().find((x) => (x as CSSAnimation).animationName === name) as CSSAnimation | undefined;
+    if (!a) return null;
+    a.pause();
+    a.currentTime = at as number;
+    const r = (a.effect as KeyframeEffect).target!.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width };
+  }, [name, at] as const);
+}
+
+test('a popup opens out of the button that opened it, and closes back into it', async ({ page }) => {
+  await open(page, '/games');
+  const button = page.getByRole('button', { name: 'Details' });
+  await expect(button).toBeVisible();
+  const b = (await button.boundingBox())!;
+  await button.click();
+  const dialog = page.getByRole('dialog', { name: 'Your details' });
+  await expect(dialog).toBeVisible();
+  // at its first frame it sits on the button, about the button's width
+  const start = (await popAt(page, 'games-pop-in', 0))!;
+  expect(start).not.toBeNull();
+  expect(Math.abs(start.x - (b.x + b.width / 2))).toBeLessThan(4);
+  expect(Math.abs(start.y - (b.y + b.height / 2))).toBeLessThan(4);
+  expect(start.w).toBeLessThan(b.width * 1.6);
+  // and it ends in the middle of the screen, full size
+  const end = (await popAt(page, 'games-pop-in', 319))!;
+  const vw = await page.evaluate(() => document.documentElement.clientWidth);
+  expect(Math.abs(end.x - vw / 2)).toBeLessThan(4);
+  expect(end.w).toBeGreaterThan(b.width * 3);
+  await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()));
+  // closing goes back into the button
+  await page.keyboard.press('Escape');
+  const back = (await popAt(page, 'games-pop-out', 219))!;
+  expect(back).not.toBeNull();
+  expect(Math.abs(back.x - (b.x + b.width / 2))).toBeLessThan(6);
+  expect(Math.abs(back.y - (b.y + b.height / 2))).toBeLessThan(6);
+  await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()));
+  await expect(dialog).toHaveCount(0);
+});
+
+test('every games popup opens the same way: out of its button', async ({ page }) => {
+  // Write questions' popups: Try an example (over your own questions), then Full screen on the example's games
+  const box = await writePage(page);
+  await box.fill('Board: CBSE\nClass: 10\nSubject: Science\n\nQ: What is rust?\nA: Iron oxide\n');
+  const anim = (d: Locator) => d.evaluate((el) => getComputedStyle(el).animationName);
+  await page.getByRole('button', { name: 'Try an example' }).click();
+  const ask = page.getByRole('dialog', { name: 'Replace your questions with the example?' });
+  await expect(ask).toBeVisible();
+  expect(await anim(ask)).toBe('games-pop-in');
+  await ask.getByRole('button', { name: 'Replace with the example' }).click();
+  await expect(ask).toHaveCount(0);
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  const big = page.getByRole('dialog', { name: 'See how it plays' });
+  await expect(big).toBeVisible();
+  expect(await anim(big)).toBe('games-pop-in');
+  await page.keyboard.press('Escape');
+  await expect(big).toHaveCount(0);
+});
+
+test('a popup opened from a menu opens out of the menu\'s button (the item is gone once the menu closes)', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'Dummyboard', grade: 5, subjects: [] })));
+  await open(page, '/games');
+  await page.getByRole('button', { name: 'Get questions' }).click();
+  const more = page.getByRole('button', { name: 'More options for this question' }).first();
+  await expect(more).toBeVisible();
+  await page.waitForTimeout(600); // the batches have risen in
+  const b = (await more.boundingBox())!;
+  await more.click();
+  await page.getByRole('menuitem', { name: 'See it in the games' }).click();
+  await expect(page.getByRole('dialog', { name: 'How it plays' })).toBeVisible();
+  const start = (await popAt(page, 'games-pop-in', 0))!;
+  expect(Math.abs(start.x - (b.x + b.width / 2))).toBeLessThan(4);
+  expect(Math.abs(start.y - (b.y + b.height / 2))).toBeLessThan(4);
 });

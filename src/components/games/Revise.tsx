@@ -230,7 +230,7 @@ export function Revise({ questions, compact = false, written = false, heading, e
         )}
         <fieldset className="flex flex-col gap-1.5">
           <legend className={cn(label, 'mb-1.5')}>
-            {written ? 'Topics: tap one to leave it out' : `Which topics of Chapter ${chapter.no} did you study?`}
+            {written ? 'Topics: tap one to leave it out' : `Which topics of ${chapter.no !== null ? `Chapter ${chapter.no}` : 'this chapter'} did you study?`}
           </legend>
           <div className="flex flex-wrap gap-1.5">
             {chapter.topics.map((t) => (

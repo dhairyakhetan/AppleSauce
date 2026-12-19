@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { cn } from '@/lib/utils';
 import { btn } from './helpers';
+import './games.css';
 
 /*
  * A first-visit tour, the way /checker's walkthrough works: it points at the REAL buttons (found by `data-tour`) one at
@@ -25,6 +27,9 @@ export function Tour({ steps: all, label, onClose }: { steps: TourStep[]; label:
   const [box, setBox] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const [cardH, setCardH] = useState(180);
   const card = useRef<HTMLDivElement>(null);
+  /** The card glides with the ring from step to step, once it has opened where it first is (not from where it was measured first). */
+  const [glide, setGlide] = useState(false);
+  useEffect(() => { const t = window.setTimeout(() => setGlide(true), 350); return () => window.clearTimeout(t); }, []);
   const next = useRef<HTMLButtonElement>(null);
   const step = steps[i];
   const last = i === steps.length - 1;
@@ -101,7 +106,7 @@ export function Tour({ steps: all, label, onClose }: { steps: TourStep[]; label:
         <div aria-hidden="true" className="pointer-events-none fixed z-[61] rounded-2xl ring-2 ring-white transition-[top,left,width,height] duration-200 ease-out motion-reduce:transition-none"
           style={{ top: box.top - PAD, left: box.left - PAD, width: box.width + 2 * PAD, height: box.height + 2 * PAD, boxShadow: '0 0 0 9999px rgba(15, 15, 20, 0.55)' }} />
       ) : <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[61] bg-black/55" />}
-      <div ref={card} role="dialog" aria-modal="true" aria-label={label} className="overlay-enter-modal fixed z-[62] rounded-2xl bg-card p-4 shadow-modal" style={{ top, left, width: cardW }}>
+      <div ref={card} role="dialog" aria-modal="true" aria-label={label} className={cn('games-pop-here overlay-enter-modal fixed z-[62] rounded-2xl bg-card p-4 shadow-modal', glide && 'transition-[top,left] duration-200 ease-out motion-reduce:transition-none')} style={{ top, left, width: cardW }}>
         <div className="mb-1 flex items-center justify-between gap-2">
           <p className="text-[12px] font-semibold tabular-nums text-warm-meta">Step {i + 1} of {steps.length}</p>
           <button type="button" onClick={onClose} className="tap-44 rounded-full px-3 py-1 text-[13px] font-semibold text-warm-secondary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">Skip the tour</button>

@@ -8,7 +8,8 @@ import { LoadFailed, SlidingPill } from '@/components/games/shared';
 import { Team } from '@/components/games/Team';
 import { TryGames } from '@/components/games/TryGames';
 import { WriteQuestions } from '@/components/games/WriteQuestions';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Popup } from '@/components/games/Popup';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { useAuth } from '@/lib/auth-context';
 import { isDummyMode } from '@/lib/dummy-mode';
@@ -252,7 +253,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
   const parts: Record<Part, () => ReactNode> = {
     write: () => <WriteQuestions api={api} canAttach={moderator} active={here === 'write'} onFilesChange={setFileCount} discard={discard} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
     approve: () => <ApproveQuestions api={api} canDownload={r === 'admin'} catalog={catalog.list} />,
-    play: () => <TryGames api={api} />,
+    play: () => <TryGames api={api} active={here === 'play'} />,
     team: () => <Team api={api} me={email} canManage={r === 'admin'} />,
     chapters: () => <Chapters api={api} onChanged={() => setCatalogTry((n) => n + 1)} />,
   };
@@ -281,7 +282,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
       ))}
 
       <Dialog open={leaving !== null} onOpenChange={(o) => { if (!o) setLeaving(null); }}>
-        <DialogContent className="max-w-md rounded-2xl bg-card">
+        <Popup className="max-w-md rounded-2xl bg-card">
           <DialogTitle className="pr-8">Do you want to close this page?</DialogTitle>
           <DialogDescription>
             You dropped {said?.n === 1 ? '1 file' : `${said?.n ?? 0} files`} on Write questions. If you leave, {said?.n === 1 ? 'it is' : 'they are'} removed and you will need to drop {said?.n === 1 ? 'it' : 'them'} again.
@@ -290,7 +291,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
             <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => setLeaving(null)}>Stay on this page</button>
             <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => { const to = leaving?.to; setLeaving(null); if (to) navigate(to); }}>Leave and remove the files</button>
           </div>
-        </DialogContent>
+        </Popup>
       </Dialog>
     </Shell>
   );

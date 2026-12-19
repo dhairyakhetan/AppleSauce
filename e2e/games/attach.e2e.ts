@@ -196,3 +196,25 @@ test('copies a prompt with each chapter code and the wrong questions, and a fixe
   await expect(panel.getByText('file', { exact: true })).toBeVisible(); // still one file, not two
   await expect(page.getByRole('button', { name: 'Send all 9 questions' })).toBeEnabled();
 });
+
+test('Undo after removing a file brings the file back, not only its questions', async ({ page }) => {
+  await openPage(page);
+  await drop(page, [sample('CBSE10CAP.txt'), sample('CBSE10MMD.txt')]);
+  const panel = page.locator('section[aria-labelledby="files-h"]');
+  await expect(panel).toContainText('CBSE10MMD01');
+  await page.getByRole('button', { name: 'Remove CBSE10MMD.txt' }).click();
+  await expect(panel).not.toContainText('CBSE10MMD01');
+  await page.locator('[data-sonner-toast]').filter({ hasText: 'File removed' }).getByRole('button', { name: 'Undo' }).click();
+  await expect(panel).toContainText('CBSE10MMD01');
+  await expect(page.getByRole('button', { name: 'Send all 21 questions' })).toBeEnabled();
+});
+
+test('Undo after dropping files over typed questions brings the questions back, with no files left behind', async ({ page }) => {
+  const box = await writePage(page);
+  await box.fill('Board: CBSE\nClass: 10\nSubject: Science\n\nQ: What is rust?\nA: Iron oxide\n');
+  await drop(page, [sample('CBSE10CAP.txt')]);
+  await expect(page.getByRole('heading', { name: 'Your files' })).toBeVisible();
+  await page.locator('[data-sonner-toast]').filter({ hasText: '1 file loaded' }).getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('heading', { name: 'Your files' })).toHaveCount(0);
+  await expect(page.locator('textarea#q')).toHaveValue(/Q: What is rust\?/);
+});

@@ -167,8 +167,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   tabs) opens "Your details" as a popup (`Dialog`: board, grade, subjects wanted first, optional); it also **opens by itself once**, the first
   time someone arrives with no details saved (`games.detailsAsked`), and pressing Get questions with none asks for them and goes on; they are kept
   in this browser (`games.reviewerDetails`). The first time batches arrive, a **tour** points at each real button in turn like `/checker`'s
-  walkthrough (`Tour.tsx`, `APPROVE_TOUR`, `data-tour` attributes; seen once, `games.approveTourSeen`). **The flow is final (2 December 2026), dummy mode included:** the person opens Approve, the Details popup opens by itself the first time, and NOTHING is given until they press Get questions (with no details saved, it opens the popup and goes on once saved). They may keep asking for batches. `claim_batches(board, grade, subjects, want, p_other)` gives batches of their board in **their class and every class below it, never above** (subject match first, then the highest class). When their board has nothing left it returns `next_board` (the other board with the most batches for them, a name only) and the page asks "The questions for ISC Class 11 and below are finished. Would you like to check CBSE Class 11 and below?" with **Yes, continue** (`p_other`: that board, the lowest class first going up to theirs; remembered for the page's life and tried after their own board on every later press) and **No, leave** (back to the empty page; pressing Get questions asks again); **since 11 December 2026 both cases are ONE short popup** (`finished`, class `games-grow` in `games.css`: it grows in from 0.9 and
-  shrinks back the same way, no bounce, a plain fade with less motion): a green tick, "No more ISC questions", "For Class 12 and below."
+  walkthrough (`Tour.tsx`, `APPROVE_TOUR`, `data-tour` attributes; seen once, `games.approveTourSeen`). **The flow is final (2 December 2026), dummy mode included:** the person opens Approve, the Details popup opens by itself the first time, and NOTHING is given until they press Get questions (with no details saved, it opens the popup and goes on once saved). They may keep asking for batches. `claim_batches(board, grade, subjects, want, p_other)` gives batches of their board in **their class and every class below it, never above** (subject match first, then the highest class). When their board has nothing left it returns `next_board` (the other board with the most batches for them, a name only) and the page asks "The questions for ISC Class 11 and below are finished. Would you like to check CBSE Class 11 and below?" with **Yes, continue** (`p_other`: that board, the lowest class first going up to theirs; remembered for the page's life and tried after their own board on every later press) and **No, leave** (back to the empty page; pressing Get questions asks again); **since 11 December 2026 both cases are ONE short popup** (`finished`, opening out of the Get questions button like every games popup: `Popup.tsx`): a green tick, "No more ISC questions", "For Class 12 and below."
   and, when another board has some, **Go to CBSE?** (that board, lowest class first) and **Not now**; when none has, "Try again later."
   with **OK** and **Change details** (opens Your details; saving goes on to Get questions with the new details). It used to be two
   popups and a line of text. **No celebration (removed 11 December 2026, owner):** a person checks as many batches as they like with
@@ -341,9 +340,15 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   or key, and the browser's own scroll to keep the view steady is allowed for, so a change above the view moves
   nothing on screen; it leaves what a `Reveal` is already moving alone. While a pick types its line in, the page checks the finished text, so no
   error shows for a half-typed line. All of it is still with reduced motion. `e2e/games/motion.e2e.ts` measures it.
-- **Popups open and close smoothly:** every games popup stays mounted and is opened with `open`, so Radix plays the
-  site's open and close animations (`overlay-modal`); a popup's words are kept as they were while it closes (`useLatch`
-  in `helpers.ts`), as clearing or replacing changes them at once. Reduced motion turns the movement off.
+- **Popups open and close smoothly:** every games popup stays mounted and is opened with `open`; a popup's words are kept as
+  they were while it closes (`useLatch` in `helpers.ts`), as clearing or replacing changes them at once.
+- **Every popup opens out of its button (19 December 2026, owner: "all popups identical, opening from the button"):** every games
+  dialog is `Popup` (`Popup.tsx`, never `DialogContent` itself): it grows from the place and size of the button just pressed to its
+  own, and closes back into it if that button is still on screen (else it shrinks a little where it is). A press on a menu item or a
+  dropdown option counts as a press on the menu's own button (the ⋯ menu's See it in the games opens from ⋯). A popup that opens by
+  itself (the first-visit Details: `from="here"`) grows in where it is; so does the tour's card (`games-pop-here`), which also glides
+  from step to step with its ring. One motion for all (`games-pop-in` 320ms, `games-pop-out` 220ms, in `games.css`); with less motion
+  the site's plain fade. Tests: the popup tests at the end of `e2e/games/motion.e2e.ts` (measured at the first and last frame).
 - **Questions and answers are never reworded.** Only a bullet or number before
   a label, Markdown bold around it, quotes or bold around a whole part, and
   extra spaces are removed.
@@ -443,6 +448,6 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   which ate the start of the slide-up every popup has. Three causes, three fixes: the puzzles are made while the ⋯ menu is open or
   the Games button is hovered (`warmGames`, kept by the questions' words in `made`); the popup is opened through a small store of its
   own (`openGames`, `useSyncExternalStore`), so opening it no longer redraws Approve's whole list; and the puzzle itself is drawn
-  just after the slide (`SLIDE_MS`, "Making the puzzle…" meanwhile; at once with reduced motion), in a popup of fixed height
+  just after the popup opens (`POP_MS` from `Popup.tsx`, "Making the puzzle…" meanwhile; at once with reduced motion), in a popup of fixed height
   (`min(90dvh, 46rem)`, Back and Next pinned to its bottom) so drawing it moves nothing. Measured with the browser's long-task
   record: 100 ms before, none after.

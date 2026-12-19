@@ -12,7 +12,8 @@ import { type Attached, describe as describeFile, describeAll, fingerprint, fixF
 import { readSentFiles, rememberSentFiles } from '@/lib/games/sent-files';
 import { type BankQuestion, type ListChapter, type ListTopic, type Row } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Popup } from './Popup';
 import { DropOverlay, FilesPanel, Processing, Rejected } from './AttachFiles';
 import { ignoredRows } from '@/lib/games/merge';
 import { GamePreview } from './GamePreview';
@@ -271,11 +272,13 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
   );
 
   /** Replacing all the text can always be undone for a few seconds, so there is no "are you sure?". */
-  const replaceAll = (next: string, what: string, isExample = false) => {
+  /** `files`: the dropped files that go with the text before the change, put back with it on Undo (the text is theirs). */
+  const replaceAll = (next: string, what: string, isExample = false, files?: { name: string; text: string }[]) => {
     const before = raw;
     const wasExample = example;
     if (before.trim() && before !== next) {
       offerUndo(what, () => {
+        if (files) { filesRef.current = files; setFiles(files); }
         setRaw(remember(before)); // and its own chapter lines, so the autocorrect never puts the replaced text's back
         setExample(wasExample);
         setBatch((b) => b + 1);
@@ -371,7 +374,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
     const { next, refused: no } = await readDropped(picked, current);
     const { keep, refused: more } = vetFiles(current, next, { sentBefore: readSentFiles(), one });
     if (no.length || more.length) refuse([...no, ...more]);
-    if (keep.length !== current.length || keep.some((f, i) => f !== current[i])) { filesRef.current = keep; setFiles(keep); replaceAll(joinFiles(keep), `${plural(keep.length, 'file')} loaded`); }
+    if (keep.length !== current.length || keep.some((f, i) => f !== current[i])) { filesRef.current = keep; setFiles(keep); replaceAll(joinFiles(keep), `${plural(keep.length, 'file')} loaded`, false, current); }
     else setProcessing(false);
   };
   // the card goes once the new text is drawn and merged (the checks run on the deferred text, a moment after the files arrive)
@@ -398,8 +401,9 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
   }, [discard]); // eslint-disable-line react-hooks/exhaustive-deps
   const dropFile = (i: number) => {
     const next = files.filter((_, k) => k !== i);
+    filesRef.current = next;
     setFiles(next);
-    replaceAll(next.length ? joinFiles(next) : '', next.length ? 'File removed' : 'Files removed');
+    replaceAll(next.length ? joinFiles(next) : '', next.length ? 'File removed' : 'Files removed', false, files);
   };
   const fileInfo = useMemo(() => describeAll(files, catalog.list ?? null, one), [files, catalog.list]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Per file: how many of its questions are ignored because the site has them. */
@@ -633,7 +637,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
         <FilesPanel className={SECTION} info={fileInfo} ignored={ignoredIn} merging={processing} refused={refused} onGone={(id) => setRefused((r) => r.filter((x) => x.id !== id))}
           sending={sending} ready={ready} withErrors={broken.length} canSend={!!listCheck} copied={done === 'files'}
           onAdd={(f) => takeFiles(f)} onRemove={dropFile} onSend={() => void sendFiles()}
-          onClear={() => { setFiles([]); replaceAll('', 'Files removed'); setSent(null); }}
+          onClear={() => { const was = files; filesRef.current = []; setFiles([]); replaceAll('', 'Files removed', false, was); setSent(null); }}
           onCopy={() => void copy('files', fixFilesPrompt(fileInfo))}>
           {sendError && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">Couldn't send: {sendError}</p>}
           {sentNote}
@@ -821,7 +825,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
           {sendError && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">Couldn't send: {sendError}</p>}
         </form>
         <Dialog open={!!askChange} onOpenChange={(o) => { if (!o) setAskChange(null); }}>
-          <DialogContent className="max-w-md rounded-2xl bg-card">
+          <Popup className="max-w-md rounded-2xl bg-card">
             <DialogTitle>Clear your questions for the new {shownChange ? LABEL[shownChange.k].toLowerCase() : 'chapter'}?</DialogTitle>
             <DialogDescription>
               The Questions box has {plural(changeSays?.n ?? 0, 'question')} for {changeSays?.chapter ? `Chapter ${changeSays.chapter}` : 'the details chosen now'}. Clear {changeSays?.n === 1 ? 'it' : 'them'} to start on the new one, or keep {changeSays?.n === 1 ? 'it' : 'them'} under the new details. Clearing can be undone for a few seconds.
@@ -831,10 +835,10 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
               <button type="button" className={btn('card', 'w-full sm:w-auto')} onClick={() => askChange && applyPick(askChange.k, askChange.v, false)}>Keep them</button>
               <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => setAskChange(null)}>Cancel</button>
             </div>
-          </DialogContent>
+          </Popup>
         </Dialog>
         <Dialog open={askExample} onOpenChange={setAskExample}>
-          <DialogContent className="max-w-md rounded-2xl bg-card">
+          <Popup className="max-w-md rounded-2xl bg-card">
             <DialogTitle>Replace your questions with the example?</DialogTitle>
             <DialogDescription>
               The {plural(exampleSays ?? 0, 'question')} in the Questions box will be replaced by the example. You can undo it for a few seconds afterwards.
@@ -843,10 +847,10 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
               <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={loadExample}>Replace with the example</button>
               <button type="button" className={btn('card', 'w-full sm:w-auto')} onClick={() => setAskExample(false)}>Keep my questions</button>
             </div>
-          </DialogContent>
+          </Popup>
         </Dialog>
         <Dialog open={stopped} onOpenChange={setStopped}>
-          <DialogContent className="max-w-lg rounded-2xl bg-card">
+          <Popup className="max-w-lg rounded-2xl bg-card">
             <DialogTitle>There are errors in the questions</DialogTitle>
             <DialogDescription>
               {stoppedSays?.broken ? `${stoppedSays.broken} of ${plural(stoppedSays.mine, 'question')} can't be sent as ${stoppedSays.broken === 1 ? 'it is' : 'they are'}` : 'Some lines can\'t be read'}
@@ -863,7 +867,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
                 {done === 'fix' ? 'Copied. Paste it into the chatbot, then paste its whole reply into Questions, over the old text.' : ''}
               </p>
             </div>
-          </DialogContent>
+          </Popup>
         </Dialog>
       </div>
       </>)}
@@ -927,7 +931,7 @@ function ChapterPicker({ open, setOpen, catalog, start, onCopy }: {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-w-lg rounded-2xl bg-card">
+      <Popup className="max-w-lg rounded-2xl bg-card">
         <DialogTitle>Which chapter are the questions for?</DialogTitle>
         <DialogDescription className="sr-only">Choose the board, class, subject and chapter.</DialogDescription>
         {!catalog.list ? (
@@ -946,7 +950,7 @@ function ChapterPicker({ open, setOpen, catalog, start, onCopy }: {
             <button type="submit" className={btn('brand', 'w-fit')} disabled={!ch}><Copy aria-hidden />Copy chatbot prompt</button>
           </form>
         )}
-      </DialogContent>
+      </Popup>
     </Dialog>
   );
 }
