@@ -19,7 +19,7 @@ export function ActionIcon({ done, children }: { done: boolean; children: ReactN
 }
 
 /** The rows as they will be stored, grouped under a heading for each chapter and topic. */
-export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, side, rowClass, games, problem, doubts, doubtsLabel = 'Please check', onClearDoubts, oneChapter = false }: {
+export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, side, rowClass, games, problem, doubts, doubtsLabel = 'Please check', onClearDoubts, oneChapter = false, mark = (t: string) => t }: {
   rows: R[];
   /** A stable key per row, so rows that leave or arrive don't disturb the others. */
   keyOf?: (r: R, i: number) => string | number;
@@ -39,6 +39,8 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, si
   onClearDoubts?: (r: R) => void;
   /** The rows are one chapter, already named above them (Approve questions' chapter rows): no chapter heading. */
   oneChapter?: boolean;
+  /** How a question's words are drawn: with what a search found highlighted (Approve questions' Approved and Rejected). */
+  mark?: (text: string) => ReactNode;
 }) {
   // rows rise in as they are added: on the first render one after another, briefly; later only a new row
   const first = useRef(true);
@@ -99,13 +101,13 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, si
       >
         <span className="pt-0.5 text-right text-[12px] tabular-nums text-warm-meta">{r.question_no}</span>
         <span className="min-w-0 break-words text-[14px] text-foreground">
-          {r.question}
-          {r.fill && <span className="block text-[12px] text-warm-meta">Fill: {r.fill}</span>}
+          {mark(r.question)}
+          {r.fill && <span className="block text-[12px] text-warm-meta">Fill: {mark(r.fill)}</span>}
         </span>
         <span className="col-start-2 min-w-0 break-words text-[14px] font-semibold text-foreground sm:col-start-auto">
-          {r.answer}
-          {r.also?.length > 0 && <span className="block text-[12px] font-normal text-warm-meta">Also: {r.also.join(' · ')}</span>}
-          {r.wrong_options?.length > 0 && <span className="block text-[12px] font-normal text-warm-meta">Wrong: {r.wrong_options.join(' · ')}</span>}
+          {mark(r.answer)}
+          {r.also?.length > 0 && <span className="block text-[12px] font-normal text-warm-meta">Also: {mark(r.also.join(' · '))}</span>}
+          {r.wrong_options?.length > 0 && <span className="block text-[12px] font-normal text-warm-meta">Wrong: {mark(r.wrong_options.join(' · '))}</span>}
         </span>
         {r.difficulty ? (
           <span className={cn('col-start-2 h-fit w-fit self-start rounded-full px-2 py-0.5 text-[11px] font-semibold sm:col-start-auto',

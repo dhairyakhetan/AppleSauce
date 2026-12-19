@@ -676,12 +676,18 @@ describe('what the page is unsure of goes to the HoD, without stopping the quest
       expect(r.doubts[0], a).toMatch(/looks like two answers in one\. If both are right, keep one on the A: line and put the other on an Also: line/);
     }
     expect(read(block('Speed is measured in', 'km/h', '1/2; m/s; kg/m')).doubts).toEqual([]);
+    // a unit written out is one answer
+    expect(read(block('Speed of sound in air, in metre per second', '343 metre/second', '300 metre/second; 400 metre/second; 500 metre/second')).doubts).toEqual([]);
+    expect(read(block('Unit of power, in base units', 'Joule/second', 'Joule; Newton; Pascal')).doubts).toEqual([]);
   });
 
   it('"in the map" is flagged, while "look at the figure" is still refused', () => {
     const map = read(block('Ratio of a distance in the map to the real distance', 'Scale', 'Legend; Grid; Key'));
     expect(map.issues).toEqual([]);
     expect(map.doubts[0]).toMatch(/"in the map"/);
+    // a book on the table is physics, not a table of data
+    expect(read(block('A book lies on the table. Which force balances its weight?', 'Normal force', 'Friction; Tension; Gravity')).doubts).toEqual([]);
+    expect(read(block('The value in the table for copper', 'Conductor', 'Insulator; Semiconductor; Resistor')).doubts[0]).toMatch(/"in the table"/);
     expect(read(block('Look at the figure and name the bulb', 'Bulb', 'Stem; Cap; Scale')).issues[0]).toMatch(/can't use a figure/);
   });
 
@@ -706,7 +712,12 @@ describe('what the page is unsure of goes to the HoD, without stopping the quest
     expect(doubled.issues).toEqual([]);
     expect(doubled.doubts).toEqual(['With the answer in the gap, the Fill sentence reads "The electrostatic force becomes Becomes one-fourth of its original value.", so "becomes" comes twice. Take "becomes" out of the answer or out of the sentence.']);
     expect(read(block('Equivalent resistance in series', 'Sum of resistances', 'Product; Difference; Reciprocal sum', 'Equivalent resistance in series is the ___ of individual resistances.')).doubts[0])
-      .toMatch(/so "of" comes twice/);
+      .toMatch(/so "resistances" comes twice/);
+    // a phrase after the gap that the answer ends with is named whole; small words alone ("of") never are
+    expect(read(block('Slow damage of iron in moist air', 'Rusting of iron', 'Melting; Burning; Plating', 'The slow damage of iron in moist air is called ___ of iron.')).doubts)
+      .toContain('With the answer in the gap, the Fill sentence reads "The slow damage of iron in moist air is called Rusting of iron of iron.", so "of iron" comes twice. Take "of iron" out of the answer or out of the sentence.');
+    expect(read(block('Process by which green plants make food', 'Photo synthesis of food', 'Respiration; Transpiration; Digestion', 'Green plants make their food by ___ of sunlight.')).doubts.filter((d) => d.includes('comes twice'))).toEqual([]);
+    expect(read(block('The river Delhi stands on', 'The Yamuna', 'The Ganga; The Godavari; The Kaveri', 'Delhi stands on the ___.')).doubts[0]).toMatch(/so "the" comes twice/);
     // the fixed ones, and answers that only share a word with the sentence further away, read cleanly
     expect(read(block('Force when the distance is doubled', 'One-fourth', 'Twice; Half; Four times', 'The electrostatic force becomes ___ of its original value.')).doubts).toEqual([]);
     expect(read(block('Rate of flow of charge', 'Electric current', 'Electric potential; Resistance; Conductance', 'The rate of flow of electric charge is called ___.')).doubts).toEqual([]);
@@ -736,9 +747,13 @@ describe('what the page is unsure of goes to the HoD, without stopping the quest
 
   it('a True/False statement with "always" or "never" in it', () => {
     const { rows } = format(`${head}Q: Like charges always repel each other\nA: True\nLevel: easy`);
-    expect(doubts(rows[0])).toEqual(['This True/False statement says "always". Statements with that word are often true only sometimes, so check that the answer holds every time.']);
-    // "all" and "only" are in plainly true statements far too often to flag
+    expect(doubts(rows[0])).toEqual(['This statement says "always" and its answer is True. Statements with that word are often true only sometimes, so check that it holds every time.']);
+    // "all", "every" and "only" are in plainly true statements far too often to flag
     expect(doubts(format(`${head}Q: All living things are made of cells\nA: True\nLevel: easy`).rows[0])).toEqual([]);
+    expect(doubts(format(`${head}Q: Every diameter of a circle is twice its radius\nA: True\nLevel: easy`).rows[0])).toEqual([]);
+    // a False answer is false because of the word, as a rule: nothing to check
+    expect(doubts(format(`${head}Q: Metals never react with water\nA: False\nLevel: easy`).rows[0])).toEqual([]);
+    expect(doubts(format(`${head}Q: Like charges never attract each other\nA: True\nLevel: easy`).rows[0])[0]).toMatch(/says "never" and its answer is True/);
   });
 
   it('two questions in one topic with the same answer', () => {

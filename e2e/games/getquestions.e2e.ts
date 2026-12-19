@@ -327,7 +327,7 @@ test('Get questions just after Return all gives the batches back first, then giv
   await expect(page.locator('[data-undo-bar][data-state="open"]')).toHaveCount(0);
 });
 
-test('a small Search button on Approved finds a question by any of its words', async ({ page }) => {
+test('a small Search button on Approved slides open, finds a question by any of its words and highlights them', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'Dummyboard', grade: 5, subjects: [] })));
   await open(page, '/games');
@@ -342,11 +342,15 @@ test('a small Search button on Approved finds a question by any of its words', a
   await expect(page.getByRole('status').filter({ hasText: '1 question found.' })).toBeVisible();
   await expect(page.getByRole('tabpanel')).toContainText('Dummy: two answers');
   await expect(page.getByRole('tabpanel')).not.toContainText('Dummy: full stop');
+  // what was found is highlighted where it is, as written
+  const marks = page.locator('#games-approve-panel mark');
+  expect(await marks.allTextContents()).toEqual(expect.arrayContaining(['two', 'answers']));
   await box.fill('zzqqxx nothing like this');
   await expect(page.getByText(/None of your approved questions has/)).toBeVisible();
   await box.press('Escape');
   await expect(box).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Search your approved questions' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Search your approved questions' })).toBeFocused();
+  await expect(marks).toHaveCount(0);
 });
 
 test('a quick double click on Approve decides the question once, with one Undo', async ({ page }) => {

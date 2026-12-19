@@ -167,3 +167,30 @@ test('a popup opened from a menu opens out of the menu\'s button (the item is go
   expect(Math.abs(start.x - (b.x + b.width / 2))).toBeLessThan(4);
   expect(Math.abs(start.y - (b.y + b.height / 2))).toBeLessThan(4);
 });
+
+test('the search box on Approved slides out of its button, and back into it', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'Dummyboard', grade: 5, subjects: [] })));
+  await open(page, '/games');
+  await page.getByRole('button', { name: 'Get questions' }).click();
+  const batch = page.locator('section[aria-label^="Batch:"]').first();
+  await batch.getByRole('button', { name: /^Approve all/ }).click();
+  const anyway = page.getByRole('button', { name: 'Approve all anyway' });
+  if (await anyway.waitFor({ timeout: 1500 }).then(() => true, () => false)) await anyway.click();
+  await page.getByRole('tab', { name: /Approved/ }).click();
+  const button = page.getByRole('button', { name: 'Search your approved questions' });
+  const b = (await button.boundingBox())!;
+  await button.click();
+  const wrap = page.locator('.games-search');
+  await expect(wrap).toBeVisible();
+  expect(await wrap.evaluate((el) => getComputedStyle(el).animationName)).toBe('games-search-open');
+  // at its first frame only the button's circle shows, where the button was
+  const first = await wrap.evaluate((el) => { const a = el.getAnimations()[0]; a.pause(); a.currentTime = 0; return getComputedStyle(el).clipPath; });
+  expect(first).toMatch(/inset\(0px 0px 0px calc\(100% - 36px\)/);
+  const r = (await wrap.boundingBox())!;
+  expect(Math.abs(r.x + r.width - (b.x + b.width))).toBeLessThan(3);
+  await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()));
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.games-search-shut')).toHaveCount(1);
+  await expect(wrap).toHaveCount(0);
+  await expect(button).toBeFocused();
+});

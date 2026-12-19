@@ -180,3 +180,25 @@ export function matchesSearch(q: BankQuestion, typed: string): boolean {
   const all = searchable([q.question, q.answer, ...q.also, q.fill ?? '', ...q.wrong_options, q.chapter, q.topic, q.note, q.chapter_no === null ? '' : `chapter ${q.chapter_no}`].join(' '));
   return words.every((w) => all.includes(w));
 }
+
+/** A text cut into the parts a search found (`hit`) and the rest, for highlighting: each word typed, wherever it is,
+ * case and accents ignored, as `matchesSearch` finds it. */
+export function searchParts(text: string, typed: string): { text: string; hit: boolean }[] {
+  const words = searchable(typed).split(' ').filter(Boolean);
+  if (!words.length || !text) return [{ text, hit: false }];
+  // the text as searched, one character for each of the text's own, so a place found maps back
+  const chars = [...text];
+  const plainChars = chars.map((c) => { const p = c.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(); return p.length === 1 ? p : c.toLowerCase().slice(0, 1) || c; });
+  const flat = plainChars.join('');
+  const hit = new Array<boolean>(chars.length).fill(false);
+  for (const w of words) {
+    for (let at = flat.indexOf(w); at !== -1; at = flat.indexOf(w, at + 1)) for (let k = at; k < at + w.length; k++) hit[k] = true;
+  }
+  const out: { text: string; hit: boolean }[] = [];
+  chars.forEach((c, i) => {
+    const last = out[out.length - 1];
+    if (last && last.hit === hit[i]) last.text += c;
+    else out.push({ text: c, hit: hit[i] });
+  });
+  return out;
+}

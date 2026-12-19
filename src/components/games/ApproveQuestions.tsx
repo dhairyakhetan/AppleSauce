@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Reac
 import { Check, ChevronDown, Copy, Download, Gamepad2, Inbox, Loader2, MoreHorizontal, Pencil, Search, SkipForward, SlidersHorizontal, Undo2, X } from 'lucide-react';
 import { nextTabKey } from '@/components/admin/AdminTabs';
 import { APPROVED_PAGE, type GamesApi } from '@/lib/games/api';
-import { matchesSearch, setStatus, toCSV, toJSON, type QuestionEdit, type Bank, type BankQuestion, type Batch, type ListChapter, type ReviewerDetails, type Status } from '@/lib/games/rows';
+import { matchesSearch, searchParts, setStatus, toCSV, toJSON, type QuestionEdit, type Bank, type BankQuestion, type Batch, type ListChapter, type ReviewerDetails, type Status } from '@/lib/games/rows';
 import { boardsOf, gradesOf, readDetails, saveDetails, subjectsOf } from '@/lib/games/reviewer-details';
 import { SKIP_DAYS, skipBatchHere, skippedBatches } from '@/lib/games/skipped';
 import { DetailsPanel } from './GetQuestions';
@@ -10,7 +10,7 @@ import { EditQuestion } from './EditQuestion';
 import { openGames, QuestionGames, warmGames } from './QuestionGames';
 import { APPROVE_TOUR, Tour } from './Tour';
 import { cn } from '@/lib/utils';
-import { btn, chip, copyText, download, FIELD, LINKISH, plural, useEnter, useLatch, when } from './helpers';
+import { btn, chip, copyText, download, FIELD, lessMotion, LINKISH, plural, useEnter, useLatch, when } from './helpers';
 import { keepUndo, offerUndo } from './Undo';
 import { Empty, Loading, LoadFailed, Morph, Reveal, RowsTable, SlidingPill } from './shared';
 import { asText, doubts } from '@/lib/games/format';
@@ -58,6 +58,8 @@ const merge = (b: Bank, more: Bank): Bank => {
   return { batches: [...b.batches, ...more.batches.filter((x) => !batches.has(x.id))], questions: [...b.questions, ...more.questions.filter((q) => !have.has(q.id))] };
 };
 /** The page's copy with its waiting questions replaced by what the database says the person holds now (the decided ones stay). */
+/** How long the search box takes to slide back into its button (`games-search-shut` in games.css). */
+const SEARCH_SHUT_MS = 180;
 const withWaiting = (b: Bank | null, mine: Bank): Bank => merge({ batches: b?.batches ?? [], questions: (b?.questions ?? []).filter((q) => q.status !== 'pending') }, mine);
 /** Puts these questions back as they were (and back on the page, if a reload took them off it: moved to waiting, then undone). */
 const restore = (b: Bank, qs: BankQuestion[]): Bank => {
@@ -269,7 +271,20 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
 
   /** Search on the Approved and Rejected tabs: a small button opens the box; another tab starts it again, closed. */
   const [search, setSearch] = useState<{ open: boolean; text: string }>({ open: false, text: '' });
-  const selectTab = (t: Status) => { setTab(t); setBack(null); setSearch({ open: false, text: '' }); };
+  /** The search box sliding shut (it slides back into its button, which then takes the focus). */
+  const [searchShutting, setSearchShutting] = useState(false);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const closeSearch = () => {
+    if (searchShutting) return;
+    if (lessMotion()) { setSearch({ open: false, text: '' }); requestAnimationFrame(() => searchButton.current?.focus()); return; }
+    setSearchShutting(true);
+    window.setTimeout(() => {
+      setSearchShutting(false);
+      setSearch({ open: false, text: '' });
+      requestAnimationFrame(() => searchButton.current?.focus());
+    }, SEARCH_SHUT_MS);
+  };
+  const selectTab = (t: Status) => { setTab(t); setBack(null); setSearch({ open: false, text: '' }); setSearchShutting(false); };
   /** Asks for batches: their own board first (their class and below, never above); `pick`, a board they just said yes to, instead. */
   const runClaim = (d: ReviewerDetails, pick?: string) => {
     setGetting(true);
@@ -438,6 +453,8 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
   const shown = tab === 'pending' ? toDecide : bank.questions.filter((q) => q.status === tab);
   /** What the search finds on the Approved or Rejected tab; null with nothing typed. */
   const found = tab !== 'pending' && search.open && search.text.trim() ? shown.filter((q) => matchesSearch(q, search.text)) : null;
+  /** The words drawn with what the search found highlighted. */
+  const mark = (t: string): ReactNode => (found ? <Found text={t} typed={search.text} /> : t);
   const rowClass = (q: BankQuestion) => (leaving.has(q.id) ? 'pointer-events-none opacity-0' : '');
 
   /** The "why is this being rejected?" box, under a row or a batch. */
@@ -513,7 +530,7 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
     if (q.status !== 'rejected' && !q.edited) return null;
     return (
       <div className="flex flex-col gap-2 pb-1">
-        {q.status === 'rejected' && <p className="rounded-xl bg-brand-subtle px-3 py-2 text-[13px] text-foreground"><b>Rejected:</b> {q.note}</p>}
+        {q.status === 'rejected' && <p className="rounded-xl bg-brand-subtle px-3 py-2 text-[13px] text-foreground"><b>Rejected:</b> {mark(q.note)}</p>}
         {q.edited && <span className="text-[12px] text-warm-meta">Edited before it was decided</span>}
       </div>
     );
@@ -693,20 +710,20 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
             <div className="flex flex-wrap items-center gap-2 px-1">
               {hint && <p className="min-w-0 flex-1 basis-52 text-[13px] text-warm-secondary">{hint}</p>}
               {shown.length > 0 && !search.open && (
-                <button type="button" className={chip('card', 'ml-auto size-9 shrink-0 justify-center px-0')} aria-label={`Search your ${tab} questions`} title="Search"
+                <button ref={searchButton} type="button" className={chip('card', 'ml-auto size-9 shrink-0 justify-center px-0')} aria-label={`Search your ${tab} questions`} title="Search"
                   onClick={() => setSearch({ open: true, text: '' })}>
                   <Search aria-hidden />
                 </button>
               )}
               {search.open && (
-                <div className="relative ml-auto w-full sm:w-72">
+                <div className={cn('games-search relative ml-auto w-full sm:w-72', searchShutting && 'games-search-shut')}>
                   <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-warm-meta" />
                   <input autoFocus type="search" value={search.text} aria-label={`Search your ${tab} questions`} placeholder={`Search your ${tab} questions`} autoComplete="off" spellCheck={false}
                     onChange={(e) => setSearch({ open: true, text: e.target.value })}
-                    onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setSearch({ open: false, text: '' }); } }}
+                    onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); closeSearch(); } }}
                     className={cn(FIELD, 'h-9 rounded-full pl-9 pr-9 [&::-webkit-search-cancel-button]:hidden')} />
                   <button type="button" aria-label="Close search" className="absolute right-1 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full text-warm-secondary hover:bg-muted"
-                    onClick={() => setSearch({ open: false, text: '' })}>
+                    onClick={closeSearch}>
                     <X className="size-4" aria-hidden />
                   </button>
                 </div>
@@ -721,7 +738,7 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
                   </p>
                 )}
                 {(found ?? shown).length > 0 && (
-                  <ChapterList key={tab} questions={found ?? shown} batches={bank.batches} rowActions={rowActions} rowButtons={rowButtons} rowClass={rowClass} searching={!!found}
+                  <ChapterList key={tab} questions={found ?? shown} batches={bank.batches} rowActions={rowActions} rowButtons={rowButtons} rowClass={rowClass} searching={!!found} mark={mark}
                     download={tab === 'approved' && canDownload ? { busy: downloading, run: downloadChapter } : undefined} />
                 )}
                 {page && !page.done && (
@@ -833,7 +850,7 @@ const CHAPTERS_SHOWN = 10;
  * Approved or rejected questions, one row per chapter (board, class, subject and chapter), the chapter changed most
  * recently first. A row opens to its questions, and, for approved questions, to a download of that chapter.
  */
-function ChapterList({ questions, batches, rowActions, rowButtons, rowClass, searching, download: dl }: {
+function ChapterList({ questions, batches, rowActions, rowButtons, rowClass, searching, mark, download: dl }: {
   questions: BankQuestion[];
   batches: Batch[];
   rowActions: (q: BankQuestion) => ReactNode;
@@ -841,6 +858,8 @@ function ChapterList({ questions, batches, rowActions, rowButtons, rowClass, sea
   rowClass: (q: BankQuestion) => string;
   /** Showing what a search found: every chapter found is open, and each closes on its own. */
   searching?: boolean;
+  /** Words drawn with what the search found highlighted. */
+  mark?: (text: string) => ReactNode;
   download?: { busy: boolean; run: (chapterId: string, csv: boolean) => void };
 }) {
   const [open, setOpen] = useState<string | null>(null); // one chapter open at a time
@@ -875,7 +894,7 @@ function ChapterList({ questions, batches, rowActions, rowButtons, rowClass, sea
                 className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:p-4">
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="text-[12px] text-warm-meta">{meta}</span>
-                  <b className="text-[15px] text-foreground">{title}</b>
+                  <b className="text-[15px] text-foreground">{mark ? mark(title) : title}</b>
                 </span>
                 <span className="text-[13px] text-warm-secondary">{plural(qs.length, 'question')}{at ? ` · ${when(at)}` : ''}</span>
                 <ChevronDown className={cn('size-4 shrink-0 text-warm-secondary transition-transform duration-200', isOpen && 'rotate-180')} aria-hidden />
@@ -888,7 +907,7 @@ function ChapterList({ questions, batches, rowActions, rowButtons, rowClass, sea
                       <button type="button" className={btn('card')} disabled={dl.busy} onClick={() => dl.run(q0.chapter_id!, false)}><Download aria-hidden /> JSON</button>
                     </div>
                   )}
-                  <RowsTable rows={[...qs].sort((x, y) => (x.topic_no ?? 0) - (y.topic_no ?? 0) || x.question_no - y.question_no)} keyOf={(q) => q.id} extra={rowActions} side={rowButtons} rowClass={rowClass} oneChapter />
+                  <RowsTable rows={[...qs].sort((x, y) => (x.topic_no ?? 0) - (y.topic_no ?? 0) || x.question_no - y.question_no)} keyOf={(q) => q.id} extra={rowActions} side={rowButtons} rowClass={rowClass} oneChapter mark={mark} />
                 </div>
               </Reveal>
             </li>
@@ -902,4 +921,9 @@ function ChapterList({ questions, batches, rowActions, rowButtons, rowClass, sea
       )}
     </>
   );
+}
+
+/** A text with what the search found highlighted. */
+function Found({ text, typed }: { text: string; typed: string }) {
+  return <>{searchParts(text, typed).map((p, i) => (p.hit ? <mark key={i} className="rounded-[3px] bg-yellow-200 px-px text-inherit dark:bg-yellow-500/35">{p.text}</mark> : p.text))}</>;
 }

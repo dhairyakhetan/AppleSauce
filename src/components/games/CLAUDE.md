@@ -135,9 +135,11 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   answers ("Kolkata or Calcutta"), "in the map" or "from the table", a full stop on only some of the answer and
   options, a wrong option that contains the answer (only for answers made of words: a formula option such as "kq/r^2"
   holding "kq/r" is plainly wrong, and "dV/dr" isn't two answers), an answer that repeats a word next to the ___ so it
-  doesn't fit the gap (`fillGap`: the word before the ___ is the answer's first word, or the word after it is in the
-  answer), an answer much longer than every wrong option, an answer and options that write × and x (or ² and ^)
-  differently, a True/False statement with "always", "never" or "only", and two questions in one topic with the same
+  doesn't fit the gap (`fillGap`: the answer starts with the words before the ___ or ends with the words after it, named
+  whole, "of iron"; or a word after it is inside the answer, small words such as "of" not counting; or the answer's last word
+  comes again a few words on), an answer much longer than every wrong option, an answer and options that write × and x (or ² and ^)
+  differently, a True statement with "always", "never", "none", "no one" or "nothing" (a False one is false because of the word, as a
+  rule, and "all", "every" and "only" are in plainly true statements too often), and two questions in one topic with the same
   answer (`doubts(r, others)`, with the batch or the Questions box as `others`). **Added 11 December 2026:** an answer whose unit no wrong option shares while the
   options all share one ("6 V" among "6 A; 2 A; 1.5 A", or a unit on the answer only; ² and ^2 count as one unit, and mixed units
   among the options say nothing: a wrong unit is a fair distractor); an answer that alone starts with a capital, or alone with a small
@@ -147,6 +149,9 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   dropped: it fired on 19 of the 165 good example questions (the dummy batches, both sample files and the guide's examples); the four
   kept fire on none of them. Approve works the notes out on every load, so batches already waiting get them too; no database change.
   Tests: the HoD block of `format.test.ts`, and the last test of `e2e/games/flagged.e2e.ts` (one question per note, in dummy mode).
+  **Audited 19 December 2026 (owner):** a unit such as "343 metre/second" or "Joule/second" is no longer "two answers" (`PER_UNIT`, or
+  an answer starting with a number); "on the table" is no longer a picture (a book on a table is physics; "in" or "from the table"
+  still is); the True/False note above; and the Fill note names the whole repeated phrase.
   `public/games/instructions.md` (its list of notes, line 50) does not name the four yet: changing it means a new version and an
   entry in `docs/GAMES_SKILL_TEST_KIT.md`. These don't stop a question: Write questions shows "Sent with
   a note for the HoD", and Approve questions works out the same notes from the question and shows "Please check".
@@ -391,6 +396,16 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   Class 10 or ISC from Class 11), so Go to keeps working until every one is done, then "Try again later". (Before 11 December the
   other board got none, so it ran dry after a batch or two and no Go to was offered.)
   The live site never makes anything up. Tests: `games-fake-api.test.ts` ("dummy page only"), `getquestions.e2e.ts`.
+- **Search on Approved and Rejected (19 December 2026, owner: "make it a small button"):** a small round Search button
+  beside the tab's line opens a box; every word typed must be in the question, its answers or options, its chapter or topic,
+  or the reason (case and accents ignored: `matchesSearch` in `rows.ts`, `search.test.ts`). Every chapter found is open;
+  Escape or the cross closes it; another tab starts closed. Only the pages loaded so far are searched, and it says so.
+  The box slides open out of the button and back into it (`games-search-open` in `games.css`, a `clip-path` from the button's
+  circle; the button takes the focus back), and every place a word typed was found is highlighted in yellow, in the questions,
+  answers, options, chapter names and reasons (`searchParts` in `rows.ts`, `Found`, `RowsTable`'s `mark`). Tests:
+  `getquestions.e2e.ts` ("a small Search button"), `motion.e2e.ts` (the slide).
+- **A row on its way out takes no second press (19 December 2026):** a quick double click on Approve used to decide the
+  question twice, with two Undos (`leavingNow` in `act`).
 - **Return all (11 December 2026):** in the "N batches to check" strip at the top of Waiting, one tap gives back EVERY batch the person
   holds (`release_claims`, which the live database already has), with no question asked (pressed Get questions by mistake, or not now).
   The batches are not remembered as skipped, so they can be given to them again. (It was a Return batch button on each batch for a day.)
