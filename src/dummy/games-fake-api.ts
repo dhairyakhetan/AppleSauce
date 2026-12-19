@@ -3,7 +3,7 @@ import { ALL_BOARDS, chapterId, checkBoard, checkSubject, pad2, SUBJECTS, topicI
 import { sameName } from '@/lib/games/catalog';
 import { format } from '@/lib/games/format';
 import SAMPLE_JSON from './games-sample-chapters.json?raw';
-import { TOPIC_QUESTIONS_MAX, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type ListChange, type ListChapter, type ListSave, type Person, type RoleCheck, type ReviewerDetails, type TeamActivity, type Row, type SavedChapter, type Status } from '@/lib/games/rows';
+import { TOPIC_QUESTIONS_MAX, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type ListChange, type ListChapter, type ListSave, type Person, type QuestionEdit, type RoleCheck, type ReviewerDetails, type TeamActivity, type Row, type SavedChapter, type Status } from '@/lib/games/rows';
 
 /* The games pages in dummy mode (D75): an in-memory stand-in for the `games` schema, with no sign-in. It keeps the
    same rules as the database: who may do what, duplicates skipped, questions numbered within their topic and never
@@ -1277,6 +1277,32 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
     },
 
     async hasSkip() { return true; },
+    async hasEdit() { return true; },
+    /** The database's rules (games.edit_question): a waiting question in a batch the person holds, checked as a sent one. */
+    async editQuestion(id: string, e: QuestionEdit) {
+      await wait(150);
+      need('team');
+      const q = s.questions.find((x) => x.id === id);
+      if (!q || q.status !== 'pending' || (roleOf() !== 'admin' && !heldByMe(q.batch))) throw new Error('This question is not waiting in a batch you were given. Press Get questions.');
+      const tidy = (xs: string[]) => xs.map((x) => x.trim()).filter(Boolean);
+      const question = e.question.trim(), answer = e.answer.trim(), also = tidy(e.also), wrong = tidy(e.wrong_options), fill = e.fill?.trim() || null;
+      const twice = (xs: string[]) => new Set(xs.map(norm)).size !== xs.length;
+      if (question.length < 1 || question.length > 300) throw new Error('The question needs 1 to 300 characters.');
+      if (answer.length < 1 || answer.length > 100) throw new Error('The answer needs 1 to 100 characters.');
+      if (wrong.length > 5) throw new Error('A question has at most 5 wrong options.');
+      if (wrong.some((x) => x.length > 100)) throw new Error('A wrong option is longer than 100 characters.');
+      if (wrong.some((x) => norm(x) === norm(answer))) throw new Error('A wrong option is the same as the answer.');
+      if (twice(wrong)) throw new Error('The same wrong option is there twice.');
+      if (also.length > 5) throw new Error('A question has at most 5 other answers.');
+      if (also.some((x) => x.length > 100)) throw new Error('Another answer is longer than 100 characters.');
+      if (also.some((x) => norm(x) === norm(answer)) || twice(also)) throw new Error('Another answer repeats the answer or another one.');
+      if (fill && (fill.length > 300 || !/_{3,}/.test(fill) || /_{3,}[^_].*_{3,}/.test(fill))) throw new Error('The fill-in sentence needs exactly one ___ and at most 300 characters.');
+      if (s.questions.some((x) => x.id !== id && x.chapter_id === q.chapter_id && x.status !== 'rejected' && norm(x.question) === norm(question))) {
+        throw new Error('This chapter already has that question, waiting or approved.');
+      }
+      if (question === q.question && answer === q.answer && fill === q.fill && also.join('\n') === q.also.join('\n') && wrong.join('\n') === q.wrong_options.join('\n')) return;
+      Object.assign(q, { question, answer, also, fill, wrong_options: wrong, edited: true });
+    },
     async skipBatch(batchId: string) {
       await wait(100);
       need('team');

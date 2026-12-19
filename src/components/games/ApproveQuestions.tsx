@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, ChevronDown, Copy, Download, Inbox, Loader2, SkipForward, SlidersHorizontal, Undo2 } from 'lucide-react';
+import { Check, ChevronDown, Copy, Download, Inbox, Loader2, Pencil, SkipForward, SlidersHorizontal, Undo2 } from 'lucide-react';
 import { nextTabKey } from '@/components/admin/AdminTabs';
 import { APPROVED_PAGE, type GamesApi } from '@/lib/games/api';
-import { setStatus, toCSV, toJSON, type Bank, type BankQuestion, type Batch, type ListChapter, type ReviewerDetails, type Status } from '@/lib/games/rows';
+import { setStatus, toCSV, toJSON, type QuestionEdit, type Bank, type BankQuestion, type Batch, type ListChapter, type ReviewerDetails, type Status } from '@/lib/games/rows';
 import { boardsOf, gradesOf, readDetails, saveDetails, subjectsOf } from '@/lib/games/reviewer-details';
 import { SKIP_DAYS, skipBatchHere, skippedBatches } from '@/lib/games/skipped';
 import { DetailsPanel } from './GetQuestions';
+import { EditQuestion } from './EditQuestion';
 import { APPROVE_TOUR, Tour } from './Tour';
 import { cn } from '@/lib/utils';
 import { btn, chip, copyText, download, FIELD, offerUndo, plural, useEnter, useLatch, when } from './helpers';
@@ -101,9 +102,14 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
   /** Skip batch: whether the database can give one batch back, and the batch whose "skip it?" question is open. */
   const [canSkip, setCanSkip] = useState(false);
   const [skipAsk, setSkipAsk] = useState<string | null>(null);
+  /** Edit: whether the database can save one (games_pending.sql part 1), and the question whose editor is open. */
+  const [canEdit, setCanEdit] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const shownEditing = useLatch(editing);
   useEffect(() => {
     let current = true;
     api.hasSkip().then((ok) => { if (current) setCanSkip(ok); }, () => {});
+    api.hasEdit().then((ok) => { if (current) setCanEdit(ok); }, () => {});
     return () => { current = false; };
   }, [api]);
   /** Skip question: questions the person passed over, hidden from their batch (kept for this browser tab). When only skipped questions
@@ -361,6 +367,13 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
     if (review?.undoSend && review.sent.length) offerUndo(`${plural(review.sent.length, 'question')} rejected`, review.undoSend);
     setReview(null);
   };
+  /** Saves an edit (the database checks it again), shows it at once and fetches what the database now holds. */
+  const saveEdit = (q: BankQuestion, e: QuestionEdit) => api.editQuestion(q.id, e).then(() => {
+    setBank((b) => b && { ...b, questions: b.questions.map((x) => (x.id === q.id ? { ...x, ...e, edited: true } : x)) });
+    setEditing(null);
+    clearNotes([q.id], false); // the notes are worked out again for the new words
+    load();
+  });
   const copyBatch = async (batch: string, qs: BankQuestion[]) => {
     if (!(await copyText(asText(qs)))) { setSaveError("Couldn't copy the batch. Select the questions and copy them instead."); return; }
     setCopied(batch);
@@ -387,11 +400,11 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
 
   const rowActions = (q: BankQuestion) => {
     if (q.status === 'pending') {
-      const asking = back?.where === q.id;
+      const asking = back?.where === q.id || editing === q.id;
       return (
         <>
           <Reveal open={!asking}>
-            <div className="flex flex-wrap gap-2 pb-1" data-tour={q.id === firstRow ? 'row' : undefined}>
+            <div className="flex flex-wrap items-center gap-2 pb-1" data-tour={q.id === firstRow ? 'row' : undefined}>
               <button type="button" className={chip('approve')} onClick={() => act([q.id], 'approved')}><Check aria-hidden /> Approve</button>
               <button type="button" className={chip('reject')} onClick={() => { setBack({ where: q.id, ids: [q.id] }); setReason(''); }}>Reject</button>
               {canSkip && (
@@ -399,15 +412,25 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
                   <SkipForward aria-hidden /> Skip
                 </button>
               )}
+              {canEdit && (
+                <button type="button" aria-label="Edit question" title="Fix a word or two before deciding" onClick={() => { setBack(null); setEditing(q.id); }} className={cn(GHOST, 'text-[12px] hover:bg-muted')}>
+                  <Pencil aria-hidden /> Edit
+                </button>
+              )}
+              {q.edited && <span className="text-[12px] text-warm-meta">Edited</span>}
             </div>
           </Reveal>
           {whyBox(q.id, [q.id])}
+          <Reveal open={editing === q.id}>
+            {shownEditing === q.id && <EditQuestion q={q} others={waitingIn(q.batch)} onSave={(e) => saveEdit(q, e)} onCancel={() => setEditing(null)} />}
+          </Reveal>
         </>
       );
     }
     return (
       <div className="flex flex-col gap-2 pb-1">
         {q.status === 'rejected' && <p className="rounded-xl bg-brand-subtle px-3 py-2 text-[13px] text-foreground"><b>Rejected:</b> {q.note}</p>}
+        {q.edited && <span className="text-[12px] text-warm-meta">Edited before it was decided</span>}
         <button type="button" className={chip('quiet', 'w-fit')} onClick={() => act([q.id], 'pending')}>Move to waiting</button>
       </div>
     );

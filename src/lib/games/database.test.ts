@@ -239,7 +239,7 @@ describe('installing it', () => {
     const callable = async (role: string) => (await admin(`select p.proname from pg_proc p where p.pronamespace = 'games'::regnamespace and has_function_privilege('${role}', p.oid, 'EXECUTE') order by 1`)).map((r) => r.proname);
     expect(await callable('anon')).toEqual([]);
     expect(await callable('authenticated')).toEqual(['admin_list', 'admin_people', 'admin_remove', 'admin_save_chapters', 'admin_set_role',
-      'admin_topic_questions', 'bank', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'hod_set_status', 'my_decided', 'my_role', 'my_waiting',
+      'admin_topic_questions', 'bank', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'edit_question', 'hod_set_status', 'my_decided', 'my_role', 'my_waiting',
       'release_batch', 'release_claims', 'submit_batch', 'team_activity']);
   });
 });
@@ -251,7 +251,7 @@ describe('who can call what, and how the sign-in counts', () => {
   });
 
   it('nobody signed in can read or write the tables directly', async () => {
-    for (const t of ['team', 'batches', 'questions', 'question_bank', 'chapters', 'topics', 'settings']) {
+    for (const t of ['team', 'batches', 'questions', 'question_bank', 'chapters', 'topics', 'settings', 'question_edits']) {
       refused(await as('mod@x.in', `select * from games.${t}`), /permission denied/);
     }
     refused(await as('mod@x.in', `insert into games.team (email, role) values ('me@x.in', 'admin')`), /permission denied/);
@@ -1077,5 +1077,49 @@ describe('Skip batch and the from-memory flag', () => {
     // an empty list, or none at all, behaves as before
     expect((await value('hod2@x.in', 'select games.claim_batches($1, $2, $3::text[], $4, $5)', ['CBSE', 7, [], 3, false]) as { claimed: string[] }).claimed.sort()).toEqual([a, b].sort());
     await admin('delete from games.claims');
+  });
+});
+
+describe('Edit on Approve questions', () => {
+  const E7 = (text: string, x: object = {}) => Q(text, 'Answer', { chapter_id: 'CBSE07ENG01', topic_id: null, topic_no: null, topic: '', board: 'CBSE', class: 7, subject: 'English', chapter_no: 1, chapter: 'Prose', ...x });
+  const edit = (email: string, id: string, q: string, a: string, also: string[] = [], fill: string | null = null, wrong: string[] = []) =>
+    as(email, 'select games.edit_question($1, $2, $3, $4::text[], $5, $6::text[]) r', [id, q, a, also, fill, wrong]);
+  beforeAll(async () => {
+    await admin(`insert into games.chapters (chapter_id, board, class, subject, chapter_no, name) values ('CBSE07ENG01', 'CBSE', 7, 'English', 1, 'Prose') on conflict do nothing`);
+  });
+
+  it('the person holding the batch edits a waiting question: it is checked like a sent one, marked edited, and how it was is kept', async () => {
+    const r = await sent('ann@x.in', [E7('Edit test the rusting one', { answer: 'Rusting', fill: 'Iron rusting is called ___.', wrong_options: ['Melting', 'Boiling'] }), E7('Edit test the other one')]) as { batch_id: string; question_ids: string[] };
+    const [id, other] = r.question_ids;
+    await admin(`insert into games.claims (batch_id, reviewer) values ($1, 'hod@x.in')`, [r.batch_id]);
+    // the Fill sentence repeats the answer next to the gap: one word fixed
+    const done = (await edit('hod@x.in', id, 'Edit test the rusting one', 'Rusting', [], 'The slow change of iron in damp air is called ___.', ['Melting', 'Boiling'])).rows?.[0]?.r as Json;
+    expect(done.fill).toBe('The slow change of iron in damp air is called ___.');
+    expect(done.edited).toBe(true);
+    expect(done).not.toHaveProperty('reviewed_by');
+    const kept = await admin('select edited_by, before, after from games.question_edits where question_id = $1', [id]);
+    expect(kept).toEqual([{ edited_by: 'hod@x.in', before: { question: 'Edit test the rusting one', answer: 'Rusting', also: [], fill: 'Iron rusting is called ___.', wrong_options: ['Melting', 'Boiling'] },
+      after: { question: 'Edit test the rusting one', answer: 'Rusting', also: [], fill: 'The slow change of iron in damp air is called ___.', wrong_options: ['Melting', 'Boiling'] } }]);
+    // the same again changes nothing and keeps no second copy; the other question is not marked
+    await edit('hod@x.in', id, 'Edit test the rusting one', 'Rusting', [], 'The slow change of iron in damp air is called ___.', ['Melting', 'Boiling']);
+    expect(await admin('select count(*)::int n from games.questions q join games.question_edits e using (question_id) where q.question_id = $1', [id])).toEqual([{ n: 1 }]);
+    expect(await admin('select edited from games.questions where question_id = $1', [other])).toEqual([{ edited: false }]);
+    // my_waiting carries the mark
+    expect(((await value('hod@x.in', 'select games.my_waiting()')) as Json[]).find((q) => q.question_id === id)?.edited).toBe(true);
+    // the same checks as a sent question
+    refused(await edit('hod@x.in', id, '', 'Rusting'), /question needs 1 to 300/);
+    refused(await edit('hod@x.in', id, 'Q', 'Rusting', [], 'No gap here.'), /exactly one ___/);
+    refused(await edit('hod@x.in', id, 'Q', 'Rusting', [], null, ['rusting']), /same as the answer/);
+    refused(await edit('hod@x.in', id, 'Q', 'Rusting', ['Rusting']), /repeats the answer/);
+    refused(await edit('hod@x.in', id, 'Edit test the other one', 'Rusting'), /already has that question/);
+    // only the person holding it (or an admin), only while it waits, and never someone off the team
+    refused(await edit('hod2@x.in', id, 'Q', 'A'), /not waiting in a batch you were given/);
+    refused(await edit('stranger@x.in', id, 'Q', 'A'), /Only people on the games team/);
+    expect((await edit('mod@x.in', id, 'Edit test the rusting one', 'Rust')).error).toBeUndefined();
+    await decide('hod@x.in', [id], 'approved');
+    refused(await edit('hod@x.in', id, 'Q', 'A'), /not waiting in a batch you were given/);
+    refused(await as('hod@x.in', 'select * from games.question_edits'), /permission denied/);
+    refused(await run(db, 'anon', {}, 'select games.edit_question($1, $2, $3)', [id, 'Q', 'A']), /permission denied/);
+    await admin('delete from games.claims where batch_id = $1', [r.batch_id]);
   });
 });

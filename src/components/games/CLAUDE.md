@@ -23,7 +23,7 @@ to, so anything changed there stays changed.
 
 **Run on 19 December 2026 (owner):** the live database is now as `install.sql` was at AppleSauce 84f83514 (kept as
 `archive/install_as_live_20261219.sql`); the file that was run (Skip batch and Skip question, the from-memory flag, 2 minute holds) is
-`archive/games_pending_run_20261219.sql`, and `games_pending.sql` starts again with nothing in it. **Every new database change goes into
+`archive/games_pending_run_20261219.sql`, and `games_pending.sql` started again from it. **Waiting to be run:** part 1, Edit (19 December 2026). **Every new database change goes into
 `games_pending.sql`** (a new numbered, dated part, a line in its list at the top, and its own rows in "The check"), never into a separate
 paste file, and the file is sent to the owner after every change to it. It stays one transaction, safe to run twice, games schema only, no
 row changed, with "The check" after `commit;` (every row ok). `database.test.ts` ("games_pending.sql takes the live database...") installs
@@ -395,3 +395,14 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   and `claims_keepalive` with "15 minutes" changed to "2 minutes" and nothing else. `install.sql` and `games_update.sql` say 2 minutes
   too. Until it is run a closed page's batches go back after 15 minutes. Tests: `database.test.ts` (the lease test, at 2 minutes),
   `games-fake-api.test.ts`, `getquestions.e2e.ts` ("5 minutes").
+- **Edit a waiting question (19 December 2026, owner):** on Approve questions each waiting question has a small "Edit" (`aria-label` "Edit
+  question") after Skip. It opens the question's Q, A, Also, Fill and Wrong lines in a box (`EditQuestion.tsx`; Level and Source can't be
+  changed there), checked as they are typed by the same `format`, `dbRefuses` and `doubts` as Write questions: a red error or amber
+  problem stops Save, the "Please check" notes show under it and go once fixed. Save sends `games.edit_question(id, question, answer, also,
+  fill, wrong)`, which refuses anyone but the person holding the batch (or an admin) and any question no longer waiting, checks the same
+  limits as `submit_batch` and a duplicate in the chapter, keeps the question as it was and as it became in `games.question_edits` (one row
+  per real change, no reads for anyone), and sets `games.questions.edited`. The question stays waiting, to be approved or rejected as usual,
+  and shows "Edited" (and "Edited before it was decided" under Approved and Rejected). The words are changed only by a person on purpose and
+  the old ones are kept, which the owner accepted against "never reworded". Needs part 1 of `games_pending.sql`: until it is run `hasEdit()`
+  (probing `edit_question` with an empty id) hides the button. Dummy mode has it (`fake api` `editQuestion`). Writers have no page that shows
+  edits. Tests: "Edit on Approve questions" in `database.test.ts`, `e2e/games/edit.e2e.ts`.

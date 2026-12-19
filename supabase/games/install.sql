@@ -392,6 +392,7 @@ create table games.questions (
   wrong_options text[] not null default '{}' check (cardinality(wrong_options) <= 5 and array_position(wrong_options, null) is null),
   difficulty text check (difficulty in ('easy', 'medium', 'hard')),
   from_memory boolean not null default false, -- written by the AI from its own knowledge, not the official book ("Source: memory")
+  edited boolean not null default false, -- changed on Approve questions before it was decided (as it was: games.question_edits)
   status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
   note text not null default '' check (char_length(note) <= 500),
   reviewed_at timestamptz,
@@ -1273,6 +1274,71 @@ begin
   return n;
 end $$;
 
+-- Every edit made on Approve questions (games.edit_question): the question as it was and as it became, by whom and when. No
+-- foreign key (it would add hidden triggers to games.questions); nothing reads it but an admin in the SQL editor.
+create table games.question_edits (
+  id bigint generated always as identity primary key,
+  question_id text not null,
+  edited_by text not null,
+  edited_at timestamptz not null default now(),
+  before jsonb not null,
+  after jsonb not null
+);
+create index question_edits_question on games.question_edits (question_id, edited_at);
+
+-- Edits a waiting question before it is decided (Edit on Approve questions): its question, answer, other answers, fill-in sentence and
+-- wrong options, with the same checks as submit_batch. Only in a batch Get questions gave the caller (an admin: any waiting question).
+-- The question as it was is kept in games.question_edits and the question is marked edited; nothing changes when nothing differs.
+-- Returns the question as it is now. Everyone on the team.
+create function games.edit_question(p_id text, p_question text, p_answer text, p_also text[] default '{}', p_fill text default null, p_wrong text[] default '{}') returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  me text := games.proven_email();
+  q games.questions%rowtype;
+  qtext text := btrim(coalesce(p_question, ''));
+  ans text := btrim(coalesce(p_answer, ''));
+  others text[] := coalesce((select array_agg(btrim(u.x) order by u.i) from unnest(coalesce(p_also, '{}')) with ordinality u(x, i) where btrim(u.x) <> ''), '{}');
+  wrong text[] := coalesce((select array_agg(btrim(u.x) order by u.i) from unnest(coalesce(p_wrong, '{}')) with ordinality u(x, i) where btrim(u.x) <> ''), '{}');
+  sentence text := nullif(btrim(coalesce(p_fill, '')), '');
+begin
+  if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
+  select * into q from games.questions x where x.question_id = p_id for update;
+  -- one message for all of these, so it says nothing about who holds what
+  if not found or q.status <> 'pending'
+     or (games.team_role() <> 'admin' and not exists (select 1 from games.claims c where c.batch_id = q.batch_id and c.reviewer = me)) then
+    raise exception 'This question is not waiting in a batch you were given. Press Get questions.';
+  end if;
+  if char_length(qtext) not between 1 and 300 then raise exception 'The question needs 1 to 300 characters.'; end if;
+  if char_length(ans) not between 1 and 100 then raise exception 'The answer needs 1 to 100 characters.'; end if;
+  if cardinality(wrong) > 5 then raise exception 'A question has at most 5 wrong options.'; end if;
+  if exists (select 1 from unnest(wrong) x where char_length(x) > 100) then raise exception 'A wrong option is longer than 100 characters.'; end if;
+  if exists (select 1 from unnest(wrong) x where games.norm(x) = games.norm(ans)) then raise exception 'A wrong option is the same as the answer.'; end if;
+  if (select count(distinct games.norm(x)) from unnest(wrong) x) <> cardinality(wrong) then raise exception 'The same wrong option is there twice.'; end if;
+  if cardinality(others) > 5 then raise exception 'A question has at most 5 other answers.'; end if;
+  if exists (select 1 from unnest(others) x where char_length(x) > 100) then raise exception 'Another answer is longer than 100 characters.'; end if;
+  if exists (select 1 from unnest(others) x where games.norm(x) = games.norm(ans))
+     or (select count(distinct games.norm(x)) from unnest(others) x) <> cardinality(others) then
+    raise exception 'Another answer repeats the answer or another one.';
+  end if;
+  if sentence is not null and (char_length(sentence) > 300 or sentence !~ '_{3,}' or sentence ~ '_{3,}[^_].*_{3,}') then
+    raise exception 'The fill-in sentence needs exactly one ___ and at most 300 characters.';
+  end if;
+  if exists (select 1 from games.questions x where x.chapter_id = q.chapter_id and x.question_id <> q.question_id and x.status <> 'rejected'
+               and games.norm(x.question) = games.norm(qtext)) then
+    raise exception 'This chapter already has that question, waiting or approved.';
+  end if;
+  if (qtext, ans, others, sentence, wrong) is not distinct from (q.question, q.answer, q.also, q.fill, q.wrong_options) then
+    return to_jsonb(q) - 'reviewed_by';
+  end if;
+  insert into games.question_edits (question_id, edited_by, before, after) values (q.question_id, me,
+    jsonb_build_object('question', q.question, 'answer', q.answer, 'also', q.also, 'fill', q.fill, 'wrong_options', q.wrong_options),
+    jsonb_build_object('question', qtext, 'answer', ans, 'also', others, 'fill', sentence, 'wrong_options', wrong));
+  update games.questions x set question = qtext, answer = ans, also = others, fill = sentence, wrong_options = wrong, edited = true
+  where x.question_id = q.question_id returning * into q;
+  return to_jsonb(q) - 'reviewed_by';
+end $$;
+
 -- What each person on the team has decided: questions approved and rejected in the last 7 days and all time (what they hold now:
 -- a question moved back to waiting is no longer counted for anyone). Members first, then HoDs, then admins; the moderator is left
 -- out. HoDs and admins, for the Team page.
@@ -1329,7 +1395,7 @@ grant execute on function games.my_role(), games.catalog(), games.submit_batch(j
   games.bank(), games.my_waiting(), games.my_decided(text, timestamptz, text, int),
   games.hod_set_status(text[], text, text), games.admin_people(), games.admin_set_role(text, text), games.admin_remove(text),
   games.admin_list(), games.admin_save_chapters(jsonb), games.admin_topic_questions(text, int),
-  games.claim_batches(text, int, text[], int, boolean, text[]), games.release_batch(text), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity() to authenticated;
+  games.claim_batches(text, int, text[], int, boolean, text[]), games.release_batch(text), games.edit_question(text, text, text, text[], text, text[]), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity() to authenticated;
 
 -- ---------------------------------------------------------------- the moderator
 
@@ -1960,7 +2026,7 @@ begin
   select string_agg(p.oid::regprocedure::text, ', ') into bad from pg_proc p
   where p.pronamespace = 'games'::regnamespace and has_function_privilege('authenticated', p.oid, 'EXECUTE')
     and p.proname not in ('my_role', 'catalog', 'submit_batch', 'bank', 'my_waiting', 'my_decided', 'hod_set_status', 'admin_people', 'admin_set_role', 'admin_remove',
-                          'admin_list', 'admin_save_chapters', 'admin_topic_questions', 'claim_batches', 'claim_stats', 'claims_keepalive', 'release_claims', 'release_batch', 'team_activity');
+                          'admin_list', 'admin_save_chapters', 'admin_topic_questions', 'claim_batches', 'claim_stats', 'claims_keepalive', 'release_claims', 'release_batch', 'edit_question', 'team_activity');
   if bad is not null then raise exception 'Stopped: signed-in people could call %. Nothing was kept.', bad; end if;
   select string_agg(c.oid::regclass::text, ', ') into bad from pg_class c
   where c.relnamespace = 'games'::regnamespace and c.relkind = 'r'

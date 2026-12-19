@@ -92,7 +92,11 @@ export interface ReviewerDetails { board: string; grade: number; subjects: strin
  * hold nothing) the name of another board that has batches for them. */
 export interface ClaimResult { claimed: string[]; holding: string[]; nextBoard: string | null }
 /** A question in the bank. `id` is its question ID, such as CBSE10SCI01T02Q003 (chapter, topic 02, question 003). */
-export interface BankQuestion extends Row { id: string; batch: string; status: Status; note: string; reviewedAt: string | null }
+export interface BankQuestion extends Row { id: string; batch: string; status: Status; note: string; reviewedAt: string | null;
+  /** Changed on Approve questions before it was decided (Edit); how it was is kept in the database. */
+  edited?: boolean }
+/** What Edit on Approve questions can change in a waiting question. */
+export type QuestionEdit = Pick<Row, 'question' | 'answer' | 'also' | 'fill' | 'wrong_options'>;
 export interface Bank { batches: Batch[]; questions: BankQuestion[] }
 
 /** Approve, reject (with a reason) or move back to waiting, on the page's copy of the bank. */
