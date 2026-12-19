@@ -194,20 +194,20 @@ describe('installing it', () => {
     expect((await old.query<Json>(`select count(*)::int n from games.claims`)).rows[0].n).toBe(0);
   }, 60_000);
 
-  it('games_pending.sql takes the live database (as at 7 December) to exactly what install.sql makes today, says ok, and can be run again', async () => {
+  it('games_pending.sql takes the live database (as at 19 December) to exactly what install.sql makes today, says ok, and can be run again', async () => {
     const paste = readFileSync('supabase/games/games_pending.sql', 'utf8');
-    const asLive = readFileSync('supabase/games/archive/install_as_live_20261207.sql', 'utf8')
+    const asLive = readFileSync('supabase/games/archive/install_as_live_20261219.sql', 'utf8')
       .replace(`'games_install.moderator', '${MODERATOR}'`, "'games_install.moderator', 'mod@x.in'").replace("'games_install.dry_run', 'yes'", "'games_install.dry_run', 'no'");
     const live = await supabaseLike();
     await live.exec(asLive);
     const check = paste.slice(paste.indexOf('select', paste.indexOf('-- The check:')));
     const rows = async () => (await live.query<Json>(check)).rows.map((r) => `${r.what}: ${r.result}`);
-    const ok = ['column: ok', 'functions: ok', 'closed to signed-out: ok', 'holds last 2 minutes: ok'];
-    expect(await rows().catch(() => [])).not.toEqual(ok); // not there yet
+    // every row of the check says ok once it is run, and again on a second run (each new part adds its own rows)
+    const allOk = (r: string[]) => r.length > 0 && r.every((x) => x.endsWith(': ok'));
     await live.exec(paste);
-    expect(await rows()).toEqual(ok);
+    expect(allOk(await rows()), (await rows()).join(', ')).toBe(true);
     await live.exec(paste); // safe to run again
-    expect(await rows()).toEqual(ok);
+    expect(allOk(await rows())).toBe(true);
     // the same functions, word for word, and the same columns as a fresh install of today's install.sql
     const fresh = await supabaseLike();
     await fresh.exec(installable());

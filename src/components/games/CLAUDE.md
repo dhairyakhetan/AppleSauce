@@ -21,14 +21,16 @@ to, so anything changed there stays changed.
 
 ## SQL the live database still needs: ONE file, `supabase/games/games_pending.sql` (owner, 11 December 2026)
 
-The live database is as it was at Shikshaq commit 5be81d8 (7 December 2026): nothing written since has been run. **Every new database
-change goes into `games_pending.sql`** (a new numbered, dated part, and a line in its list at the top), never into a separate paste file,
-and the file is sent to the owner after every change to it. It stays one transaction, safe to run twice, games schema only, no row
-changed, with "The check" after `commit;` (every row ok). `database.test.ts` ("games_pending.sql takes the live database...") installs
-`archive/install_as_live_20261207.sql` (install.sql at 5be81d8), runs the file twice and requires every games function, word for word,
-every column and every grant to equal a fresh `install.sql`: so a change to `install.sql` that is not also in the pending file fails it.
-Once the owner says it has been run, start the file again empty (and replace the archived "as live" copy with the install.sql of that
-day). The older separate files are in `supabase/games/archive/` (do not run them).
+**Run on 19 December 2026 (owner):** the live database is now as `install.sql` was at AppleSauce 84f83514 (kept as
+`archive/install_as_live_20261219.sql`); the file that was run (Skip batch and Skip question, the from-memory flag, 2 minute holds) is
+`archive/games_pending_run_20261219.sql`, and `games_pending.sql` starts again with nothing in it. **Every new database change goes into
+`games_pending.sql`** (a new numbered, dated part, a line in its list at the top, and its own rows in "The check"), never into a separate
+paste file, and the file is sent to the owner after every change to it. It stays one transaction, safe to run twice, games schema only, no
+row changed, with "The check" after `commit;` (every row ok). `database.test.ts` ("games_pending.sql takes the live database...") installs
+the "as live" copy, runs the file twice and requires every check row to say ok and every games function, word for word, every column and
+every grant to equal a fresh `install.sql`: so a change to `install.sql` that is not also in the pending file fails it. Once the owner says it
+has been run, archive it as `archive/games_pending_run_<date>.sql`, start it again empty, and save that day's `install.sql` as
+`archive/install_as_live_<date>.sql` and point the test at it. The older separate files are in `supabase/games/archive/` (do not run them).
 
 ## The games team (`/games`)
 
