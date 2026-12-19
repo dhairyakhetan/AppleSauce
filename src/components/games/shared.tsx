@@ -19,12 +19,14 @@ export function ActionIcon({ done, children }: { done: boolean; children: ReactN
 }
 
 /** The rows as they will be stored, grouped under a heading for each chapter and topic. */
-export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, rowClass, games, problem, doubts, doubtsLabel = 'Please check', onClearDoubts, oneChapter = false }: {
+export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, side, rowClass, games, problem, doubts, doubtsLabel = 'Please check', onClearDoubts, oneChapter = false }: {
   rows: R[];
   /** A stable key per row, so rows that leave or arrive don't disturb the others. */
   keyOf?: (r: R, i: number) => string | number;
   /** Buttons or a note shown under a row (the HoD desk). */
   extra?: (r: R) => ReactNode;
+  /** Buttons for a row: on a wide screen in a column on its right, on the question's line; narrower, under its notes. */
+  side?: (r: R) => ReactNode;
   rowClass?: (r: R) => string;
   /** The games a row can go in (Write questions): the ones it is left out of show under it. */
   games?: (r: R, i: number) => string[];
@@ -89,7 +91,7 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, ro
     );
     out.push(
       <div
-        className={cn('animate-fade-slide-up grid grid-cols-[1.75rem_1fr] gap-x-2 gap-y-1 border-b border-border/70 py-2 transition-opacity duration-200 sm:grid-cols-[1.75rem_minmax(0,3fr)_minmax(0,2fr)_auto]',
+        className={cn('animate-fade-slide-up grid grid-cols-[1.75rem_1fr] gap-x-2 gap-y-1 border-b border-border/70 py-2 transition-opacity duration-200 sm:grid-cols-[1.75rem_minmax(0,3fr)_minmax(0,2fr)_auto]', side && 'lg:grid-cols-[1.75rem_minmax(0,3fr)_minmax(0,2fr)_auto_auto]',
           bad && 'border-l-4 pl-1', bad === 'error' && 'border-l-destructive', bad === 'warn' && 'border-l-brand', rowClass?.(r))}
         style={delay(shown++)}
         key={keyOf(r, i)}
@@ -137,6 +139,7 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, ro
             {onClearDoubts && clear}
           </div>
         )}
+        {side && <div className="col-span-full pl-9 sm:col-start-2 sm:pl-0 lg:col-span-1 lg:col-start-5 lg:row-start-1 lg:justify-self-end">{side(r)}</div>}
         {extra && <div className="col-span-full pl-9 sm:col-start-2 sm:pl-0">{extra(r)}</div>}
       </div>,
     );

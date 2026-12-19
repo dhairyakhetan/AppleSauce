@@ -23,7 +23,7 @@ to, so anything changed there stays changed.
 
 **Run on 19 December 2026 (owner):** the live database is now as `install.sql` was at AppleSauce 84f83514 (kept as
 `archive/install_as_live_20261219.sql`); the file that was run (Skip batch and Skip question, the from-memory flag, 2 minute holds) is
-`archive/games_pending_run_20261219.sql`, and `games_pending.sql` started again from it. **Waiting to be run:** part 1, Edit (19 December 2026). **Every new database change goes into
+`archive/games_pending_run_20261219.sql`, and `games_pending.sql` started again from it. **Waiting to be run:** part 1, Edit (19 December 2026). `games_pending_short.sql` is the same change with no comments (owner, 19 December 2026): either one, not both; `database.test.ts` runs both on the live copy and requires each to equal a fresh `install.sql`, so keep them in step. **Every new database change goes into
 `games_pending.sql`** (a new numbered, dated part, a line in its list at the top, and its own rows in "The check"), never into a separate
 paste file, and the file is sent to the owner after every change to it. It stays one transaction, safe to run twice, games schema only, no
 row changed, with "The check" after `commit;` (every row ok). `database.test.ts` ("games_pending.sql takes the live database...") installs
@@ -399,9 +399,11 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   question") after Skip. It opens the question's Q, A, Also, Fill and Wrong lines in a box (`EditQuestion.tsx`; Level and Source can't be
   changed there), checked as they are typed by the same `format`, `dbRefuses` and `doubts` as Write questions: a red error stops Save; amber
   problems (such as "No Fill: line", which a sent question may have) and the "Please check" notes show under it and go once fixed. Save sends `games.edit_question(id, question, answer, also,
-  fill, wrong)`, which refuses anyone but the person holding the batch (or an admin) and any question no longer waiting, checks the same
-  limits as `submit_batch` and a duplicate in the chapter, keeps the question as it was and as it became in `games.question_edits` (one row
-  per real change, no reads for anyone), and sets `games.questions.edited`. The question stays waiting, to be approved or rejected as usual,
+  fill, wrong)` (returns nothing), which refuses anyone but the person holding the batch (or an admin) and any question no longer waiting.
+  The table's own rules check the lengths, the counts and the Fill line (one message for a broken one); the function checks only what
+  they don't (each option or other answer at most 100 characters, once, never the answer: a second message) and turns the table's
+  duplicate refusal into "This chapter already has that question". It keeps the question as it was and as it became in
+  `games.question_edits` (no id or index: one row per real change, read only by an admin in the SQL editor), and sets `games.questions.edited`. The question stays waiting, to be approved or rejected as usual,
   and shows "Edited" (and "Edited before it was decided" under Approved and Rejected). The words are changed only by a person on purpose and
   the old ones are kept, which the owner accepted against "never reworded". Needs part 1 of `games_pending.sql`: until it is run `hasEdit()`
   (probing `edit_question` with an empty id) hides the button. Dummy mode has it (`fake api` `editQuestion`). Writers have no page that shows
@@ -421,3 +423,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   line under them; from `sm` all on one line, lined up with the question and its notes (the row's `extra` has no extra indent there).
   How it plays keeps Back, "1 of 4" and Next game in a bar stuck to the bottom of the popup while a tall puzzle scrolls, and the popup
   is at most 92% of the visible screen height (`dvh`). Checked with screenshots at 390 by 844 and 1366 by 860, every part and popup.
+- **Wide screens (19 December 2026, owner "use the horizontal space"):** from `lg` a question's buttons sit in a column on the right
+  of its row, on the question's line (`RowsTable` `side`; Approve's `rowButtons`), and what opens under it (Reject's reason, Edit, a
+  rejected question's reason) stays below (`extra`, `rowActions`). Below `lg` the buttons go under the notes as before. How it plays is
+  up to `max-w-4xl` from `lg`.

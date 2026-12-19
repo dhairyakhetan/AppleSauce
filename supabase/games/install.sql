@@ -1274,69 +1274,54 @@ begin
   return n;
 end $$;
 
--- Every edit made on Approve questions (games.edit_question): the question as it was and as it became, by whom and when. No
--- foreign key (it would add hidden triggers to games.questions); nothing reads it but an admin in the SQL editor.
+-- Every edit made on Approve questions: the question as it was and as it became, by whom and when. Only an admin in the SQL editor reads it.
 create table games.question_edits (
-  id bigint generated always as identity primary key,
   question_id text not null,
   edited_by text not null,
   edited_at timestamptz not null default now(),
   before jsonb not null,
   after jsonb not null
 );
-create index question_edits_question on games.question_edits (question_id, edited_at);
 
--- Edits a waiting question before it is decided (Edit on Approve questions): its question, answer, other answers, fill-in sentence and
--- wrong options, with the same checks as submit_batch. Only in a batch Get questions gave the caller (an admin: any waiting question).
--- The question as it was is kept in games.question_edits and the question is marked edited; nothing changes when nothing differs.
--- Returns the question as it is now. Everyone on the team.
-create function games.edit_question(p_id text, p_question text, p_answer text, p_also text[] default '{}', p_fill text default null, p_wrong text[] default '{}') returns jsonb
+-- Edit on Approve questions: changes a waiting question in a batch the caller holds (an admin: any waiting one) before it is decided.
+-- The table's own rules check lengths and the Fill line; this checks the options. Keeps how it was in games.question_edits.
+create function games.edit_question(p_id text, p_question text, p_answer text, p_also text[] default '{}', p_fill text default null, p_wrong text[] default '{}') returns void
 language plpgsql security definer set search_path = ''
 as $$
 declare
   me text := games.proven_email();
   q games.questions%rowtype;
-  qtext text := btrim(coalesce(p_question, ''));
   ans text := btrim(coalesce(p_answer, ''));
-  others text[] := coalesce((select array_agg(btrim(u.x) order by u.i) from unnest(coalesce(p_also, '{}')) with ordinality u(x, i) where btrim(u.x) <> ''), '{}');
-  wrong text[] := coalesce((select array_agg(btrim(u.x) order by u.i) from unnest(coalesce(p_wrong, '{}')) with ordinality u(x, i) where btrim(u.x) <> ''), '{}');
-  sentence text := nullif(btrim(coalesce(p_fill, '')), '');
+  others text[] := array(select btrim(x) from unnest(p_also) with ordinality u(x, i) where btrim(x) <> '' order by i);
+  wrong text[] := array(select btrim(x) from unnest(p_wrong) with ordinality u(x, i) where btrim(x) <> '' order by i);
+  was jsonb;
 begin
   if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
-  select * into q from games.questions x where x.question_id = p_id for update;
-  -- one message for all of these, so it says nothing about who holds what
+  select * into q from games.questions where question_id = p_id for update;
   if not found or q.status <> 'pending'
-     or (games.team_role() <> 'admin' and not exists (select 1 from games.claims c where c.batch_id = q.batch_id and c.reviewer = me)) then
+     or (games.team_role() <> 'admin' and not exists (select 1 from games.claims where batch_id = q.batch_id and reviewer = me)) then
     raise exception 'This question is not waiting in a batch you were given. Press Get questions.';
   end if;
-  if char_length(qtext) not between 1 and 300 then raise exception 'The question needs 1 to 300 characters.'; end if;
-  if char_length(ans) not between 1 and 100 then raise exception 'The answer needs 1 to 100 characters.'; end if;
-  if cardinality(wrong) > 5 then raise exception 'A question has at most 5 wrong options.'; end if;
-  if exists (select 1 from unnest(wrong) x where char_length(x) > 100) then raise exception 'A wrong option is longer than 100 characters.'; end if;
-  if exists (select 1 from unnest(wrong) x where games.norm(x) = games.norm(ans)) then raise exception 'A wrong option is the same as the answer.'; end if;
-  if (select count(distinct games.norm(x)) from unnest(wrong) x) <> cardinality(wrong) then raise exception 'The same wrong option is there twice.'; end if;
-  if cardinality(others) > 5 then raise exception 'A question has at most 5 other answers.'; end if;
-  if exists (select 1 from unnest(others) x where char_length(x) > 100) then raise exception 'Another answer is longer than 100 characters.'; end if;
-  if exists (select 1 from unnest(others) x where games.norm(x) = games.norm(ans))
-     or (select count(distinct games.norm(x)) from unnest(others) x) <> cardinality(others) then
-    raise exception 'Another answer repeats the answer or another one.';
+  if exists (select 1 from unnest(others || wrong) x where char_length(x) > 100 or games.norm(x) = games.norm(ans))
+     or (select count(distinct games.norm(x)) from unnest(others) x) <> cardinality(others)
+     or (select count(distinct games.norm(x)) from unnest(wrong) x) <> cardinality(wrong) then
+    raise exception 'Each other answer and wrong option needs at most 100 characters, once, and not the answer.';
   end if;
-  if sentence is not null and (char_length(sentence) > 300 or sentence !~ '_{3,}' or sentence ~ '_{3,}[^_].*_{3,}') then
-    raise exception 'The fill-in sentence needs exactly one ___ and at most 300 characters.';
+  was := jsonb_build_object('question', q.question, 'answer', q.answer, 'also', q.also, 'fill', q.fill, 'wrong_options', q.wrong_options);
+  update games.questions set question = btrim(coalesce(p_question, '')), answer = ans, also = others,
+    fill = nullif(btrim(coalesce(p_fill, '')), ''), wrong_options = wrong, edited = true
+  where question_id = p_id
+    and (question, answer, also, fill, wrong_options) is distinct from (btrim(coalesce(p_question, '')), ans, others, nullif(btrim(coalesce(p_fill, '')), ''), wrong)
+  returning * into q;
+  if found then
+    insert into games.question_edits (question_id, edited_by, before, after) values (p_id, me, was,
+      jsonb_build_object('question', q.question, 'answer', q.answer, 'also', q.also, 'fill', q.fill, 'wrong_options', q.wrong_options));
   end if;
-  if exists (select 1 from games.questions x where x.chapter_id = q.chapter_id and x.question_id <> q.question_id and x.status <> 'rejected'
-               and games.norm(x.question) = games.norm(qtext)) then
-    raise exception 'This chapter already has that question, waiting or approved.';
-  end if;
-  if (qtext, ans, others, sentence, wrong) is not distinct from (q.question, q.answer, q.also, q.fill, q.wrong_options) then
-    return to_jsonb(q) - 'reviewed_by';
-  end if;
-  insert into games.question_edits (question_id, edited_by, before, after) values (q.question_id, me,
-    jsonb_build_object('question', q.question, 'answer', q.answer, 'also', q.also, 'fill', q.fill, 'wrong_options', q.wrong_options),
-    jsonb_build_object('question', qtext, 'answer', ans, 'also', others, 'fill', sentence, 'wrong_options', wrong));
-  update games.questions x set question = qtext, answer = ans, also = others, fill = sentence, wrong_options = wrong, edited = true
-  where x.question_id = q.question_id returning * into q;
-  return to_jsonb(q) - 'reviewed_by';
+exception
+  when check_violation then
+    raise exception 'The question needs 1 to 300 characters, the answer 1 to 100, at most 5 other answers and 5 wrong options, and a Fill line with exactly one ___.';
+  when unique_violation then
+  raise exception 'This chapter already has that question, waiting or approved.';
 end $$;
 
 -- What each person on the team has decided: questions approved and rejected in the last 7 days and all time (what they hold now:

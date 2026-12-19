@@ -194,13 +194,13 @@ describe('installing it', () => {
     expect((await old.query<Json>(`select count(*)::int n from games.claims`)).rows[0].n).toBe(0);
   }, 60_000);
 
-  it('games_pending.sql takes the live database (as at 19 December) to exactly what install.sql makes today, says ok, and can be run again', async () => {
-    const paste = readFileSync('supabase/games/games_pending.sql', 'utf8');
+  it.each(['games_pending.sql', 'games_pending_short.sql'])('%s takes the live database (as at 19 December) to exactly what install.sql makes today, says ok, and can be run again', async (file) => {
+    const paste = readFileSync(`supabase/games/${file}`, 'utf8');
     const asLive = readFileSync('supabase/games/archive/install_as_live_20261219.sql', 'utf8')
       .replace(`'games_install.moderator', '${MODERATOR}'`, "'games_install.moderator', 'mod@x.in'").replace("'games_install.dry_run', 'yes'", "'games_install.dry_run', 'no'");
     const live = await supabaseLike();
     await live.exec(asLive);
-    const check = paste.slice(paste.indexOf('select', paste.indexOf('-- The check:')));
+    const check = paste.slice(paste.indexOf('select', paste.lastIndexOf('commit;')));
     const rows = async () => (await live.query<Json>(check)).rows.map((r) => `${r.what}: ${r.result}`);
     // every row of the check says ok once it is run, and again on a second run (each new part adds its own rows)
     const allOk = (r: string[]) => r.length > 0 && r.every((x) => x.endsWith(': ok'));
@@ -1093,10 +1093,8 @@ describe('Edit on Approve questions', () => {
     const [id, other] = r.question_ids;
     await admin(`insert into games.claims (batch_id, reviewer) values ($1, 'hod@x.in')`, [r.batch_id]);
     // the Fill sentence repeats the answer next to the gap: one word fixed
-    const done = (await edit('hod@x.in', id, 'Edit test the rusting one', 'Rusting', [], 'The slow change of iron in damp air is called ___.', ['Melting', 'Boiling'])).rows?.[0]?.r as Json;
-    expect(done.fill).toBe('The slow change of iron in damp air is called ___.');
-    expect(done.edited).toBe(true);
-    expect(done).not.toHaveProperty('reviewed_by');
+    expect((await edit('hod@x.in', id, 'Edit test the rusting one', 'Rusting', [], 'The slow change of iron in damp air is called ___.', ['Melting', 'Boiling'])).error).toBeUndefined();
+    expect(await admin('select fill, edited from games.questions where question_id = $1', [id])).toEqual([{ fill: 'The slow change of iron in damp air is called ___.', edited: true }]);
     const kept = await admin('select edited_by, before, after from games.question_edits where question_id = $1', [id]);
     expect(kept).toEqual([{ edited_by: 'hod@x.in', before: { question: 'Edit test the rusting one', answer: 'Rusting', also: [], fill: 'Iron rusting is called ___.', wrong_options: ['Melting', 'Boiling'] },
       after: { question: 'Edit test the rusting one', answer: 'Rusting', also: [], fill: 'The slow change of iron in damp air is called ___.', wrong_options: ['Melting', 'Boiling'] } }]);
@@ -1109,8 +1107,12 @@ describe('Edit on Approve questions', () => {
     // the same checks as a sent question
     refused(await edit('hod@x.in', id, '', 'Rusting'), /question needs 1 to 300/);
     refused(await edit('hod@x.in', id, 'Q', 'Rusting', [], 'No gap here.'), /exactly one ___/);
-    refused(await edit('hod@x.in', id, 'Q', 'Rusting', [], null, ['rusting']), /same as the answer/);
-    refused(await edit('hod@x.in', id, 'Q', 'Rusting', ['Rusting']), /repeats the answer/);
+    refused(await edit('hod@x.in', id, 'Q', 'Rusting', [], null, ['rusting']), /not the answer/);
+    refused(await edit('hod@x.in', id, 'Q', 'Rusting', ['Rusting']), /not the answer/);
+    refused(await edit('hod@x.in', id, 'Q', 'Rusting', [], null, ['Iron', 'iron']), /once/);
+    refused(await edit('hod@x.in', id, 'Q', 'Rusting', [], null, ['a', 'b', 'c', 'd', 'e', 'f']), /at most 5 other answers and 5 wrong options/);
+    // a refused edit changes nothing
+    expect(await admin('select question from games.questions where question_id = $1', [id])).toEqual([{ question: 'Edit test the rusting one' }]);
     refused(await edit('hod@x.in', id, 'Edit test the other one', 'Rusting'), /already has that question/);
     // only the person holding it (or an admin), only while it waits, and never someone off the team
     refused(await edit('hod2@x.in', id, 'Q', 'A'), /not waiting in a batch you were given/);

@@ -406,11 +406,11 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
       <Gamepad2 aria-hidden /> Games
     </button>
   );
-  const rowActions = (q: BankQuestion) => {
+  /** A question's buttons (beside it on a wide screen, under it narrower) and what opens under it (Reject's reason, Edit). */
+  const rowButtons = (q: BankQuestion) => {
     if (q.status === 'pending') {
       const asking = back?.where === q.id || editing === q.id;
       return (
-        <>
           <Reveal open={!asking}>
             {/* a phone: Approve and Reject share the width, the small buttons on a line under them; wider: one line */}
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pb-1" data-tour={q.id === firstRow ? 'row' : undefined}>
@@ -432,6 +432,19 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
               {q.edited && <span className="text-[12px] text-warm-meta">Edited</span>}
             </div>
           </Reveal>
+      );
+    }
+    return (
+      <div className="flex flex-wrap items-center gap-2 pb-1">
+        <button type="button" className={chip('quiet', 'w-fit')} onClick={() => act([q.id], 'pending')}>Move to waiting</button>
+        {gamesButton(q)}
+      </div>
+    );
+  };
+  const rowActions = (q: BankQuestion) => {
+    if (q.status === 'pending') {
+      return (
+        <>
           {whyBox(q.id, [q.id])}
           <Reveal open={editing === q.id}>
             {shownEditing === q.id && <EditQuestion q={q} others={waitingIn(q.batch)} onSave={(e) => saveEdit(q, e)} onCancel={() => setEditing(null)} />}
@@ -439,14 +452,11 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
         </>
       );
     }
+    if (q.status !== 'rejected' && !q.edited) return null;
     return (
       <div className="flex flex-col gap-2 pb-1">
         {q.status === 'rejected' && <p className="rounded-xl bg-brand-subtle px-3 py-2 text-[13px] text-foreground"><b>Rejected:</b> {q.note}</p>}
         {q.edited && <span className="text-[12px] text-warm-meta">Edited before it was decided</span>}
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={chip('quiet', 'w-fit')} onClick={() => act([q.id], 'pending')}>Move to waiting</button>
-          {gamesButton(q)}
-        </div>
       </div>
     );
   };
@@ -611,7 +621,7 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
                 )}
                 {whyBox(`batch:${b.id}`, qs.map((q) => q.id))}
                 <div className="rounded-2xl bg-card p-3 sm:p-4">
-                  <RowsTable rows={qs} keyOf={(q) => q.id} extra={rowActions} rowClass={rowClass} doubts={(q) => notesOf(q, qs)} onClearDoubts={(q) => clearNotes([q.id])} oneChapter={t.one} />
+                  <RowsTable rows={qs} keyOf={(q) => q.id} extra={rowActions} side={rowButtons} rowClass={rowClass} doubts={(q) => notesOf(q, qs)} onClearDoubts={(q) => clearNotes([q.id])} oneChapter={t.one} />
                 </div>
               </section>
             ); })}
@@ -623,7 +633,7 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
             {hint && <p className="px-1 text-[13px] text-warm-secondary">{hint}</p>}
             {shown.length ? (
               <section className="flex flex-col gap-3 rounded-[24px] bg-muted p-4 sm:p-6">
-                <ChapterList key={tab} questions={shown} batches={bank.batches} rowActions={rowActions} rowClass={rowClass}
+                <ChapterList key={tab} questions={shown} batches={bank.batches} rowActions={rowActions} rowButtons={rowButtons} rowClass={rowClass}
                   download={tab === 'approved' && canDownload ? { busy: downloading, run: downloadChapter } : undefined} />
                 {page && !page.done && (
                   <button type="button" className={btn('card', 'w-fit')} disabled={page.loading} onClick={() => loadMore(tab as Decided)}>{page.loading ? 'Loading…' : `Show older ${tab} questions`}</button>
@@ -734,10 +744,11 @@ const CHAPTERS_SHOWN = 10;
  * Approved or rejected questions, one row per chapter (board, class, subject and chapter), the chapter changed most
  * recently first. A row opens to its questions, and, for approved questions, to a download of that chapter.
  */
-function ChapterList({ questions, batches, rowActions, rowClass, download: dl }: {
+function ChapterList({ questions, batches, rowActions, rowButtons, rowClass, download: dl }: {
   questions: BankQuestion[];
   batches: Batch[];
   rowActions: (q: BankQuestion) => ReactNode;
+  rowButtons: (q: BankQuestion) => ReactNode;
   rowClass: (q: BankQuestion) => string;
   download?: { busy: boolean; run: (chapterId: string, csv: boolean) => void };
 }) {
@@ -781,7 +792,7 @@ function ChapterList({ questions, batches, rowActions, rowClass, download: dl }:
                       <button type="button" className={btn('card')} disabled={dl.busy} onClick={() => dl.run(q0.chapter_id!, false)}><Download aria-hidden /> JSON</button>
                     </div>
                   )}
-                  <RowsTable rows={[...qs].sort((x, y) => (x.topic_no ?? 0) - (y.topic_no ?? 0) || x.question_no - y.question_no)} keyOf={(q) => q.id} extra={rowActions} rowClass={rowClass} oneChapter />
+                  <RowsTable rows={[...qs].sort((x, y) => (x.topic_no ?? 0) - (y.topic_no ?? 0) || x.question_no - y.question_no)} keyOf={(q) => q.id} extra={rowActions} side={rowButtons} rowClass={rowClass} oneChapter />
                 </div>
               </Reveal>
             </li>

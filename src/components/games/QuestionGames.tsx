@@ -74,7 +74,7 @@ export function QuestionGames({ q, others, onClose }: { q: BankQuestion | null; 
   const shown = useLatch(q);
   return (
     <Dialog open={!!q} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="max-h-[92dvh] max-w-2xl overflow-y-auto rounded-2xl bg-muted">
+      <DialogContent className="max-h-[92dvh] max-w-2xl overflow-y-auto rounded-2xl bg-muted lg:max-w-4xl">
         <DialogTitle>How it plays</DialogTitle>
         <DialogDescription className="sr-only">This question in every game it can go in, one after another.</DialogDescription>
         {shown && <Body key={`${shown.id}|${shown.question}|${shown.answer}|${shown.fill}|${shown.wrong_options.join(';')}|${shown.also.join(';')}`} q={shown} others={others} />}
