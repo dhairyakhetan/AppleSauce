@@ -15,6 +15,7 @@ import {
   fmt,
   laneMotion,
   maxFlow,
+  ownerNumbers,
   questionsProgress,
   type Audience,
   type PipelineRoute as Route,
@@ -201,6 +202,21 @@ function DataAsOfLine({ route, nowMs }: { route: Route; nowMs: number }) {
   );
 }
 
+/** The owner's six numbers, above the route: on the computer, processed, ready to upload, uploaded, checked, live. */
+function OwnerNumbers({ route }: { route: Route }) {
+  return (
+    <dl className="mx-[18px] mb-4 grid grid-cols-2 gap-x-4 gap-y-4 rounded-2xl bg-muted px-4 py-4 sm:grid-cols-3 xl:grid-cols-6" data-owner-numbers>
+      {ownerNumbers(route).map((n) => (
+        <div key={n.id} className="flex min-w-0 flex-col" data-number={n.id}>
+          <dt className="text-[13px] font-semibold text-foreground">{n.label}</dt>
+          <dd className="text-[24px] font-bold leading-tight tabular-nums text-foreground">{n.count === null ? '?' : fmt(n.count)}</dd>
+          <dd className="mt-1 text-[12px] leading-[1.4] text-warm-secondary">{n.meaning}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function PipelineRouteView({
   route,
   status,
@@ -266,6 +282,7 @@ export function PipelineRouteView({
       ) : (
         <>
           <DataAsOfLine route={route} nowMs={now ?? Date.now()} />
+          <OwnerNumbers route={route} />
           <RouteList route={route} audience={audience} animate={animate} onShowRegistry={onShowRegistry} />
           <SidePiles route={route} animate={animate} />
           <ProgressStrip route={route} animate={animate} />

@@ -27,6 +27,22 @@ cannot settle goes to the HOD (`/hod`, Needs you) -> when nothing is open the pa
 Full map of states, screens and functions: `docs/PAPER_FLOW.md`. Every owner decision since 12 Nov 2026:
 `docs/DECISIONS.md`.
 
+**The paper numbers (owner, 20 Dec 2026).** When the owner asks how many papers are on the laptop, processed, ready to
+upload, uploaded, checked or live, use these meanings and no others: **processed** = the AI has split the paper into
+questions (a scan alone is not processed); **ready to upload** = processed, its pictures still wait for space;
+**uploaded** = words AND pictures are on the website; **checked** = only when an HOD agrees (a paper the students
+finished is "waiting for the HOD"), which puts it live in the same step; **live** = students can see it. One script counts
+them: in the papers folder, `pipeline\tools\paper_numbers.py`; with `--update` it also sends them to the pipeline page
+(`/hod/pipeline`, Admin System tab) and rewrites the table in that folder's `CLAUDE.md`, which holds today's numbers. Run it at the start of
+every session and after every job that moves papers (standing yes; there is no automatic job). On the page they are the
+six numbers of `ownerNumbers()` in `src/lib/pipeline-route.ts`; keep the two in step.
+
+**How space is freed and refilled (owner, 20 Dec 2026, standing yes, every session).** Two separate limits: words in the
+database (500 MB, loading stops at 480) and pictures in storage (stops at 940 MB). In this order: put finished papers on
+the HOD's Ready list; clear pictures nothing open needs; fill the room with the papers that have waited longest; send the
+numbers. Clearing a picture never removes a paper or a question. The steps and commands are in the papers folder's
+`CLAUDE.md`, "The space cycle".
+
 **How code moves.** `main` is the live site and moves **only by a pull request the owner says "merge" to** (ask
 every time, never merge on your own). One task, one worktree under `.claude/worktrees/<task>-<yyyymmdd>`, one
 branch, one pull request. A fresh worktree needs its own `npm ci` (do not share `node_modules`) and has no `.env`.

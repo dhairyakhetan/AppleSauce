@@ -20,6 +20,7 @@ import {
   laneMotion,
   maxFlow,
   normaliseRoute,
+  ownerNumbers,
   plural,
   questionsProgress,
   STALE_AFTER_MS,
@@ -196,6 +197,19 @@ describe('the stops', () => {
     const read = by('admin', normaliseRoute({ ...EXAMPLE_ROUTE_RAW, registry: { ...EXAMPLE_ROUTE_RAW.registry, swarm_read: undefined } })).read;
     expect(read.count).toBeNull();
     expect(read.figures?.map((f) => f.label)).toEqual(["OCR'd, waiting for the AI", "Still waiting to be OCR'd"]);
+  });
+
+  it('the owner\'s six numbers: processed is always ready to upload plus uploaded, and a missing number is "?", not 0', () => {
+    const raw = { ...EXAMPLE_ROUTE_RAW, open: { ...EXAMPLE_ROUTE_RAW.open, papers_by_pile: { ...EXAMPLE_ROUTE_RAW.open.papers_by_pile, none: 5 } } };
+    const r = normaliseRoute(raw);
+    const n = Object.fromEntries(ownerNumbers(r).map((x) => [x.id, x.count]));
+    expect(ownerNumbers(r).map((x) => x.id)).toEqual(['laptop', 'processed', 'readyToUpload', 'uploaded', 'checked', 'live']);
+    expect(n.processed).toBe(r.desk.papers);
+    expect(n.readyToUpload).toBe(5);
+    expect(n.uploaded).toBe(r.desk.papers - 5);
+    expect(n.checked).toBe(r.live?.onRoute);
+    expect(n.live).toBe(r.live?.total);
+    expect(ownerNumbers(normaliseRoute(UNSYNCED_ROUTE_RAW)).find((x) => x.id === 'laptop')?.count).toBeNull();
   });
 
   it('Pictures waiting counts papers with pictures queued, with the size, and the pictures not yet queued', () => {

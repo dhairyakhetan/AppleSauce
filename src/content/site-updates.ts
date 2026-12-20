@@ -3,6 +3,32 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-175",
+    pr: 175,
+    date: "2026-12-20",
+    title: "Pipeline page: six plain paper numbers",
+    summary: "The pipeline page now opens with six numbers that say where the papers stand, each with its meaning written under it.",
+    area: "hod",
+    audience: "hod",
+    features: [
+      {
+        title: "See where every paper stands at a glance",
+        body: "Six numbers sit at the top: on the computer, processed, ready to upload, uploaded, checked and live. A paper counts as checked only when an HOD has agreed and it has gone live.",
+        steps: [
+          "Open the HOD desk, then the pipeline page.",
+          "Read the six numbers at the top. The line under each one says what it counts.",
+          "Scroll down for the full route, stage by stage.",
+        ],
+        where: "HOD desk, Pipeline page, at the top",
+        cta: { label: "Open the pipeline page", to: "/hod/pipeline" },
+        mockup: { kind: "list", title: "The papers route", lines: ["Processed", "Ready to upload", "Uploaded"] },
+      },
+    ],
+    fixes: [
+      "The Pictures waiting stage used to say pictures go up only when someone says so. Now it says what really happens: they go up as space frees up, the longest waiting paper first.",
+    ],
+  },
+  {
     id: "pr-174",
     pr: 174,
     date: "2026-12-20",

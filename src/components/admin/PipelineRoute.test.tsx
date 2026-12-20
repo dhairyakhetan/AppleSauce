@@ -70,6 +70,12 @@ describe('the route with the example payload', () => {
     expect(html).toContain('data-stop="side-piles"');
   });
 
+  it('shows the six plain numbers above the route', () => {
+    expect(html).toContain('data-owner-numbers');
+    expect(html.indexOf('data-owner-numbers')).toBeLessThan(html.indexOf('data-stop="computer"'));
+    for (const word of ['Processed', 'Ready to upload', 'Uploaded', 'Checked', 'Live']) expect(t).toContain(word);
+  });
+
   it('labels the computer as the main computer, with the file count on it', () => {
     expect(t).toContain('PDFs saved on the main computer');
     expect(t).toMatch(/6,880\s+PDFs/);
