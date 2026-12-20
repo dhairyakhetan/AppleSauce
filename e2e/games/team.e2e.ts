@@ -57,7 +57,7 @@ test("Set target for team: a button opens it; an HoD sets questions or batches, 
   await form.getByRole('group', { name: 'Start everyone again from 0?' }).getByRole('button', { name: 'Yes, reset' }).click();
   await expect(form).toHaveCount(0);
   await expect(box.getByRole('status')).toContainText('Everyone starts again from 0');
-  await expect(box.getByRole('list', { name: 'How far each person is' }).getByText('0 of 2 questions')).toHaveCount(5);
+  await expect(box.getByRole('list', { name: 'How far each person is' }).getByText('0 of 2 questions')).toHaveCount(6); // the dummy page's past batches count no more either
 
   // on Approve questions: the person's own line, with its end day, which fills as they decide and keeps counting past the target
   await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Approve questions' }).click();

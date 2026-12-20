@@ -18,13 +18,36 @@ export const DUMMY_ME = { email: 'you@example.com', name: 'You (dummy)' };
 /** `demo`: one of the made-up starting questions. They never hold a topic: a file's own topics take its place (see `usedBy`). */
 interface FakeQuestion extends BankQuestion { teacherEmail: string; reviewedBy: string | null; demo?: boolean }
 interface FakeTarget { unit: TargetUnit; amount: number; period: TargetPeriod; startsAt: string; endsAt: string; setBy: string }
-interface State { team: Person[]; batches: Batch[]; questions: FakeQuestion[]; catalog: ListChapter[]; log: ListChange[]; target: FakeTarget | null }
+/** Dummy mode only: decisions the made-up people made before the page was opened, kept as counts and never as questions (so
+ * Try the games and the tabs are unchanged); they fill the Team page's target bars and its table. */
+interface PastDecision { by: string; batch: string; status: 'approved' | 'rejected'; at: string }
+interface State { team: Person[]; batches: Batch[]; questions: FakeQuestion[]; catalog: ListChapter[]; log: ListChange[]; target: FakeTarget | null; past: PastDecision[] }
 
 const MODERATOR = { email: 'asha.rao@example.com', name: 'Asha Rao' };
 const HOD = { email: 'vikram.singh@example.com', name: 'Vikram Singh' };
 const ROHAN = { email: 'rohan.mehta@example.com', name: 'Rohan Mehta' };
 const PRIYA = { email: 'priya.das@example.com', name: 'Priya Das' };
 const MEERA = { email: 'meera.iyer@example.com', name: 'Meera Iyer' };
+const KABIR = { email: 'kabir.shah@example.com', name: 'Kabir Shah' };
+
+/**
+ * Every case of the target in dummy mode (6 batches a week, started two days ago; each batch 5 questions, so a target of
+ * 30 questions shows the same): Rohan past it (8 of 6), Priya exactly on it (6 of 6), Meera part of the way (3 of 6) and
+ * Kabir, new this week, at 0. Each also has older batches from before the start, which count in the table's "all time".
+ */
+function pastDecisions(): PastDecision[] {
+  const plan: [email: string, inWindow: number, before: number][] = [[ROHAN.email, 8, 4], [PRIYA.email, 6, 2], [MEERA.email, 3, 1], [KABIR.email, 0, 0]];
+  const out: PastDecision[] = [];
+  for (const [by, inWindow, before] of plan) {
+    const who = by.split('@')[0];
+    for (let b = 0; b < inWindow + before; b++) {
+      // in the window: spread over the last 46 hours; before it: 8 days ago and earlier, outside the table's last 7 days
+      const at = b < inWindow ? hoursAgo(1 + (45 * b) / Math.max(1, inWindow - 1)) : hoursAgo(24 * (8 + 2 * (b - inWindow)));
+      for (let q = 0; q < 5; q++) out.push({ by, batch: `PAST-${who}-${b + 1}`, status: q === 4 && b % 2 ? 'rejected' : 'approved', at });
+    }
+  }
+  return out;
+}
 
 /** Approved: what "Try the games" plays with. Every question has each version the games use, as the prompt asks. */
 const APPROVED_HEAT = `Board: CBSE
@@ -854,6 +877,7 @@ function seed(sample: boolean): State {
       { ...ROHAN, role: 'member', moderator: false, added_at: hoursAgo(24 * 10), last_seen_at: hoursAgo(26), name: ROHAN.name },
       { ...PRIYA, role: 'member', moderator: false, added_at: hoursAgo(24 * 3), last_seen_at: null, name: PRIYA.name },
       { ...MEERA, role: 'member', moderator: false, added_at: hoursAgo(24 * 2), last_seen_at: hoursAgo(0.5), name: MEERA.name },
+      ...(sample ? [{ ...KABIR, role: 'member' as const, moderator: false, added_at: hoursAgo(20), last_seen_at: hoursAgo(19), name: KABIR.name }] : []),
       { ...DUMMY_ME, role: 'admin', moderator: false, added_at: hoursAgo(24 * 15), last_seen_at: hoursAgo(0.1) },
     ],
     batches: [],
@@ -862,6 +886,7 @@ function seed(sample: boolean): State {
     log: [{ at: hoursAgo(24 * 30), by: MODERATOR.name, action: 'add', detail: `Added ${list.length} chapters and ${list.reduce((n, c) => n + c.topics.length, 0)} topics.` }],
     // the dummy page starts with a target set two days ago (the tests start with none)
     target: sample ? { unit: 'batches', amount: 6, period: 'week', startsAt: hoursAgo(48), endsAt: new Date(Date.now() + 5 * 86_400_000).toISOString(), setBy: HOD.email } : null,
+    past: sample ? pastDecisions() : [],
   };
   const put = (text: string, who: { email: string; name: string }, sentAt: string, status: Status, reviewedAt: string | null, note = '', by = HOD.email) => {
     const ids = add(s, format(textOf(text)).rows, who, sentAt).ids;
@@ -1108,15 +1133,20 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
         .map((p) => ({ email: p.email, name: p.name, role: p.role, done: targetDone(p.email, t) })) : null,
     };
   };
+  /** Everything one person decided: the questions they hold decided now, and (dummy mode) what they decided before. */
+  const decisionsOf = (email: string): PastDecision[] => [
+    ...s.questions.filter((q) => q.reviewedBy === email && (q.status === 'approved' || q.status === 'rejected') && q.reviewedAt)
+      .map((q) => ({ by: email, batch: q.batch, status: q.status as 'approved' | 'rejected', at: q.reviewedAt! })),
+    ...s.past.filter((d) => d.by === email),
+  ];
   /** The target's count for one person, as games.target_done: questions decided between the start and the end; or batches with a
    * question they decided then and nothing of it left waiting, or that they no longer hold. */
   const targetDone = (email: string, t: FakeTarget) => {
     const from = new Date(t.startsAt).getTime();
     const to = new Date(t.endsAt).getTime();
-    const decided = s.questions.filter((q) => q.reviewedBy === email && (q.status === 'approved' || q.status === 'rejected') && q.reviewedAt
-      && new Date(q.reviewedAt).getTime() >= from && new Date(q.reviewedAt).getTime() < to);
+    const decided = decisionsOf(email).filter((d) => new Date(d.at).getTime() >= from && new Date(d.at).getTime() < to);
     if (t.unit === 'questions') return decided.length;
-    return new Set(decided.map((q) => q.batch).filter((b) => !s.questions.some((w) => w.batch === b && w.status === 'pending') || claims.get(b)?.reviewer !== email)).size;
+    return new Set(decided.map((d) => d.batch).filter((b) => !s.questions.some((w) => w.batch === b && w.status === 'pending') || claims.get(b)?.reviewer !== email)).size;
   };
   /** The list's helpers, as in the database (games.list_*). */
   const label = (c: ListChapter) => `Chapter ${c.chapter_no} (${c.board} class ${c.class} ${c.subject})`;
@@ -1475,9 +1505,9 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
       return s.team.filter((p) => !p.moderator)
         .sort((a, b) => rank[a.role] - rank[b.role] || (a.name ?? a.email).localeCompare(b.name ?? b.email))
         .map((p): TeamActivity => {
-          const mine = s.questions.filter((q) => q.reviewedBy === p.email);
+          const mine = decisionsOf(p.email);
           const count = (status: 'approved' | 'rejected', weekOnly: boolean) =>
-            mine.filter((q) => q.status === status && (!weekOnly || (q.reviewedAt && new Date(q.reviewedAt).getTime() > weekAgo))).length;
+            mine.filter((d) => d.status === status && (!weekOnly || new Date(d.at).getTime() > weekAgo)).length;
           return { email: p.email, name: p.name, role: p.role, moderator: p.moderator, approvedWeek: count('approved', true), rejectedWeek: count('rejected', true), approvedAll: count('approved', false), rejectedAll: count('rejected', false) };
         });
     },

@@ -296,6 +296,9 @@ export function Reveal({ open, children, className }: { open: boolean; children:
 export function FadeAway({ children, after = 6000, onGone, className }: { children: ReactNode; after?: number; onGone?: () => void; className?: string }) {
   const [stage, setStage] = useState<'shown' | 'fading' | 'closing' | 'gone'>('shown');
   const [held, setHeld] = useState(false);
+  // the gap its row or column keeps around it: taken away as it closes, so nothing is left where it was
+  const [pull, setPull] = useState<CSSProperties>({});
+  const el = useRef<HTMLDivElement>(null);
   const gone = useRef(onGone);
   gone.current = onGone;
   useEffect(() => {
@@ -308,10 +311,18 @@ export function FadeAway({ children, after = 6000, onGone, className }: { childr
     ];
     return () => t.forEach(clearTimeout);
   }, [after, held, stage]);
+  useLayoutEffect(() => {
+    const me = el.current;
+    if (stage !== 'closing' || !me?.parentElement) return;
+    const gap = parseFloat(getComputedStyle(me.parentElement).rowGap) || 0;
+    if (!gap) return;
+    // the gap above it when something is above, else the one below it
+    setPull(me.previousElementSibling ? { marginTop: -gap } : me.nextElementSibling ? { marginBottom: -gap } : {});
+  }, [stage]);
   if (stage === 'gone') return null;
   return (
-    <div data-fade-away={stage} onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}
-      className={cn('grid transition-[grid-template-rows,opacity] duration-[400ms] ease-out motion-reduce:transition-none', stage === 'closing' ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]', stage === 'shown' ? 'opacity-100' : 'opacity-0', className)}>
+    <div ref={el} data-fade-away={stage} onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} style={pull}
+      className={cn('grid transition-[grid-template-rows,opacity,margin] duration-[400ms] ease-out motion-reduce:transition-none', stage === 'closing' ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]', stage === 'shown' ? 'opacity-100' : 'opacity-0', className)}>
       <div className="min-h-0 overflow-hidden">{children}</div>
     </div>
   );

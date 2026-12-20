@@ -355,7 +355,10 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   everyone's for HoDs and admins), `games.set_target(unit, amount, period, ends_at, reset)` (keeps the start unless `reset`) and
   `games.clear_target()` (HoDs and admins), `games.target_done` (not callable). Part 3 of `games_pending.sql`; until it is run
   the section and the line don't show (`loadTarget` gives undefined). Dummy mode starts with 6 batches a week set by Vikram
-  Singh two days ago. Tests: "The team's target" in `database.test.ts`, `target.test.ts`, the target test in `team.e2e.ts`.
+  Singh two days ago, and every case of it (20 December 2026, owner): Rohan past it (8 of 6), Priya on it (6 of 6), Meera part way (3 of 6)
+  and Kabir Shah, a member only the dummy page has, at 0; each batch is 5 questions, so a target of 30 questions shows the same. These
+  are counts only (`pastDecisions`, `State.past`: never questions, so the tabs and Try the games are unchanged), in the target and in
+  Team's table, with older batches from 8 days back for its "all time"; Reset progress clears them like any other. Tests: "The team's target" in `database.test.ts`, `target.test.ts`, the target test in `team.e2e.ts`.
 - **Approve questions, the unslop pass (20 December 2026, owner: all but "less colour"):** the page is named once ("Games
   team" as the title, the part in the heading for screen readers only); the parts are text tabs with a line under the
   chosen one (`SlidingPill line`), unlike the pill tabs inside a part; the batch strip is one line ("1 batch to check · Get
@@ -374,7 +377,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   the white step card, its own boxes white. `btn('card')` and `chip('card')` carry a hairline, so they show on white and on muted.
 - **Messages in cards go by themselves (20 December 2026, owner: "the green popups that come in cards should fade out"):**
   `FadeAway` in `shared.tsx` holds a message 6 seconds (8 for Sent N questions and a finished game, 10 for "Your batches went
-  back"; longer while the pointer is on it), then it fades while what is below slides up, and is gone. Used by Team's and the
+  back"; longer while the pointer is on it), then it fades while what is below slides up, and is gone. It takes the gap of the row or column it sits in away with it as it closes (a negative margin the size of the gap, 20 December 2026, owner: "the cards fading shouldn't leave the gap"), so nothing jumps when it is removed. Used by Team's and the
   target's notes, Approve's notes, Write's "Sent N questions" (the Start a new batch button stays) and a game's finished card
   (New puzzle stays by the game tabs). Errors (red) stay until they are fixed.
 - **Browser tests:** `npm run e2e` (Playwright, `playwright.config.ts`, files in `e2e/games/*.e2e.ts`) starts the dev
