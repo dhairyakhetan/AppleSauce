@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { BulkAdd } from './BulkAdd';
 import { Popup } from './Popup';
-import { btn, chip, FIELD, plural, when } from './helpers';
+import { btn, CARD, chip, FIELD, plural, when } from './helpers';
 import { Picker, type PickerOption } from './Picker';
 import { Empty, Loading } from './shared';
 
@@ -294,15 +294,15 @@ function GroupEditor({ api, group, loaded, keepOpen, onDirty, onSaved }: {
         <Empty>No chapters for {groupName} yet. Add the first one below.</Empty>
       ) : (
         <Accordion.Root type="single" collapsible value={openChapter} onValueChange={(v) => { setOpenChapter(v); setOpenTopic(''); stopEditing(); }}
-          className="flex flex-col gap-2">
+          className={cn(CARD, 'flex flex-col divide-y divide-border overflow-hidden')}>
           {draft.map((c) => {
             const ch = chapterChanged(c);
             const live = liveTopics(c);
             const tone = c.deleted ? 'gone' : ch.added ? 'new' : ch.renamed !== null || ch.renumbered !== null || ch.topics ? 'changed' : 'none';
             return (
-              <Accordion.Item key={c.key} value={c.key} className={cn('rounded-[20px] bg-muted transition-[background-color,box-shadow,opacity] duration-150', TONE[tone])}>
+              <Accordion.Item key={c.key} value={c.key} className={cn('transition-[background-color,opacity] duration-150', ROW_TONE[tone])}>
                 <Accordion.Header className="flex">
-                  <Accordion.Trigger className="group flex min-h-14 w-full items-start gap-3 rounded-[20px] px-4 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-focus">
+                  <Accordion.Trigger className="group flex min-h-14 w-full items-start gap-3 px-4 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus">
                     <span className="min-w-0 flex-1">
                       <span className={cn('block text-[15px] font-semibold text-foreground', c.deleted && 'text-warm-meta line-through')}>
                         <span className="tabular-nums">{c.chapter_no}.</span> {c.name}
@@ -392,7 +392,7 @@ function GroupEditor({ api, group, loaded, keepOpen, onDirty, onSaved }: {
         </Accordion.Root>
       )}
 
-      <form className="flex flex-wrap items-center gap-2 rounded-[20px] bg-muted px-4 py-3" onSubmit={addOne}>
+      <form className={cn(CARD, 'flex flex-wrap items-center gap-2 px-4 py-3')} onSubmit={addOne}>
         <span className="text-[13px] font-semibold text-warm-secondary">Add a chapter to {groupName}:</span>
         <input aria-label="Number of the new chapter" inputMode="numeric" className={cn(SMALL, 'w-16')} placeholder={String(nextChapter)}
           value={newChapter.no} onChange={(e) => setNewChapter((n) => ({ ...n, no: e.target.value }))} />
@@ -420,7 +420,14 @@ function GroupEditor({ api, group, loaded, keepOpen, onDirty, onSaved }: {
   );
 }
 
-/** How a changed chapter or topic is marked in the list. */
+/** How a changed chapter is marked: its row in the one list card takes a tint (no ring, the rows share hairlines). */
+const ROW_TONE = {
+  none: '',
+  changed: 'bg-brand-subtle',
+  new: 'bg-mint',
+  gone: 'opacity-70',
+} as const;
+/** How a changed topic is marked inside its chapter. */
 const TONE = {
   none: '',
   changed: 'bg-brand-subtle ring-1 ring-brand/40',
@@ -465,7 +472,7 @@ function TopicItem({ value, open, quiet, topic, untopiced, actions, questions, o
   }, [open, value, onScrolledPast]);
 
   return (
-    <Accordion.Item ref={ref} value={value} className={cn('rounded-[14px] bg-card transition-[background-color,box-shadow,opacity] duration-150', TONE[tone])}>
+    <Accordion.Item ref={ref} value={value} className={cn('rounded-[14px] bg-muted transition-[background-color,box-shadow,opacity] duration-150', TONE[tone])}>
       <Accordion.Header className="flex">
         <Accordion.Trigger className="group flex min-h-12 w-full items-start gap-2 rounded-[14px] px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-focus">
           <span className="min-w-0 flex-1">

@@ -24,8 +24,8 @@ const TONES = {
   dark: 'bg-panel text-background',
   /** On a card. */
   quiet: 'bg-muted text-warm-prose hover:text-foreground',
-  /** On a muted surface. */
-  card: 'bg-card text-foreground',
+  /** A white button with a hairline, on a card or a muted surface. */
+  card: 'bg-card text-foreground ring-1 ring-border',
   danger: 'bg-destructive text-destructive-foreground',
   mint: 'bg-mint text-foreground',
   /** Approve and Reject: two solid fills of equal strength (green and red); under the pointer or the keyboard each gets brighter and richer. */
@@ -40,6 +40,9 @@ export const btn = (tone: keyof typeof TONES, extra?: string) => cn(BTN, TONES[t
 export const chip = (tone: keyof typeof TONES, extra?: string) => cn(BTN, 'min-h-9 px-3 text-[13px]', TONES[tone], extra);
 /** A text link that is a button. */
 export const LINKISH = 'tap-44 font-semibold text-brand-blue underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded';
+/** Every games page's card (20 December 2026, the Approve questions look on every page): white with a hairline, never a
+ * card inside a card; what sits inside it is plain or a muted step. */
+export const CARD = 'rounded-[24px] bg-card ring-1 ring-border';
 /** Text boxes on a muted surface. */
 export const FIELD = 'w-full rounded-xl bg-card px-3 text-base text-foreground placeholder:text-warm-label outline-none ring-1 ring-border focus-visible:ring-2 focus-visible:ring-focus sm:text-[15px]';
 

@@ -287,3 +287,32 @@ export function Reveal({ open, children, className }: { open: boolean; children:
   // nothing shifts when it settles
   return present ? <div ref={ref} className={cn('flow-root', className)}>{children}</div> : null;
 }
+
+/**
+ * A message that comes in a card ("Target set", "Sent 12 questions", "All words found") and goes by itself (20 December
+ * 2026, owner: "the green popups in cards should fade out"): it stays `after` ms to be read (longer while the pointer is
+ * on it), then fades while what is below slides up, and is gone. A new `key` brings it back. With less motion it simply goes.
+ */
+export function FadeAway({ children, after = 6000, onGone, className }: { children: ReactNode; after?: number; onGone?: () => void; className?: string }) {
+  const [stage, setStage] = useState<'shown' | 'fading' | 'closing' | 'gone'>('shown');
+  const [held, setHeld] = useState(false);
+  const gone = useRef(onGone);
+  gone.current = onGone;
+  useEffect(() => {
+    if (held || stage !== 'shown') return;
+    const calm = lessMotion();
+    const t = [
+      setTimeout(() => setStage('fading'), after),
+      setTimeout(() => setStage('closing'), after + (calm ? 0 : 400)),
+      setTimeout(() => { setStage('gone'); gone.current?.(); }, after + (calm ? 0 : 800)),
+    ];
+    return () => t.forEach(clearTimeout);
+  }, [after, held, stage]);
+  if (stage === 'gone') return null;
+  return (
+    <div data-fade-away={stage} onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}
+      className={cn('grid transition-[grid-template-rows,opacity] duration-[400ms] ease-out motion-reduce:transition-none', stage === 'closing' ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]', stage === 'shown' ? 'opacity-100' : 'opacity-0', className)}>
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  );
+}

@@ -18,10 +18,10 @@ import { DropOverlay, FilesPanel, Processing, Rejected } from './AttachFiles';
 import { ignoredRows } from '@/lib/games/merge';
 import { GamePreview } from './GamePreview';
 import { Guide } from './Guide';
-import { btn, chip, copyText, day, FIELD, GAME_NAMES, lineKind, LINKISH, plural, useLatch } from './helpers';
+import { btn, CARD, chip, copyText, day, FIELD, GAME_NAMES, lineKind, LINKISH, plural, useLatch } from './helpers';
 import { offerUndo } from './Undo';
 import { Picker } from './Picker';
-import { ActionIcon, Labelled, Reveal, RowsTable } from './shared';
+import { ActionIcon, FadeAway, Labelled, Reveal, RowsTable } from './shared';
 import './games.css';
 
 /* Write questions: people on the games team write questions in one format (a block per question: Q:, A:, Also:, Fill:,
@@ -36,7 +36,7 @@ const HINT: Record<DetailKey, string> = { board: 'CBSE', class: '10', subject: '
 const LINE_CHIPS = 12;
 const EXAMPLE_QUESTIONS = new Set(format(EXAMPLE).rows.map((r) => r.question.toLowerCase()));
 const motion = (): ScrollBehavior => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
-const SECTION = 'flex flex-col gap-4 rounded-[24px] bg-muted p-4 sm:p-6';
+const SECTION = cn(CARD, 'flex flex-col gap-4 p-4 sm:p-6');
 
 /**
  * Runs a change that replaces the text (Try an example, Clear) and keeps `el` where it was on screen, so the page
@@ -629,11 +629,13 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
   };
 
   const sentNote = sent && (
+          <FadeAway after={8000}>
             <p className={cn('animate-fade-slide-up rounded-2xl px-4 py-3 text-[14px] text-foreground', sent.sent ? 'bg-mint' : 'bg-brand-subtle')}>
               {sent.sent ? <>Sent {plural(sent.sent, 'question')} for approval. </> : 'Nothing new to send. '}
               {sent.already > 0 && <>{plural(sent.already, 'question was', 'questions were')} already sent, so {sent.already === 1 ? 'it was' : 'they were'} skipped. </>}
               {sent.sent > 0 && <Link className={LINKISH} to="/games/approve">Open Approve questions</Link>}
             </p>
+          </FadeAway>
   );
 
   return (
@@ -745,10 +747,10 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
               title="Removes the questions. The chapter lines stay.">Clear</button>
           </div>
 
-          <div className="flex flex-col gap-2 rounded-2xl bg-card p-4">
+          <div className="flex flex-col gap-2 rounded-2xl bg-muted p-4">
             <p className="text-[14px] text-warm-prose"><b className="text-foreground">Starting from notes?</b> Paste this prompt and your notes into ChatGPT, Gemini or Claude, then paste its reply into Questions.</p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <button type="button" className={btn('quiet', 'w-fit')} onClick={() => (promptChapter ? void copyPrompt(promptChapter) : setPicking(true))}>
+              <button type="button" className={btn('card', 'w-fit')} onClick={() => (promptChapter ? void copyPrompt(promptChapter) : setPicking(true))}>
                 <ActionIcon done={done === 'prompt'}><Copy /></ActionIcon>Copy chatbot prompt
               </button>
               {promptChapter && <span className="text-[13px] text-warm-secondary">For chapter {promptChapter.chapter_no}: {promptChapter.name}. <button type="button" className={LINKISH} onClick={() => setPicking(true)}>Another chapter</button></span>}
@@ -794,7 +796,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
           )}
           {notes.length > 0 && <ul className="flex list-disc flex-col gap-0.5 pl-5 text-[14px] text-warm-prose">{notes.map((n) => <li key={n}>{n}</li>)}</ul>}
 
-          <div ref={tableBox} className="rounded-2xl bg-card p-3 sm:p-4 lg:max-h-[640px] lg:overflow-y-auto lg:overscroll-contain">
+          <div ref={tableBox} className={cn('lg:max-h-[640px] lg:overflow-y-auto lg:overscroll-contain', !rows.length && 'rounded-2xl bg-muted')}>
             {rows.length ? (
               <RowsTable key={batch} rows={rows} problem={status} doubts={(r) => [...(r.forced ? [`Sent with --force. The checker said: ${r.forced.join(' ')}`] : []), ...doubts(r, rows)]} doubtsLabel="Sent with a note for the HoD"
                 games={(r) => usableIn({ id: String(r.line), question: r.question, answer: r.answer, also: r.also, fill: r.fill, wrong: r.wrong_options }).map((t) => GAME_NAMES[t])} />

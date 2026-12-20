@@ -4,10 +4,10 @@ import type { GamesApi } from '@/lib/games/api';
 import { looksLikeEmail } from '@/lib/email-shape';
 import { ROLE_NAMES, type GamesRole, type Person, type Target, type TeamActivity } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
-import { btn, chip } from './helpers';
+import { btn, CARD, chip } from './helpers';
 import { offerUndo } from './Undo';
 import { Picker, type PickerOption } from './Picker';
-import { Empty, Loading } from './shared';
+import { Empty, FadeAway, Loading } from './shared';
 import { TeamTarget } from './TeamTarget';
 
 /* The games team: who may open the games pages, and what they may do there. Only emails on this list get in; signing
@@ -28,7 +28,7 @@ function ActivityTable({ rows }: { rows: TeamActivity[] }) {
   const head = 'px-3 py-2 text-right text-[12px] font-semibold text-warm-secondary';
   const cell = 'px-3 py-2.5 text-right text-[14px] tabular-nums text-foreground';
   return (
-    <div className="overflow-x-auto rounded-2xl bg-muted">
+    <div className={cn(CARD, 'overflow-x-auto')}>
       <table className="w-full min-w-[520px] border-collapse">
         <caption className="sr-only">Questions each person has approved and rejected</caption>
         <thead>
@@ -135,7 +135,7 @@ export function Team({ api, me, canManage = true }: { api: GamesApi; me: string;
         A <b className="text-foreground">member</b> {ROLE_HINT.member}; an <b className="text-foreground">HoD</b> {ROLE_HINT.hod}; an <b className="text-foreground">admin</b> {ROLE_HINT.admin}.
       </p>
 
-      <section aria-labelledby="add-h" className="flex flex-col gap-3 rounded-[24px] bg-muted p-4 sm:p-6">
+      <section aria-labelledby="add-h" className={cn(CARD, 'flex flex-col gap-3 p-4 sm:p-6')}>
         <h2 id="add-h" className="text-[15px] font-semibold text-foreground">Add someone</h2>
         <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (email.trim()) void add(); }}>
           <label className="flex min-w-[220px] flex-1 flex-col gap-1">
@@ -149,24 +149,24 @@ export function Team({ api, me, canManage = true }: { api: GamesApi; me: string;
           </div>
           <button type="submit" className={btn('brand')} disabled={!email.trim() || busy}><UserPlus aria-hidden /> Add</button>
         </form>
-        {note && <p className="rounded-2xl bg-mint px-4 py-3 text-[14px] text-foreground" role="status">{note}</p>}
+        {note && <FadeAway key={note} onGone={() => setNote('')}><p className="rounded-2xl bg-mint px-4 py-3 text-[14px] text-foreground" role="status">{note}</p></FadeAway>}
         {error && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">{error}</p>}
       </section>
 
       <section aria-labelledby="team-h" className="flex flex-col gap-3">
         <h2 id="team-h" className="text-[15px] font-semibold text-foreground">On the games team</h2>
         {!people ? (error ? null : <Loading label="Loading the team" />) : !people.length ? <Empty>Nobody is on the games team yet.</Empty> : (
-          <ul className="flex flex-col gap-2">
+          <ul className={cn(CARD, 'flex flex-col divide-y divide-border overflow-hidden')}>
             {people.map((p) => {
               const locked = p.email === me.toLowerCase() || p.moderator;
               return (
-                <li key={p.email} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-muted px-4 py-3">
+                <li key={p.email} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0">
                     <p className="truncate text-[14px] font-semibold text-foreground">{p.name ?? p.email}</p>
                     {p.name && <p className="truncate text-[12px] text-warm-meta">{p.email}</p>}
                   </div>
                   {locked ? (
-                    <span className={cn('rounded-full px-3 py-1.5 text-[13px] font-semibold', p.role === 'admin' ? 'bg-brand-subtle text-brand-deep' : 'bg-card text-warm-secondary')}>
+                    <span className={cn('rounded-full px-3 py-1.5 text-[13px] font-semibold', p.role === 'admin' ? 'bg-brand-subtle text-brand-deep' : 'bg-muted text-warm-secondary')}>
                       {ROLE_NAMES[p.role]} ({p.email === me.toLowerCase() ? 'you' : 'moderator'})
                     </span>
                   ) : (

@@ -12,7 +12,7 @@ import { APPROVE_TOUR, Tour } from './Tour';
 import { cn } from '@/lib/utils';
 import { btn, chip, copyText, download, FIELD, lessMotion, LINKISH, plural, useEnter, useLatch, when } from './helpers';
 import { keepUndo, offerUndo } from './Undo';
-import { Empty, Loading, LoadFailed, Morph, Reveal, RowsTable, SlidingPill } from './shared';
+import { Empty, FadeAway, Loading, LoadFailed, Morph, Reveal, RowsTable, SlidingPill } from './shared';
 import { TargetLine } from './TargetBar';
 import { asText, doubts } from '@/lib/games/format';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -154,11 +154,6 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
   /** Nothing left on this board for their class and below: one popup, offering the other board that has some (`next`), or saying so. */
   const [finished, setFinished] = useState<{ board: string; next: string | null; d: ReviewerDetails } | null>(null);
   const shownFinished = useLatch(finished);
-  useEffect(() => {
-    if (!gotNote) return;
-    const t = window.setTimeout(() => setGotNote(''), 8000);
-    return () => window.clearTimeout(t);
-  }, [gotNote]);
   /** The batches went back because the page was left alone or closed: said until the person fetches again. */
   const [timedOut, setTimedOut] = useState(false);
   /** The first-time tour of the buttons, shown once the first batches are in. */
@@ -606,11 +601,13 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
         </button>
       </div>
 
-      {gotNote && <p className="rounded-2xl bg-card px-4 py-3 text-center text-[14px] text-foreground" role="status" aria-live="polite">{gotNote}</p>}
+      {gotNote && <FadeAway key={gotNote} onGone={() => setGotNote('')}><p className="rounded-2xl bg-card px-4 py-3 text-center text-[14px] text-foreground ring-1 ring-border" role="status" aria-live="polite">{gotNote}</p></FadeAway>}
       {timedOut && (
-        <p className="rounded-2xl bg-brand-subtle px-4 py-3 text-center text-[14px] text-foreground" role="status">
-          Your batches went back because the page was closed or left alone for a while. Press <b>Get questions</b> to fetch again. Questions you had already decided are kept.
-        </p>
+        <FadeAway after={10_000} onGone={() => setTimedOut(false)}>
+          <p className="rounded-2xl bg-brand-subtle px-4 py-3 text-center text-[14px] text-foreground" role="status">
+            Your batches went back because the page was closed or left alone for a while. Press <b>Get questions</b> to fetch again. Questions you had already decided are kept.
+          </p>
+        </FadeAway>
       )}
 
       <QuestionGames />

@@ -365,6 +365,18 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   numbered 1 to N through the batch (`RowsTable numberAll`); the level is quiet text ("Easy"), beside the answer on a phone;
   Also and Wrong options are small chips each (`Options`); the notes' text is dark with only the label in colour; the empty
   page is "Nothing to check yet", one line and Get questions. Each question's green Approve and red Reject stay as they were.
+- **The Approve look on every games page (20 December 2026, owner: "apply the general design changes of approve questions to
+  all games pages"):** every card is `CARD` in `helpers.ts` (white, a hairline, `rounded-[24px]`), never a card inside a card:
+  Write questions' four steps and the guide, Try the games' two boxes (the puzzle sits straight in its card), Team's target,
+  table, Add someone and the team list (one card, rows split by hairlines), and Chapters' list (one card, rows split by hairlines,
+  a changed or new chapter's row tinted), Add a chapter and Bulk add. What sits inside a card is plain or a muted step (`bg-muted`):
+  Starting from notes?, the files panel's counts and files, a chapter's topics. The small preview on Write is a muted box inside
+  the white step card, its own boxes white. `btn('card')` and `chip('card')` carry a hairline, so they show on white and on muted.
+- **Messages in cards go by themselves (20 December 2026, owner: "the green popups that come in cards should fade out"):**
+  `FadeAway` in `shared.tsx` holds a message 6 seconds (8 for Sent N questions and a finished game, 10 for "Your batches went
+  back"; longer while the pointer is on it), then it fades while what is below slides up, and is gone. Used by Team's and the
+  target's notes, Approve's notes, Write's "Sent N questions" (the Start a new batch button stays) and a game's finished card
+  (New puzzle stays by the game tabs). Errors (red) stay until they are fixed.
 - **Browser tests:** `npm run e2e` (Playwright, `playwright.config.ts`, files in `e2e/games/*.e2e.ts`) starts the dev
   server with the preview tools on and a placeholder Supabase address, and drives Write questions and Chapters in dummy
   mode: the autocorrect and its Undo, the dropdowns (typed in, and asking before a change clears questions), the merged

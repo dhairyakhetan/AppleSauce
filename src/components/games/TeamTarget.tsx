@@ -6,8 +6,8 @@ import { amountOf, dayOf, endFor, endOfDay, longDay, shortDay, timeLeft } from '
 import { cn } from '@/lib/utils';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Popup } from './Popup';
-import { btn, FIELD, useLatch } from './helpers';
-import { Morph } from './shared';
+import { btn, CARD, FIELD, useLatch } from './helpers';
+import { FadeAway, Morph } from './shared';
 import { TargetBar } from './TargetBar';
 
 /* "Set target for team" on the Team page (19 December 2026, owner): HoDs and admins give every person on the team the same
@@ -94,7 +94,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
   const passed = !!savedEnd && new Date(savedEnd).getTime() <= Date.now();
 
   return (
-    <section aria-labelledby="target-h" className="flex flex-col gap-4 rounded-[24px] bg-muted p-4 sm:p-6">
+    <section aria-labelledby="target-h" className={cn(CARD, 'flex flex-col gap-4 p-4 sm:p-6')}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h2 id="target-h" className="flex items-center gap-2 text-[15px] font-semibold text-foreground">
@@ -111,12 +111,12 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
         </button>
       </div>
 
-      {note && <p className="rounded-2xl bg-mint px-4 py-3 text-[14px] text-foreground" role="status">{note}</p>}
+      {note && <FadeAway key={note} onGone={() => setNote('')}><p className="rounded-2xl bg-mint px-4 py-3 text-[14px] text-foreground" role="status">{note}</p></FadeAway>}
 
       {target?.people && target.people.length > 0 && (
-        <ul className="flex flex-col gap-1 rounded-2xl bg-card p-2" aria-label="How far each person is">
+        <ul className="-mx-1 flex flex-col divide-y divide-border border-t border-border" aria-label="How far each person is">
           {target.people.map((p) => (
-            <li key={p.email} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-xl px-3 py-2 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+            <li key={p.email} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-1 py-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
               <div className="min-w-0">
                 <p className="truncate text-[14px] font-semibold text-foreground">{p.name ?? p.email}</p>
                 <p className="text-[12px] text-warm-meta">{ROLE_NAMES[p.role]}</p>

@@ -10,6 +10,7 @@ import { loose } from '@/lib/games/engine/shared';
 import type { WordSearch } from '@/lib/games/engine/wordsearch';
 import { cn } from '@/lib/utils';
 import { btn, chip, plural } from './helpers';
+import { FadeAway } from './shared';
 import './games.css';
 
 /* The five games, playable: matching (tap a question, then its answer), fill in the blank (type into the gap), multiple
@@ -46,11 +47,13 @@ function Progress({ done, total, children }: { done: number; total: number; chil
 
 function Solved({ text, onNext, compact }: { text: string; onNext: () => void; compact: boolean }) {
   return (
-    <div className="animate-fade-slide-up flex flex-wrap items-center gap-3 rounded-2xl bg-mint px-4 py-3" role="status">
-      <span className="grid size-8 place-items-center rounded-full bg-success text-card"><Check className="size-4" aria-hidden /></span>
-      <b className="flex-1 text-[15px] text-foreground">{text}</b>
-      <button type="button" className={btn('dark', compact ? 'min-h-9 text-[13px]' : undefined)} onClick={onNext}>{compact ? 'Another one' : 'Next puzzle'}</button>
-    </div>
+    <FadeAway after={8000}>
+      <div className="animate-fade-slide-up flex flex-wrap items-center gap-3 rounded-2xl bg-mint px-4 py-3" role="status">
+        <span className="grid size-8 place-items-center rounded-full bg-success text-card"><Check className="size-4" aria-hidden /></span>
+        <b className="flex-1 text-[15px] text-foreground">{text}</b>
+        <button type="button" className={btn('dark', compact ? 'min-h-9 text-[13px]' : undefined)} onClick={onNext}>{compact ? 'Another one' : 'Next puzzle'}</button>
+      </div>
+    </FadeAway>
   );
 }
 

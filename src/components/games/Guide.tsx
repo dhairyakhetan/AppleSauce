@@ -38,7 +38,7 @@ const CODE = 'rounded-md bg-muted px-1 py-0.5 font-mono text-[13px]';
 
 function Card({ title, span = 1, children }: { title: string; span?: 1 | 2 | 3; children: ReactNode }) {
   return (
-    <article className={cn('flex flex-col gap-2 rounded-2xl bg-card p-4 shadow-border sm:p-6', span === 2 && 'lg:col-span-2', span === 3 && 'lg:col-span-3')}>
+    <article className={cn('flex flex-col gap-2 rounded-[24px] bg-card p-4 ring-1 ring-border sm:p-6', span === 2 && 'lg:col-span-2', span === 3 && 'lg:col-span-3')}>
       <h3 className="text-[15px] font-semibold text-foreground">{title}</h3>
       {children}
     </article>

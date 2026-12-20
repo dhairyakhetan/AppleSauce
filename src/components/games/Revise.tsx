@@ -11,7 +11,7 @@ import type { BankQuestion } from '@/lib/games/rows';
 import { bySubject } from '@/lib/games/details';
 import { cn } from '@/lib/utils';
 import { GameView } from './GameView';
-import { chip, GAME_NAMES, plural, useEnter, whyNot } from './helpers';
+import { CARD, chip, GAME_NAMES, plural, useEnter, whyNot } from './helpers';
 import { Picker } from './Picker';
 import { SlidingPill } from './shared';
 
@@ -160,8 +160,10 @@ export function Revise({ questions, compact = false, written = false, heading, e
   );
   const pill = cn('rounded-full font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus', compact ? 'min-h-9 px-3 text-[12px]' : 'min-h-11 md:min-h-10 px-3.5 text-[13px]');
   const label = cn('font-semibold text-warm-secondary', compact ? 'text-[11px]' : 'text-[12px]');
-  // the small preview sits on a muted step card of Write questions, so its boxes are white there
-  const box = cn('flex flex-col rounded-[24px]', compact ? 'gap-3 bg-card p-3 sm:p-4' : 'gap-4 bg-muted p-4 sm:p-6');
+  // full size: white cards with a hairline (the look of every games page); the small preview sits inside Write questions'
+  // white step card, so its boxes are a muted step there, and what is inside a box takes the other surface
+  const box = cn('flex flex-col', compact ? 'gap-3 rounded-[20px] bg-muted p-3 sm:p-4' : cn(CARD, 'gap-4 p-4 sm:p-6'));
+  const inner = compact ? 'bg-card' : 'bg-muted';
 
   if (!chapter) return heading ? <div className="flex flex-col gap-3">{heading}</div> : null;
 
@@ -192,7 +194,7 @@ export function Revise({ questions, compact = false, written = false, heading, e
               <div className="flex flex-wrap gap-1" role="radiogroup" aria-labelledby={`${uid}-class`}>
                 {classes.map((n) => (
                   <button key={n} type="button" role="radio" aria-checked={n === chapter.cls} onClick={() => open(chapters.find((c) => c.cls === n && c.subject === chapter.subject) ?? chapters.find((c) => c.cls === n))}
-                    className={cn(pill, n === chapter.cls ? 'bg-panel text-background' : 'bg-card text-warm-secondary hover:text-foreground')}>Class {n}</button>
+                    className={cn(pill, n === chapter.cls ? 'bg-panel text-background' : cn(inner, 'text-warm-secondary hover:text-foreground'))}>Class {n}</button>
                 ))}
               </div>
             </div>
@@ -201,7 +203,7 @@ export function Revise({ questions, compact = false, written = false, heading, e
               <div className="flex flex-wrap gap-1" role="radiogroup" aria-labelledby={`${uid}-subject`}>
                 {subjects.map((s) => (
                   <button key={s} type="button" role="radio" aria-checked={s === chapter.subject} onClick={() => open(chapters.find((c) => c.cls === chapter.cls && c.subject === s))}
-                    className={cn(pill, s === chapter.subject ? 'bg-panel text-background' : 'bg-card text-warm-secondary hover:text-foreground')}>{s}</button>
+                    className={cn(pill, s === chapter.subject ? 'bg-panel text-background' : cn(inner, 'text-warm-secondary hover:text-foreground'))}>{s}</button>
                 ))}
               </div>
             </div>
@@ -216,7 +218,7 @@ export function Revise({ questions, compact = false, written = false, heading, e
                   <button type="button" aria-pressed={c.id === chapter.id} onClick={() => open(c)}
                     className={cn('flex h-full w-full flex-col items-start gap-0.5 rounded-2xl text-left transition-[background-color,transform] duration-150 active:scale-press-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
                       compact ? 'p-3' : 'p-4',
-                      c.id === chapter.id ? 'bg-panel text-background' : 'bg-card text-foreground shadow-border')}>
+                      c.id === chapter.id ? 'bg-panel text-background' : cn(inner, 'text-foreground'))}>
                     <span className={cn('text-[12px] font-semibold', c.id === chapter.id ? 'text-brand' : 'text-warm-meta')}>{c.no !== null ? `Chapter ${c.no}` : 'Chapter'}</span>
                     <b className={compact ? 'text-[14px]' : 'text-[15px]'}>{c.name || 'No name yet'}</b>
                     <span className={cn('text-[12px]', c.id === chapter.id ? 'text-background/70' : 'text-warm-secondary')}>{plural(c.topics.length, 'topic')} · {plural(c.questions.length, 'question')}</span>
@@ -236,7 +238,7 @@ export function Revise({ questions, compact = false, written = false, heading, e
             {chapter.topics.map((t) => (
               <label key={t.key} className={cn('flex cursor-pointer items-center gap-1.5 rounded-full font-semibold transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand',
                 compact ? 'min-h-9 px-3 text-[12px]' : 'min-h-11 md:min-h-10 px-3.5 text-[13px]',
-                chosen.includes(t.key) ? 'bg-brand-blue-subtle text-brand-blue-deep' : 'bg-card text-warm-secondary')}>
+                chosen.includes(t.key) ? 'bg-brand-blue-subtle text-brand-blue-deep' : cn(inner, 'text-warm-secondary'))}>
                 <input type="checkbox" className="sr-only" checked={chosen.includes(t.key)} onChange={() => toggle(t.key)} />
                 {t.no !== null && <b>{t.no}</b>} {t.name} <span className="font-normal opacity-90">({t.count})</span>
               </label>
@@ -249,8 +251,8 @@ export function Revise({ questions, compact = false, written = false, heading, e
       <section aria-label="Puzzle" className={box}>
         {/* one row: the games (scrolling sideways when they don't fit, on a phone) and New puzzle beside them */}
         <div className="flex items-center justify-between gap-2">
-          <div role="tablist" aria-label="Game" className="relative flex min-w-0 shrink items-center gap-1 overflow-x-auto overscroll-x-contain rounded-full bg-card p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {type && <SlidingPill active={type} className="bg-muted" />}
+          <div role="tablist" aria-label="Game" className={cn('relative flex min-w-0 shrink items-center gap-1 overflow-x-auto overscroll-x-contain rounded-full p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', inner)}>
+            {type && <SlidingPill active={type} className={compact ? 'bg-muted' : 'bg-card ring-1 ring-border'} />}
             {GAME_TYPES.map((t) => (
               <button key={t} type="button" role="tab" data-pill={t} aria-selected={t === type} aria-disabled={!games[t] || undefined} onClick={() => { if (games[t]) { setWant(t); setAsked(null); } else setAsked(t); }}
                 title={whyNot(t, items, !!games[t]) ?? undefined}
@@ -269,7 +271,7 @@ export function Revise({ questions, compact = false, written = false, heading, e
         <p role="status" className={cn('text-warm-secondary', compact ? 'text-[12px]' : 'text-[13px]', !(asked && !games[asked]) && 'sr-only')}>
           {asked && !games[asked] ? `${GAME_NAMES[asked]}: ${whyNot(asked, items, false)}` : ''}
         </p>
-        <div ref={gameBox} className={cn('rounded-2xl', compact ? '' : 'bg-card p-4 sm:p-6')}>
+        <div ref={gameBox}>
           {game ? <GameView key={`${type}|${seed}|${made}`} game={game} compact={compact} onNext={() => setRound((r) => r + 1)} />
             : <p className="py-6 text-center text-[14px] text-warm-secondary">These topics don't have enough questions for a puzzle yet. {written ? 'Add a few more.' : 'Pick more topics.'}</p>}
         </div>
