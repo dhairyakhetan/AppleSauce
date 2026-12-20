@@ -74,6 +74,7 @@ const BEAT_MS = 45_000;
 const IDLE_MS = 5 * 60_000;
 const TOUR_SEEN = 'games.approveTourSeen';
 const SKIPPED_QS = 'games.skippedQuestions';
+const SIZES_KEY = 'games.batchSizes';
 /** Small text buttons for the lesser actions (Copy batch, Skip batch, Skip on a question): no fill until pointed at. */
 /** The team's target as last read, with this person's own count, and what they have checked (`localStorage`), so the line
  * shows at once on the next visit while the new numbers load. */
@@ -150,11 +151,15 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
   const [target, setTarget] = useState<Target | null | undefined>(() => cached<Target>(TARGET_KEY));
   /** What this person has checked (always shown, target or not); kept in the browser the same way. */
   const [checked, setChecked] = useState<number | undefined>(() => { const n = cached<number>(CHECKED_KEY); return typeof n === 'number' ? n : undefined; });
-  /** Each batch's size when it was first shown, so its line can say how many of its questions are done. */
-  const sizes = useRef(new Map<string, number>());
+  /** Each batch's size when it was first shown, so its line can say how many of its questions are done (approved or
+   * rejected: a skipped question still counts as waiting). Kept for the tab, so a reload doesn't start the line again. */
+  const sizes = useRef<Record<string, number>>((() => { try { return JSON.parse(sessionStorage.getItem(SIZES_KEY) ?? '{}') as Record<string, number>; } catch { return {}; } })());
   const sizeOf = (id: string, now: number) => {
-    const n = Math.max(sizes.current.get(id) ?? 0, now);
-    sizes.current.set(id, n);
+    const n = Math.max(sizes.current[id] ?? 0, now);
+    if (n !== sizes.current[id]) {
+      sizes.current[id] = n;
+      try { sessionStorage.setItem(SIZES_KEY, JSON.stringify(sizes.current)); } catch { /* storage blocked: this visit only */ }
+    }
     return n;
   };
   /** Get questions was pressed before there were details: it goes on once they are saved. */
@@ -718,7 +723,8 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
                     </div>
                   )}
                 </div>
-                <BatchProgress done={sizeOf(b.id, qs.length) - qs.length} total={sizeOf(b.id, qs.length)} />
+                {(() => { const left = allWaiting.filter((q) => q.batch === b.id).length; const size = sizeOf(b.id, left);
+                  return <BatchProgress done={size - left} total={size} />; })()}
                 {skipAsk === b.id && (
                   <div role="group" aria-label="Skip this batch?" className="flex flex-wrap items-center gap-2 rounded-2xl bg-muted px-4 py-3 text-[14px] text-foreground">
                     <p className="min-w-0 flex-1">Skip this batch? It goes to someone else, and you won't be given it again for {SKIP_DAYS / 7} weeks.</p>

@@ -248,6 +248,13 @@ test('Skip question hides one question; Approve all leaves it out; once only ski
   await page.getByRole('menuitem', { name: 'Skip question' }).click();
   await expect(first).not.toContainText('Dummy: two answers');
   await expect(first.getByRole('button', { name: /^Approve all 14$/ })).toBeVisible();
+  // a skipped question is not done: the batch's line counts only what was approved or rejected, and the size is kept for a reload
+  await expect(first.getByTestId('batch-progress')).toHaveText('0 of 15 done');
+  await first.getByRole('button', { name: 'Approve', exact: true }).first().click();
+  await expect(first.getByTestId('batch-progress')).toHaveText('1 of 15 done');
+  // (dummy mode forgets its batches on a reload, so the kept size is read from the tab's storage)
+  expect(Object.values(await page.evaluate(() => JSON.parse(sessionStorage.getItem('games.batchSizes') ?? '{}')))).toContain(15);
+  await expect(first.getByRole('button', { name: /^Approve all 13$/ })).toBeVisible();
   await approveFirst(page); // approves the 13, never the skipped one
   await expect(batches(page)).toHaveCount(2);
   // a batch where every question is skipped goes back at once
