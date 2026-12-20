@@ -1,19 +1,6 @@
--- Shikshaq games: everything the live database has not had yet. Paste it all into the Supabase SQL editor and press Run.
--- Take a backup first. Games schema only, no row changed, one transaction, safe to run twice. The site works before it is run.
--- The live database is as on 19 December 2026 (archive/install_as_live_20261219.sql).
---
--- What is in it:
---   1. 19 December 2026: Edit on Approve questions. Until it is run the Edit button stays hidden.
---   2. 19 December 2026: how many questions each chapter has (approved and waiting, not rejected), for the Chapter list on
---      Write questions. Until it is run that list counts only the approved ones.
---
--- At the end the check shows two rows: each should say ok.
-
+-- Games: Edit on Approve questions, and each chapter's question count. Backup first, paste all, Run. Both rows should say ok.
 begin;
-
--- 1. (19 December 2026) Edit on Approve questions: an `edited` mark on each question, the edit history, and the function.
 alter table games.questions add column if not exists edited boolean not null default false;
-
 create table if not exists games.question_edits (
   question_id text not null,
   edited_by text not null,
@@ -23,7 +10,6 @@ create table if not exists games.question_edits (
 );
 alter table games.question_edits enable row level security;
 revoke all on games.question_edits from public, anon, authenticated;
-
 create or replace function games.edit_question(p_id text, p_question text, p_answer text, p_also text[] default '{}', p_fill text default null, p_wrong text[] default '{}') returns void
 language plpgsql security definer set search_path = ''
 as $$
@@ -64,9 +50,6 @@ exception
 end $$;
 revoke execute on function games.edit_question(text, text, text, text[], text, text[]) from public, anon, authenticated;
 grant execute on function games.edit_question(text, text, text, text[], text, text[]) to authenticated;
-
--- 2. (19 December 2026) The list of chapters says how many questions each chapter has, approved and waiting (rejected
--- ones left out), shown as "N questions" in the Chapter list on Write questions.
 create or replace function games.catalog() returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
 begin
@@ -83,10 +66,7 @@ begin
     from games.chapters c
   ), '[]');
 end $$;
-
 commit;
-
--- The check: two rows, each should say ok.
 select 'edit' as what, case when to_regprocedure('games.edit_question(text,text,text,text[],text,text[])') is not null
   and has_function_privilege('authenticated', 'games.edit_question(text,text,text,text[],text,text[])', 'EXECUTE')
   and not has_table_privilege('authenticated', 'games.question_edits', 'SELECT')

@@ -23,8 +23,8 @@ to, so anything changed there stays changed.
 
 **Run on 19 December 2026 (owner):** the live database is now as `install.sql` was at AppleSauce 84f83514 (kept as
 `archive/install_as_live_20261219.sql`); the file that was run (Skip batch and Skip question, the from-memory flag, 2 minute holds) is
-`archive/games_pending_run_20261219.sql`, and `games_pending.sql` started again from it. **Waiting to be run:** part 1, Edit, and part 2, each chapter's question count in `catalog()` (both 19 December 2026). `games_pending_short.sql` is the same change with no comments (owner, 19 December 2026): either one, not both; `database.test.ts` runs both on the live copy and requires each to equal a fresh `install.sql`, so keep them in step. **Every new database change goes into
-`games_pending.sql`** (a new numbered, dated part, a line in its list at the top, and its own rows in "The check"), never into a separate
+`archive/games_pending_run_20261219.sql`, and `games_pending.sql` started again from it. **Waiting to be run:** part 1, Edit, and part 2, each chapter's question count in `catalog()` (both 19 December 2026). It is ONE short file with no comments (owner, 19 December 2026: the shorter version became `games_pending.sql` and the long one with comments was dropped; no `games_pending_short.sql`): one line at the top says what is in it, then `begin;` ... `commit;` and the check rows. **Every new database change goes into
+`games_pending.sql`** (added to its one-line summary at the top, and its own rows in the check), never into a separate
 paste file, and the file is sent to the owner after every change to it. It stays one transaction, safe to run twice, games schema only, no
 row changed, with "The check" after `commit;` (every row ok). `database.test.ts` ("games_pending.sql takes the live database...") installs
 the "as live" copy, runs the file twice and requires every check row to say ok and every games function, word for word, every column and

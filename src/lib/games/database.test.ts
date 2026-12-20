@@ -194,7 +194,7 @@ describe('installing it', () => {
     expect((await old.query<Json>(`select count(*)::int n from games.claims`)).rows[0].n).toBe(0);
   }, 60_000);
 
-  it.each(['games_pending.sql', 'games_pending_short.sql'])('%s takes the live database (as at 19 December) to exactly what install.sql makes today, says ok, and can be run again', async (file) => {
+  it.each(['games_pending.sql'])('%s takes the live database (as at 19 December) to exactly what install.sql makes today, says ok, and can be run again', async (file) => {
     const paste = readFileSync(`supabase/games/${file}`, 'utf8');
     const asLive = readFileSync('supabase/games/archive/install_as_live_20261219.sql', 'utf8')
       .replace(`'games_install.moderator', '${MODERATOR}'`, "'games_install.moderator', 'mod@x.in'").replace("'games_install.dry_run', 'yes'", "'games_install.dry_run', 'no'");
