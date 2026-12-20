@@ -1,11 +1,11 @@
 import { Fragment, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowDown, Check, ChevronDown, Copy, Send, Trash2, X } from 'lucide-react';
+import { ArrowDown, Check, Copy, Send, Trash2 } from 'lucide-react';
 import type { GamesApi, SendResult } from '@/lib/games/api';
 import { bySubject, checkBoard, checkClass, checkDetail, checkSubject, DETAIL_KEYS, detailLine, LABEL, parseNumbered, readDetails, readMeta, standardDetail, writeDetail, type DetailKey } from '@/lib/games/details';
 import { chaptersFor, checkList, isOpen, sameName } from '@/lib/games/catalog';
 import { usableIn } from '@/lib/games/engine';
-import { asText, doubts, EXAMPLE, format, lineLevels, missing, problemsByRow, visibleIssues, type Issue } from '@/lib/games/format';
+import { doubts, EXAMPLE, format, lineLevels, missing, problemsByRow, visibleIssues, type Issue } from '@/lib/games/format';
 import { chatbotPrompt, fixPrompt } from '@/lib/games/prompt';
 import { tidyText } from '@/lib/games/tidy';
 import { type Attached, describe as describeFile, describeAll, fingerprint, fixFilesPrompt, joinFiles, readDropped, chapterCounts, vetFiles } from '@/lib/games/subject-files';
@@ -18,10 +18,10 @@ import { DropOverlay, FilesPanel, Processing, Rejected } from './AttachFiles';
 import { ignoredRows } from '@/lib/games/merge';
 import { GamePreview } from './GamePreview';
 import { Guide } from './Guide';
-import { btn, CARD, chip, copyText, day, FIELD, GAME_NAMES, lineKind, LINKISH, plural, useLatch } from './helpers';
+import { btn, CARD, chip, copyText, FIELD, GAME_NAMES, lineKind, LINKISH, plural, useLatch } from './helpers';
 import { offerUndo } from './Undo';
 import { Picker } from './Picker';
-import { ActionIcon, FadeAway, Labelled, Reveal, RowsTable } from './shared';
+import { ActionIcon, FadeAway, Labelled, RowsTable } from './shared';
 import './games.css';
 
 /* Write questions: people on the games team write questions in one format (a block per question: Q:, A:, Also:, Fill:,

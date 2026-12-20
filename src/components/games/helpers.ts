@@ -11,11 +11,8 @@ import { cn } from '@/lib/utils';
    games' names with what each one needs. */
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-/** "9 Oct, 4:05 pm". */
 /** "20 Nov, 03:27": the British way, as every games page writes dates (owner, 20 December 2026). */
 export const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-/** "9 Oct 2026". */
-export const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** Pill buttons, as on the HOD desk and the checker. One `brand` button per screen: the main action. */
 const BTN =
@@ -230,10 +227,11 @@ export function useSmoothLayout(root: HTMLElement | null) {
 /**
  * A row or table that scrolls sideways (the game tabs, Team's table on a phone) fades out at an edge that has more
  * beyond it, so it is plain there is more to see (owner, 20 December 2026). Put the ref on the scrolling element and
- * the returned style on it too.
+ * the returned style on it too (or pass the element's own ref).
  */
-export function useEdgeFade<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
+export function useEdgeFade<T extends HTMLElement>(given?: RefObject<T>) {
+  const own = useRef<T>(null);
+  const ref = given ?? own;
   const [edge, setEdge] = useState({ left: false, right: false });
   useEffect(() => {
     const el = ref.current;
@@ -247,8 +245,8 @@ export function useEdgeFade<T extends HTMLElement>() {
     el.addEventListener('scroll', measure, { passive: true });
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    if (el.firstElementChild) ro.observe(el.firstElementChild);
     return () => { el.removeEventListener('scroll', measure); ro.disconnect(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the ref is the same object for the component's life
   }, []);
   const mask = edge.left || edge.right
     ? `linear-gradient(to right, ${edge.left ? 'transparent, #000 28px' : '#000, #000'}, ${edge.right ? '#000 calc(100% - 28px), transparent' : '#000'})`

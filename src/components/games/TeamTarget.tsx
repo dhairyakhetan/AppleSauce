@@ -197,7 +197,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
                         <button type="button" className={btn('card')} disabled={busy} onClick={() => setAsking('reset')}>
                           <RotateCcw aria-hidden /> Reset progress
                         </button>
-                        <button type="button" className={btn('quiet', 'bg-transparent text-destructive hover:text-destructive')} disabled={busy}
+                        <button type="button" className={btn('quiet', 'bg-transparent text-destructive ring-0 hover:text-destructive')} disabled={busy}
                           onClick={() => setAsking('remove')}>Remove target</button>
                       </>
                     )}

@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { BentoPanel, BentoStack } from '@/components/layout/PageContainer';
 import { ApproveQuestions } from '@/components/games/ApproveQuestions';
 import { Chapters } from '@/components/games/Chapters';
-import { btn, useEnter, useLatch, useSmoothLayout } from '@/components/games/helpers';
+import { btn, useEdgeFade, useEnter, useLatch, useSmoothLayout } from '@/components/games/helpers';
 import { LoadFailed, SlidingPill } from '@/components/games/shared';
 import { Team } from '@/components/games/Team';
 import { TryGames } from '@/components/games/TryGames';
@@ -185,6 +185,8 @@ export function GamesPage({ api, dummy = false, banner, me }: {
   const here = part && r && GAMES_PARTS.find((x) => x.key === part)!.may(r) ? part : null;
   /** The parts row scrolls sideways on a phone: keep the part on screen in view (sideways only, the page never moves). */
   const partsRow = useRef<HTMLElement>(null);
+  // on a phone the row scrolls sideways and fades at an edge with more beyond it, like the game tabs
+  const partsFade = useEdgeFade(partsRow);
   useEffect(() => {
     const row = partsRow.current;
     const on = row?.querySelector<HTMLElement>('[aria-current="page"]');
@@ -266,7 +268,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
         <h1 className="pb-1 text-lg font-semibold text-foreground sm:pb-2.5">Games team<span className="sr-only">: {label}</span></h1>
         {/* the parts are text tabs with a line under the chosen one, unlike the pill tabs inside a part; one row on every
             screen: on a phone it scrolls sideways, with the part on screen kept in view */}
-        <nav aria-label="Games team" ref={partsRow} className="relative -mb-px flex max-w-full items-center overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <nav aria-label="Games team" ref={partsRow} style={partsFade.style} className="relative -mb-px flex max-w-full items-center overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {here && <SlidingPill active={here} line className="rounded-full bg-foreground" />}
           {GAMES_PARTS.filter((x) => x.may(r)).map((x) => {
             return (

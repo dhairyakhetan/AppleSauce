@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { MAX_ALSO, MAX_ANSWER_WORDS, MAX_OPTIONS, MAX_PER_CHAPTER, MAX_PER_TOPIC, MIN_OPTIONS } from '@/lib/games/format';
 import { cn } from '@/lib/utils';
-import { lineKind } from './helpers';
+import { btn, lineKind } from './helpers';
 import { Coloured, Reveal } from './shared';
 import './games.css';
 
@@ -60,7 +60,7 @@ export function Guide() {
     <section id="guide" tabIndex={-1} aria-labelledby="guide-h" className="scroll-mt-24 outline-none">
       <h2 id="guide-h">
         <button type="button" aria-expanded={open} aria-controls="guide-body" onClick={() => setOpen((o) => !o)}
-          className="tap-44 inline-flex min-h-11 items-center gap-2 rounded-full bg-card px-4 text-[14px] font-semibold text-foreground ring-1 ring-border transition-transform duration-150 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+          className={cn(btn('card'), 'gap-2')}>
           How to write your questions
           <ChevronDown aria-hidden className={cn('size-4 text-warm-meta transition-transform duration-200 motion-reduce:transition-none', open && 'rotate-180')} />
         </button>
