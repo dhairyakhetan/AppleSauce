@@ -133,15 +133,15 @@ test('a popup opens out of the button that opened it, and closes back into it', 
   await expect(dialog).toHaveCount(0);
 });
 
-test('every games popup opens the same way: out of its button', async ({ page }) => {
-  // Write questions' popups: Try an example (over your own questions), then Full screen on the example's games
+test('every games popup opens the same way: out of its button; a yes or no question slides in', async ({ page }) => {
+  // Write questions' popups: Try an example (over your own questions) asks, then Full screen on the example's games
   const box = await writePage(page);
   await box.fill('Board: CBSE\nClass: 10\nSubject: Science\n\nQ: What is rust?\nA: Iron oxide\n');
   const anim = (d: Locator) => d.evaluate((el) => getComputedStyle(el).animationName);
   await page.getByRole('button', { name: 'Try an example' }).click();
   const ask = page.getByRole('dialog', { name: 'Replace your questions with the example?' });
   await expect(ask).toBeVisible();
-  expect(await anim(ask)).toBe('games-pop-in');
+  expect(await anim(ask)).toBe('overlay-modal-in');
   await ask.getByRole('button', { name: 'Replace with the example' }).click();
   await expect(ask).toHaveCount(0);
   await page.getByRole('button', { name: 'Full screen' }).click();

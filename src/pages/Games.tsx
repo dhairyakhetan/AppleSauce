@@ -285,7 +285,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
       ))}
 
       <Dialog open={leaving !== null} onOpenChange={(o) => { if (!o) setLeaving(null); }}>
-        <Popup className="max-w-md rounded-2xl bg-card">
+        <Popup from="slide" className="max-w-md rounded-2xl bg-card">
           <DialogTitle className="pr-8">Do you want to close this page?</DialogTitle>
           <DialogDescription>
             You dropped {said?.n === 1 ? '1 file' : `${said?.n ?? 0} files`} on Write questions. If you leave, {said?.n === 1 ? 'it is' : 'they are'} removed and you will need to drop {said?.n === 1 ? 'it' : 'them'} again.

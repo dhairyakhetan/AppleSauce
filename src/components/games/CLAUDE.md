@@ -329,24 +329,30 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   adding thousands of lines (about 41 s for 50 files of 300 questions, 1.7 s without it, measured in the dev build). Warnings: a chapter of the list missing, two subjects in one
   file, the same subject twice. Samples: `tools/games-check/samples/CBSE10CAP.txt` (clean: Class 10 Computer Applications, 3 chapters) and
   `CBSE10MMD.txt` (Class 10 Multimedia, 4 mistakes on purpose). Tests: `subject-files.test.ts`, `e2e/games/attach.e2e.ts`.
-- **Undo is ONE bar along the bottom (`Undo.tsx`, 19 December 2026, owner: "better undo ui"),** not a pile of toasts where
-  only the front one could be pressed. `offerUndo(what, restore, kept?)` puts a change on it; the latest shows with Undo,
-  earlier ones wait behind it ("2 more") and Undo goes back one at a time, latest first, each within its own 7 seconds (a
-  line along the bar's foot runs down). Keyboard focus on the bar stops the time; the pointer never does (a bar that turns
-  up under a resting pointer would never go). The cross closes it, keeping every change. `kept` runs once a change can no
-  longer be undone; `keepUndo(id)` ends one early. `<UndoBar />` sits once on the games page. Tests: `getquestions.e2e.ts`
-  ("one Undo bar"), `attach.e2e.ts`.
+- **Undo is ONE bar along the bottom, for the last change only (`Undo.tsx`; one bar since 19 December 2026, the last change
+  only since 20 December 2026, owner: "just undo the last change, no need to keep the rest").** `offerUndo(what, restore, kept?)`
+  puts a change on it and keeps the one before for good at once (its `kept` runs): approving the next question ends the last
+  one's Undo. No "N more" and no stack. Each Undo lasts 4 seconds (`UNDO_MS`; a line along the bar's foot runs down). Only
+  keyboard focus on the bar stops the time (`:focus-visible`): a click never does, and Undo and the cross let go of the focus,
+  as a bar that stopped after a click and never went felt broken. The cross closes it, keeping the change. `keepUndo(id)` ends
+  one early. `<UndoBar />` sits once on the games page. Tests: `getquestions.e2e.ts` ("one Undo bar, for the last change
+  only"), `attach.e2e.ts`.
 
 - **The team's target (20 December 2026, owner):** at the top of Team (HoDs and admins), "Set target for team"
-  (`TeamTarget.tsx`): a number, batches or questions (one button, "click to change"), and an end: 7 days, 1 month or Pick a
-  date (a date box to type in). Save target keeps everyone's count; **Reset progress** (asks first) starts every count again
-  from now, and a 7 day or 1 month target runs again from today (the weekly reset); Remove target (asks first) takes it away.
-  Everyone on the team gets the same target; under the form each person's bar (`TargetBar`), the moderator left out. On
-  Approve's Waiting tab each person sees their own line, "Your target · 5 days left" and "2 of 6 batches", read again a
-  moment after each decision and each time Approve comes back on screen (`active`). A question counts once approved or
-  rejected after the start and before the end; a batch once a question in it was decided then and nothing of it is left
-  waiting, or it went back (Skip batch, Return all, the 5 minute hold). One row, `games.target`; `games.target()` (anyone on the
-  team: their own count, and everyone's for HoDs and admins), `games.set_target(unit, amount, period, ends_at, reset)` and
+  (`TeamTarget.tsx`): the target now ("6 batches each · ends Saturday 27 December · 5 days left · set by ...") and a **Set
+  target** button (Change target once one is set) that opens a popup with the form: a number, batches or questions (one button,
+  "click to change"), and an end: 7 days, 1 month or Pick a date (a date box to type in), with the day it would end written
+  under it ("Ends Saturday 27 December", `endFor` in `lib/games/target.ts`, worked out as the database does). **Save target keeps
+  everyone's count** whatever the new number (so a count can pass the target: "8 of 6 batches", never capped); **Reset progress**
+  starts every count again from now, and a 7 day or 1 month target runs again from today (the weekly reset); Remove target takes
+  it away. Reset and Remove ask first inside the popup (a step that changes in place, `Morph`: "Yes, reset" / "Yes, remove it" /
+  "Keep it"). Dates are written the British way with the day of the week (`shortDay`, `longDay`, `en-GB`). Everyone on the team
+  gets the same target; under it each person's bar (`TargetBar`), the moderator left out. On Approve's Waiting tab each person
+  sees their own line, "Your target · ends Sat 27 Dec · 5 days left" and "2 of 6 batches", read again a moment after each
+  decision and each time Approve comes back on screen (`active`). A question counts once approved or rejected after the start
+  and before the end; a batch once a question in it was decided then and nothing of it is left waiting, or it went back (Skip
+  batch, Return all, the 5 minute hold). One row, `games.target`; `games.target()` (anyone on the team: their own count, and
+  everyone's for HoDs and admins), `games.set_target(unit, amount, period, ends_at, reset)` (keeps the start unless `reset`) and
   `games.clear_target()` (HoDs and admins), `games.target_done` (not callable). Part 3 of `games_pending.sql`; until it is run
   the section and the line don't show (`loadTarget` gives undefined). Dummy mode starts with 6 batches a week set by Vikram
   Singh two days ago. Tests: "The team's target" in `database.test.ts`, `target.test.ts`, the target test in `team.e2e.ts`.
@@ -389,6 +395,11 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   itself (the first-visit Details: `from="here"`) grows in where it is; so does the tour's card (`games-pop-here`), which also glides
   from step to step with its ring. One motion for all (`games-pop-in` 320ms, `games-pop-out` 220ms, in `games.css`); with less motion
   the site's plain fade. Tests: the popup tests at the end of `e2e/games/motion.e2e.ts` (measured at the first and last frame).
+  **Except a yes or no question (20 December 2026, owner):** a popup that only asks (`Popup from="slide"`: Drop your changes?,
+  Clear your questions for the new chapter?, Replace your questions with the example?, There are errors in the questions, Do you
+  want to close this page?, No more ISC questions) does not grow out of its button: it rises a little and fades in, the site's
+  own dialog motion (`overlay-modal-in`). Work popups (Your details, the flagged box, How it plays, See how it plays, the chapter
+  picker, Set target) still open out of their button.
 - **Questions and answers are never reworded.** Only a bullet or number before
   a label, Markdown bold around it, quotes or bold around a whole part, and
   extra spaces are removed.

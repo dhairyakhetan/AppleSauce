@@ -25,7 +25,7 @@ export const amountOf = (n: number, unit: TargetUnit) => `${n} ${n === 1 ? (unit
 export const daysLeft = (t: Pick<Target, 'endsAt'>, now = Date.now()) => Math.max(0, Math.ceil((new Date(t.endsAt).getTime() - now) / DAY));
 
 /** "Sat 27 Dec". */
-export const shortDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+export const shortDay = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 
 /** How long is left, in words: "5 days left", "1 day left", "Ended Sat 27 Dec". */
 export function timeLeft(t: Pick<Target, 'endsAt'>, now = Date.now()): string {
@@ -36,3 +36,20 @@ export function timeLeft(t: Pick<Target, 'endsAt'>, now = Date.now()): string {
 
 /** A count against the target, from 0 to 1, for a bar. */
 export const share = (done: number, amount: number) => (amount > 0 ? Math.min(1, done / amount) : 0);
+
+/** When a target would end, as the database works it out (games.set_target): 7 days or a month on from its start (a month
+ * from 31 January is 28 February, as in Postgres), or the end of the day typed. Null for a date not yet typed. */
+export function endFor(period: Target['period'], start: string | number, typed = ''): string | null {
+  if (period === 'date') return endOfDay(typed);
+  const d = new Date(start);
+  if (period === 'week') return new Date(d.getTime() + 7 * DAY).toISOString();
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + 1);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, last));
+  return d.toISOString();
+}
+
+/** "Saturday 27 December": the end of a target in full words, the day of the week first. */
+export const longDay = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });

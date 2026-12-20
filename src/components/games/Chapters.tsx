@@ -114,7 +114,7 @@ export function Chapters({ api, onChanged }: { api: GamesApi; onChanged: () => v
       {list && <BulkAdd api={api} list={chapters} blocked={dirty > 0} onSaved={saved} />}
 
       <Dialog open={!!asking?.open} onOpenChange={(o) => { if (!o) setAsking((a) => a && { ...a, open: false }); }}>
-        <Popup className="max-w-md rounded-2xl bg-card">
+        <Popup from="slide" className="max-w-md rounded-2xl bg-card">
           <DialogTitle className="pr-8">Drop your {asking?.changes === 1 ? 'change' : 'changes'}?</DialogTitle>
           <DialogDescription>
             {asking?.changes === 1 ? '1 change' : `${asking?.changes ?? 0} changes`} to {asking && `${asking.from.board} class ${asking.from.class} ${asking.from.subject}`} {asking?.changes === 1 ? 'is' : 'are'} not saved yet.

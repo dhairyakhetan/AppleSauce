@@ -1,6 +1,6 @@
 import { Check } from 'lucide-react';
 import type { Target, TargetUnit } from '@/lib/games/rows';
-import { amountOf, share, timeLeft } from '@/lib/games/target';
+import { amountOf, share, shortDay, timeLeft } from '@/lib/games/target';
 import { cn } from '@/lib/utils';
 
 /** How far one person is: a thin bar that fills in the brand colour (green once reached) and "2 of 6 batches". */
@@ -29,7 +29,8 @@ export function TargetLine({ target }: { target: Target | null | undefined }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1" data-testid="my-target">
       <p className="text-[13px] font-semibold text-foreground">
-        {reached ? 'Target reached' : ended ? 'Last target' : 'Your target'} <span className="font-normal text-warm-meta">· {timeLeft(target)}</span>
+        {reached ? 'Target reached' : ended ? 'Last target' : 'Your target'}{' '}
+        <span className="font-normal text-warm-meta">· {ended ? timeLeft(target) : `ends ${shortDay(target.endsAt)} · ${timeLeft(target)}`}</span>
       </p>
       <TargetBar done={target.mine} amount={target.amount} unit={target.unit} className="min-w-[12rem] flex-1 sm:max-w-md" />
     </div>

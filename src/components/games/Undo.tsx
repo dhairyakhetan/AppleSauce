@@ -7,14 +7,14 @@ import { useLatch } from './helpers';
 import './games.css';
 
 /*
- * Undo on the games pages: ONE bar along the bottom, never a pile of messages (19 December 2026, owner: "better undo ui").
- * It shows the latest change with its Undo. Changes made one after another wait behind it ("2 more"): pressing Undo takes
- * back the latest, and the one before it shows, each within its own few seconds. The time stops while the keyboard is on
- * the bar (never for the pointer: a bar that turns up under a resting pointer would never go); the line along its foot
- * shows how long is left. The cross closes it, keeping every change.
+ * Undo on the games pages: ONE bar along the bottom, for the LAST change only (20 December 2026, owner: "just undo the last
+ * change, no need to keep the rest"). A new change takes the bar over: the one before it is kept for good and its Undo goes
+ * (approving the next question ends the last one's Undo). The time stops only while the keyboard is on the bar (a click on
+ * it never stops it: a bar that stayed after a click felt broken); the line along its foot shows how long is left. The
+ * cross closes it, keeping the change.
  */
 
-export const UNDO_MS = 7000;
+export const UNDO_MS = 4000;
 
 interface Entry {
   id: number;
@@ -56,10 +56,12 @@ function expire() {
 }
 
 /** "Undo" for a few seconds after an action, instead of asking "are you sure?". `kept` runs once it can no longer be
- * undone. Gives back an id for `keepUndo`. */
+ * undone. Gives back an id for `keepUndo`. A change already on the bar is kept at once: only the last can be undone. */
 export function offerUndo(what: string, restore: () => void, kept?: () => void): number {
   const id = nextId++;
-  set({ entries: [...state.entries, { id, what, restore, kept, until: Date.now() + UNDO_MS }] });
+  const before = state.entries;
+  set({ entries: [{ id, what, restore, kept, until: Date.now() + UNDO_MS }], paused: false });
+  for (const e of before) e.kept?.();
   return id;
 }
 
@@ -74,7 +76,7 @@ export function keepUndo(id: number) {
 function undoLatest() {
   const e = state.entries.at(-1);
   if (!e) return;
-  set({ entries: state.entries.slice(0, -1) });
+  set({ entries: [], paused: false });
   e.restore();
 }
 
@@ -103,7 +105,6 @@ export function UndoBar() {
   const top = entries.at(-1);
   // the last change stays written on the bar while it slides away
   const shown = useLatch(top);
-  const more = entries.length - 1;
   // where the site's own messages sit: clear of the bottom nav on a phone
   const chromeless = useIsChromelessRoute();
   const wide = useMediaQuery('(min-width: 1024px)');
@@ -116,7 +117,7 @@ export function UndoBar() {
         data-undo-bar
         data-state={top ? 'open' : 'closed'}
         aria-hidden={!top || undefined}
-        onFocus={() => pause(true)}
+        onFocus={(e) => { if ((e.target as HTMLElement).matches(':focus-visible')) pause(true); }}
         onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) pause(false); }}
         className={cn(
           'relative flex w-[356px] max-w-[calc(100vw_-_24px)] items-center gap-2 overflow-hidden rounded-[20px] bg-panel py-2 pl-4 pr-2 text-[14px] font-semibold text-[#FCFAF7] shadow-popover',
@@ -127,15 +128,10 @@ export function UndoBar() {
         <p role="status" className="min-w-0 flex-1 py-1.5">
           <span key={shown?.id} className="block animate-[games-undo-in_200ms_cubic-bezier(0.23,1,0.32,1)] motion-reduce:animate-none">{shown ? `${shown.what}.` : ''}</span>
         </p>
-        {more > 0 && (
-          <span className="shrink-0 rounded-full bg-white/[0.12] px-2 py-0.5 text-[12px] font-bold" title={`Undo goes back one change at a time: ${more} more after this one`}>
-            {more} more
-          </span>
-        )}
-        <button type="button" tabIndex={tab} onClick={undoLatest} className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white/[0.12] px-3 text-[13px] font-bold active:scale-press-small">
+        <button type="button" tabIndex={tab} onClick={(e) => { e.currentTarget.blur(); undoLatest(); }} className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white/[0.12] px-3 text-[13px] font-bold active:scale-press-small">
           <Undo2 className="size-4" aria-hidden /> Undo
         </button>
-        <button type="button" tabIndex={tab} onClick={closeAll} aria-label="Close, keeping the changes" className="grid size-9 shrink-0 place-items-center rounded-full text-[#FCFAF7]/70 hover:bg-white/[0.12] active:scale-press-small">
+        <button type="button" tabIndex={tab} onClick={(e) => { e.currentTarget.blur(); closeAll(); }} aria-label="Close, keeping the changes" className="grid size-9 shrink-0 place-items-center rounded-full text-[#FCFAF7]/70 hover:bg-white/[0.12] active:scale-press-small">
           <X className="size-4" aria-hidden />
         </button>
         {top && <TimeLeft key={top.id} until={top.until} paused={paused} />}
@@ -144,8 +140,8 @@ export function UndoBar() {
   );
 }
 
-/** The line along the bar's foot: how long the change shown can still be undone. It starts part way along for an earlier
- * change that shows again after an Undo, and stops while the bar is paused (its end moves on by as much). */
+/** The line along the bar's foot: how long the change shown can still be undone. It stops while the bar is paused (its end
+ * moves on by as much). */
 function TimeLeft({ until, paused }: { until: number; paused: boolean }) {
   const [gone] = useState(() => UNDO_MS - Math.max(0, until - Date.now()));
   return (

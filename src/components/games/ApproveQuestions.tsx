@@ -627,7 +627,7 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
 
       {/* nothing left on this board for their class and below: go to the board that has some, or leave it there (it grows in) */}
       <Dialog open={!!finished} onOpenChange={(o) => { if (!o) setFinished(null); }}>
-        <Popup className="max-w-sm rounded-2xl bg-card text-center">
+        <Popup from="slide" className="max-w-sm rounded-2xl bg-card text-center">
           <div aria-hidden className="mx-auto grid size-14 place-items-center rounded-full bg-mint-solid text-[#06210F]"><Check className="size-7" strokeWidth={2.5} /></div>
           <DialogTitle className="pr-0 text-xl">No more {shownFinished?.board} questions</DialogTitle>
           <DialogDescription>For Class {shownFinished?.d.grade} and below.{shownFinished?.next ? '' : ' Try again later.'}</DialogDescription>

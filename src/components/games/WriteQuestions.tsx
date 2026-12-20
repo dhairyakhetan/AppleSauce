@@ -834,7 +834,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
           {sendError && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">Couldn't send: {sendError}</p>}
         </form>
         <Dialog open={!!askChange} onOpenChange={(o) => { if (!o) setAskChange(null); }}>
-          <Popup className="max-w-md rounded-2xl bg-card">
+          <Popup from="slide" className="max-w-md rounded-2xl bg-card">
             <DialogTitle>Clear your questions for the new {shownChange ? LABEL[shownChange.k].toLowerCase() : 'chapter'}?</DialogTitle>
             <DialogDescription>
               The Questions box has {plural(changeSays?.n ?? 0, 'question')} for {changeSays?.chapter ? `Chapter ${changeSays.chapter}` : 'the details chosen now'}. Clear {changeSays?.n === 1 ? 'it' : 'them'} to start on the new one, or keep {changeSays?.n === 1 ? 'it' : 'them'} under the new details. Clearing can be undone for a few seconds.
@@ -847,7 +847,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
           </Popup>
         </Dialog>
         <Dialog open={askExample} onOpenChange={setAskExample}>
-          <Popup className="max-w-md rounded-2xl bg-card">
+          <Popup from="slide" className="max-w-md rounded-2xl bg-card">
             <DialogTitle>Replace your questions with the example?</DialogTitle>
             <DialogDescription>
               The {plural(exampleSays ?? 0, 'question')} in the Questions box will be replaced by the example. You can undo it for a few seconds afterwards.
@@ -859,7 +859,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
           </Popup>
         </Dialog>
         <Dialog open={stopped} onOpenChange={setStopped}>
-          <Popup className="max-w-lg rounded-2xl bg-card">
+          <Popup from="slide" className="max-w-lg rounded-2xl bg-card">
             <DialogTitle>There are errors in the questions</DialogTitle>
             <DialogDescription>
               {stoppedSays?.broken ? `${stoppedSays.broken} of ${plural(stoppedSays.mine, 'question')} can't be sent as ${stoppedSays.broken === 1 ? 'it is' : 'they are'}` : 'Some lines can\'t be read'}

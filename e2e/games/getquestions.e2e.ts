@@ -94,10 +94,10 @@ test('the first time: the Details popup opens by itself, nothing is given until 
   const finished = page.getByRole('dialog', { name: 'No more ISC questions' });
   await expect(finished).toBeVisible();
   await expect(finished).toContainText('For Class 12 and below.');
-  // it opens out of its button like every games popup (with less motion it only fades), not the site's usual rise
+  // a yes or no question: it slides in (the site's usual rise; with less motion it only fades), not out of its button
   expect(await finished.evaluate((el) => getComputedStyle(el).animationName)).toBe('overlay-fade-in');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  expect(await finished.evaluate((el) => getComputedStyle(el).animationName)).toBe('games-pop-in');
+  expect(await finished.evaluate((el) => getComputedStyle(el).animationName)).toBe('overlay-modal-in');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await finished.getByRole('button', { name: 'Not now' }).click();
   await expect(finished).toHaveCount(0);
@@ -265,32 +265,29 @@ test('Skip question hides one question; Approve all leaves it out; once only ski
   await expect(page.getByText('Dummy: two answers')).toHaveCount(1); // only the third batch's copy, which was approved
 });
 
-test('one Undo bar: Undo takes back the latest change, then the one before it, each only its own', async ({ page }) => {
+test('one Undo bar, for the last change only: a new change ends the Undo of the one before', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'Dummyboard', grade: 5, subjects: [] })));
   await open(page, '/games');
   await page.getByRole('button', { name: 'Get questions' }).click();
   await expect(batches(page)).toHaveCount(3);
   const all = Number((await batches(page).first().getByRole('button', { name: /^Approve all \d+$/ }).textContent())!.match(/(\d+)/)![1]);
-  // one question approved, then the rest of its batch: one bar, the latest on it and the other waiting behind
+  // one question approved, then the rest of its batch: the bar shows only the latest
   await batches(page).first().getByRole('button', { name: 'Approve', exact: true }).first().click();
   const bar = page.locator('[data-undo-bar][data-state="open"]');
   await expect(bar).toContainText('1 question approved.');
   await approveFirst(page);
   await expect(bar).toHaveCount(1);
   await expect(bar).toContainText(`${all - 1} questions approved.`);
-  await expect(bar).toContainText('1 more');
-  // Undo: the rest of the batch comes back, the one approved first stays approved
-  await bar.getByRole('button', { name: 'Undo' }).click();
-  await expect(batches(page)).toHaveCount(3);
-  await expect(batches(page).filter({ has: page.getByRole('button', { name: `Approve all ${all - 1}`, exact: true }) })).toHaveCount(1);
-  await expect(bar).toContainText('1 question approved.');
   await expect(bar).not.toContainText('more');
-  // Undo again: that one comes back too, and the bar goes
+  // Undo: the rest of the batch comes back, the one approved first stays approved, and the bar goes
   await bar.getByRole('button', { name: 'Undo' }).click();
-  await expect(batches(page).filter({ has: page.getByRole('button', { name: `Approve all ${all - 1}`, exact: true }) })).toHaveCount(0);
-  await expect(batches(page).filter({ has: page.getByRole('button', { name: `Approve all ${all}`, exact: true }) })).toHaveCount(3);
+  await expect(batches(page).filter({ has: page.getByRole('button', { name: `Approve all ${all - 1}`, exact: true }) })).toHaveCount(1);
   await expect(bar).toHaveCount(0);
+  // a change's Undo goes by itself after 4 seconds
+  await batches(page).first().getByRole('button', { name: 'Approve', exact: true }).first().click();
+  await expect(bar).toHaveCount(1);
+  await expect(bar).toHaveCount(0, { timeout: 6_000 });
 });
 
 test('Return all has an Undo that brings the same batches back; they are given back once it goes', async ({ page }) => {

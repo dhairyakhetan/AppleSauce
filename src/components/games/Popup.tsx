@@ -9,6 +9,9 @@ import './games.css';
  * is). A popup that opens by itself (the first-visit Details) grows in where it is. One motion for all of them
  * (`games-pop` in games.css), with less motion a plain fade (the site's rule in index.css).
  *
+ * A popup that only asks yes or no (`from="slide"`: Drop your changes?, Reset progress?, Do you want to close this page?)
+ * does not grow out of its button: it rises a little and fades in, the site's own dialog motion (owner, 20 December 2026).
+ *
  * The button is the last thing pressed (pointer, Enter or Space), noted for the whole page. A press on a menu item or a
  * dropdown option counts as a press on the menu's own button, as the item is gone once the menu closes.
  */
@@ -69,8 +72,9 @@ function aim(el: HTMLElement, from: DOMRect | null) {
 }
 
 type Props = ComponentPropsWithoutRef<typeof DialogContent> & {
-  /** `button` (the default): out of the button just pressed. `here`: it opened by itself, so it grows in where it is. */
-  from?: 'button' | 'here';
+  /** `button` (the default): out of the button just pressed. `here`: it opened by itself, so it grows in where it is.
+   * `slide`: a yes or no question, which rises and fades in (the site's dialog motion). */
+  from?: 'button' | 'here' | 'slide';
 };
 
 /** The games pages' popup: the site's dialog, opening out of its button and closing back into it. */
@@ -97,6 +101,7 @@ export const Popup = forwardRef<ElementRef<typeof DialogContent>, Props>(({ clas
     watch.current = new MutationObserver(() => { if (el.dataset.state === 'closed') aim(el, onScreen(button)); else open(); });
     watch.current.observe(el, { attributes: true, attributeFilter: ['data-state'] });
   }, []);
+  if (from === 'slide') return <DialogContent ref={ref} className={className} {...props} />;
   return <DialogContent ref={attach} className={cn('games-pop', className)} {...props} />;
 });
 Popup.displayName = 'Popup';
