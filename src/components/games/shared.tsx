@@ -18,13 +18,27 @@ export function ActionIcon({ done, children }: { done: boolean; children: ReactN
   );
 }
 
+const LEVEL_NAMES: Record<string, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+
+/** Other answers or wrong options, each its own small chip, so options that hold dots or spaces stay apart. */
+function Options({ label, items, mark }: { label: string; items: string[]; mark: (text: string) => ReactNode }) {
+  return (
+    <span className="mt-1 flex flex-wrap items-baseline gap-1 text-[12px] font-normal">
+      <span className="text-warm-meta">{label}:</span>
+      {items.map((o, k) => <span key={k} className="max-w-full break-words rounded-md bg-foreground/[0.06] px-1.5 py-px text-warm-prose">{mark(o)}</span>)}
+    </span>
+  );
+}
+
 /** The rows as they will be stored, grouped under a heading for each chapter and topic. */
-export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, rowClass, games, problem, doubts, doubtsLabel = 'Please check', onClearDoubts, oneChapter = false }: {
+export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, side, rowClass, games, problem, doubts, doubtsLabel = 'Please check', onClearDoubts, oneChapter = false, numberAll = false, stack = false, mark = (t: string) => t }: {
   rows: R[];
   /** A stable key per row, so rows that leave or arrive don't disturb the others. */
   keyOf?: (r: R, i: number) => string | number;
   /** Buttons or a note shown under a row (the HoD desk). */
   extra?: (r: R) => ReactNode;
+  /** Buttons for a row: on a wide screen in a column on its right, on the question's line; narrower, under its notes. */
+  side?: (r: R) => ReactNode;
   rowClass?: (r: R) => string;
   /** The games a row can go in (Write questions): the ones it is left out of show under it. */
   games?: (r: R, i: number) => string[];
@@ -37,6 +51,12 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, ro
   onClearDoubts?: (r: R) => void;
   /** The rows are one chapter, already named above them (Approve questions' chapter rows): no chapter heading. */
   oneChapter?: boolean;
+  /** How a question's words are drawn: with what a search found highlighted (Approve questions' Approved and Rejected). */
+  mark?: (text: string) => ReactNode;
+  /** Number the rows 1, 2, 3... through the whole list (a batch on Approve questions), not from 1 in each topic. */
+  numberAll?: boolean;
+  /** A narrow column (Write questions' Check): the answer and its options go under the question, across the row, at every width. */
+  stack?: boolean;
 }) {
   // rows rise in as they are added: on the first render one after another, briefly; later only a new row
   const first = useRef(true);
@@ -89,55 +109,55 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, ro
     );
     out.push(
       <div
-        className={cn('animate-fade-slide-up grid grid-cols-[1.75rem_1fr] gap-x-2 gap-y-1 border-b border-border/70 py-2 transition-opacity duration-200 sm:grid-cols-[1.75rem_minmax(0,3fr)_minmax(0,2fr)_auto]',
+        className={cn('animate-fade-slide-up grid grid-cols-[1.75rem_1fr] gap-x-2 gap-y-1 border-b border-border/70 py-2 transition-opacity duration-200', !stack && 'sm:grid-cols-[1.75rem_minmax(0,3fr)_minmax(0,2fr)_auto]', side && 'lg:grid-cols-[1.75rem_minmax(0,1fr)_minmax(0,16rem)_4.5rem_13rem]',
           bad && 'border-l-4 pl-1', bad === 'error' && 'border-l-destructive', bad === 'warn' && 'border-l-brand', rowClass?.(r))}
         style={delay(shown++)}
         key={keyOf(r, i)}
         data-line={(r as { line?: number }).line}
       >
-        <span className="pt-0.5 text-right text-[12px] tabular-nums text-warm-meta">{r.question_no}</span>
+        <span className="pt-0.5 text-right text-[12px] tabular-nums text-warm-meta">{numberAll ? i + 1 : r.question_no}</span>
         <span className="min-w-0 break-words text-[14px] text-foreground">
-          {r.question}
-          {r.fill && <span className="block text-[12px] text-warm-meta">Fill: {r.fill}</span>}
+          {mark(r.question)}
+          {r.fill && <span className="block text-[12px] text-warm-meta">Fill: {mark(r.fill)}</span>}
         </span>
-        <span className="col-start-2 min-w-0 break-words text-[14px] font-semibold text-foreground sm:col-start-auto">
-          {r.answer}
-          {r.also?.length > 0 && <span className="block text-[12px] font-normal text-warm-meta">Also: {r.also.join(' · ')}</span>}
-          {r.wrong_options?.length > 0 && <span className="block text-[12px] font-normal text-warm-meta">Wrong: {r.wrong_options.join(' · ')}</span>}
+        <span className={cn('col-start-2 min-w-0 break-words text-[14px] font-semibold text-foreground', !stack && 'sm:col-start-auto')}>
+          {mark(r.answer)}
+          {/* the level: beside the answer on a phone (or in a narrow column), in its own column wider */}
+          {r.difficulty && <span className={cn('ml-2 text-[12px] font-normal text-warm-meta', !stack && 'sm:hidden')}>{LEVEL_NAMES[r.difficulty] ?? r.difficulty}</span>}
+          {r.also?.length > 0 && <Options label="Also" items={r.also} mark={mark} />}
+          {r.wrong_options?.length > 0 && <Options label="Wrong" items={r.wrong_options} mark={mark} />}
         </span>
-        {r.difficulty ? (
-          <span className={cn('col-start-2 h-fit w-fit self-start rounded-full px-2 py-0.5 text-[11px] font-semibold sm:col-start-auto',
-            r.difficulty === 'easy' ? 'bg-success-subtle-bg text-success-subtle-text' : r.difficulty === 'medium' ? 'bg-brand-subtle text-brand-deep' : 'bg-brand-blue-subtle text-brand-blue-deep')}>
-            {r.difficulty}
-          </span>
-        ) : <span className="hidden sm:block" />}
+        {!stack && (r.difficulty
+          ? <span className="hidden pt-0.5 text-[12px] text-warm-meta sm:block">{LEVEL_NAMES[r.difficulty] ?? r.difficulty}</span>
+          : <span className="hidden sm:block" />)}
         {(bad || (notIn && notIn.length > 0)) && (
-          <p className="col-span-full pl-9 text-[12px] text-warm-meta sm:col-start-2">
+          <p className="col-span-full pl-9 text-[12px] text-warm-meta sm:col-start-2 sm:pl-0">
             {bad ? <span className={bad === 'error' ? 'font-semibold text-destructive' : 'font-semibold text-brand-deep'}>Needs fixing: not sent as it is</span>
               : plays!.length ? <>Not in: {notIn!.join(' · ')}</> : 'Plays in no game'}
           </p>
         )}
         {unsure.includes(MEMORY_NOTE) && (
           // made from memory: the most important note, in its own colour and first
-          <div className="col-span-full ml-9 flex items-start gap-1 rounded-lg bg-brand-subtle py-1 pl-2 pr-1 text-[12px] text-brand-deep ring-1 ring-brand/40 sm:col-start-2 sm:ml-0">
-            <p className="min-w-0 flex-1 py-0.5"><b>Made from memory:</b> {MEMORY_NOTE}</p>
+          <div className="col-span-full ml-9 flex items-start gap-1 rounded-lg bg-brand-subtle py-1 pl-2 pr-1 text-[12px] text-foreground ring-1 ring-brand/40 sm:col-start-2 sm:ml-0">
+            <p className="min-w-0 flex-1 py-0.5"><b className="text-brand-deep">Made from memory:</b> {MEMORY_NOTE}</p>
             {onClearDoubts && unsure.length === 1 && clear}
           </div>
         )}
         {others.length > 0 && (
-          <div className="col-span-full ml-9 flex items-start gap-1 rounded-lg bg-brand-blue-subtle py-1 pl-2 pr-1 text-[12px] text-brand-blue-deep sm:col-start-2 sm:ml-0">
+          <div className="col-span-full ml-9 flex items-start gap-1 rounded-lg bg-brand-blue-subtle py-1 pl-2 pr-1 text-[12px] text-foreground sm:col-start-2 sm:ml-0">
             {others.length === 1
-              ? <p className="min-w-0 flex-1 py-0.5"><b>{doubtsLabel}:</b> {others[0]}</p>
+              ? <p className="min-w-0 flex-1 py-0.5"><b className="text-brand-blue-deep">{doubtsLabel}:</b> {others[0]}</p>
               : (
                 <div className="min-w-0 flex-1 space-y-1 py-0.5">
-                  <p><b>{doubtsLabel}:</b></p>
+                  <p><b className="text-brand-blue-deep">{doubtsLabel}:</b></p>
                   {others.map((u, i) => <p key={i} className="flex gap-1.5"><span aria-hidden>{i + 1}.</span><span>{u}</span></p>)}
                 </div>
               )}
             {onClearDoubts && clear}
           </div>
         )}
-        {extra && <div className="col-span-full pl-9 sm:col-start-2">{extra(r)}</div>}
+        {side && <div className="col-span-full pl-9 sm:col-start-2 sm:pl-0 lg:col-span-1 lg:col-start-5 lg:row-start-1">{side(r)}</div>}
+        {extra && <div className="col-span-full pl-9 sm:col-start-2 sm:pl-0">{extra(r)}</div>}
       </div>,
     );
   });
@@ -211,7 +231,7 @@ export function Morph({ step, children, className }: { step: string; children: R
  * background of their own when chosen. It follows the row as it wraps or resizes, and doesn't slide in on the first
  * showing. (It finds the row as its own parent, so it is right from the first showing.)
  */
-export function SlidingPill({ active, className }: { active: string; className?: string }) {
+export function SlidingPill({ active, className, line = false }: { active: string; className?: string; /** An underline under the tab, not a pill behind it (the games parts row). */ line?: boolean }) {
   const self = useRef<HTMLSpanElement>(null);
   const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const placed = useRef(false);
@@ -220,7 +240,7 @@ export function SlidingPill({ active, className }: { active: string; className?:
     if (!r) return;
     const place = () => {
       const el = r.querySelector<HTMLElement>(`[data-pill="${active}"]`);
-      setBox(el ? { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight } : null);
+      setBox(el ? (line ? { x: el.offsetLeft + 12, y: el.offsetTop + el.offsetHeight - 2, w: Math.max(0, el.offsetWidth - 24), h: 2 } : { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }) : null);
     };
     place();
     if (typeof ResizeObserver === 'undefined') return;
@@ -228,7 +248,7 @@ export function SlidingPill({ active, className }: { active: string; className?:
     ro.observe(r);
     for (const c of r.children) ro.observe(c);
     return () => ro.disconnect();
-  }, [active]);
+  }, [active, line]);
   useEffect(() => { if (box) placed.current = true; }, [box]);
   return (
     <span ref={self} aria-hidden className={cn('pointer-events-none absolute left-0 top-0 rounded-full contrast-more:ring-2 contrast-more:ring-foreground', placed.current && 'games-pill', !box && 'invisible', className)}
@@ -268,4 +288,44 @@ export function Reveal({ open, children, className }: { open: boolean; children:
   // flow-root: the margins inside it stay inside it, while it moves and after, so its height is the same either way and
   // nothing shifts when it settles
   return present ? <div ref={ref} className={cn('flow-root', className)}>{children}</div> : null;
+}
+
+/**
+ * A message that comes in a card ("Target set", "Sent 12 questions", "All words found") and goes by itself (20 December
+ * 2026, owner: "the green popups in cards should fade out"): it stays `after` ms to be read (longer while the pointer is
+ * on it), then fades while what is below slides up, and is gone. A new `key` brings it back. With less motion it simply goes.
+ */
+export function FadeAway({ children, after = 6000, onGone, className }: { children: ReactNode; after?: number; onGone?: () => void; className?: string }) {
+  const [stage, setStage] = useState<'shown' | 'fading' | 'closing' | 'gone'>('shown');
+  const [held, setHeld] = useState(false);
+  // the gap its row or column keeps around it: taken away as it closes, so nothing is left where it was
+  const [pull, setPull] = useState<CSSProperties>({});
+  const el = useRef<HTMLDivElement>(null);
+  const gone = useRef(onGone);
+  gone.current = onGone;
+  useEffect(() => {
+    if (held || stage !== 'shown') return;
+    const calm = lessMotion();
+    const t = [
+      setTimeout(() => setStage('fading'), after),
+      setTimeout(() => setStage('closing'), after + (calm ? 0 : 400)),
+      setTimeout(() => { setStage('gone'); gone.current?.(); }, after + (calm ? 0 : 800)),
+    ];
+    return () => t.forEach(clearTimeout);
+  }, [after, held, stage]);
+  useLayoutEffect(() => {
+    const me = el.current;
+    if (stage !== 'closing' || !me?.parentElement) return;
+    const gap = parseFloat(getComputedStyle(me.parentElement).rowGap) || 0;
+    if (!gap) return;
+    // the gap above it when something is above, else the one below it
+    setPull(me.previousElementSibling ? { marginTop: -gap } : me.nextElementSibling ? { marginBottom: -gap } : {});
+  }, [stage]);
+  if (stage === 'gone') return null;
+  return (
+    <div ref={el} data-fade-away={stage} onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} style={pull}
+      className={cn('grid transition-[grid-template-rows,opacity,margin] duration-[400ms] ease-out motion-reduce:transition-none', stage === 'closing' ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]', stage === 'shown' ? 'opacity-100' : 'opacity-0', className)}>
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  );
 }

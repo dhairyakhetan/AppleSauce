@@ -3,7 +3,8 @@ import { ALL_BOARDS, chapterId, checkBoard, checkSubject, pad2, SUBJECTS, topicI
 import { sameName } from '@/lib/games/catalog';
 import { format } from '@/lib/games/format';
 import SAMPLE_JSON from './games-sample-chapters.json?raw';
-import { TOPIC_QUESTIONS_MAX, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type ListChange, type ListChapter, type ListSave, type Person, type RoleCheck, type ReviewerDetails, type TeamActivity, type Row, type SavedChapter, type Status } from '@/lib/games/rows';
+import { endFor, roundOf } from '@/lib/games/target';
+import { TOPIC_QUESTIONS_MAX, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type ListChange, type ListChapter, type ListSave, type Person, type QuestionEdit, type RoleCheck, type ReviewerDetails, type Target, type TargetPeriod, type TargetUnit, type TeamActivity, type Row, type SavedChapter, type Status } from '@/lib/games/rows';
 
 /* The games pages in dummy mode (D75): an in-memory stand-in for the `games` schema, with no sign-in. It keeps the
    same rules as the database: who may do what, duplicates skipped, questions numbered within their topic and never
@@ -17,13 +18,37 @@ export const DUMMY_ME = { email: 'you@example.com', name: 'You (dummy)' };
 
 /** `demo`: one of the made-up starting questions. They never hold a topic: a file's own topics take its place (see `usedBy`). */
 interface FakeQuestion extends BankQuestion { teacherEmail: string; reviewedBy: string | null; demo?: boolean }
-interface State { team: Person[]; batches: Batch[]; questions: FakeQuestion[]; catalog: ListChapter[]; log: ListChange[] }
+interface FakeTarget { unit: TargetUnit; amount: number; period: TargetPeriod; startsAt: string; endsAt: string; setBy: string }
+/** Dummy mode only: decisions the made-up people made before the page was opened, kept as counts and never as questions (so
+ * Try the games and the tabs are unchanged); they fill the Team page's target bars and its table. */
+interface PastDecision { by: string; batch: string; status: 'approved' | 'rejected'; at: string }
+interface State { team: Person[]; batches: Batch[]; questions: FakeQuestion[]; catalog: ListChapter[]; log: ListChange[]; target: FakeTarget | null; past: PastDecision[] }
 
 const MODERATOR = { email: 'asha.rao@example.com', name: 'Asha Rao' };
 const HOD = { email: 'vikram.singh@example.com', name: 'Vikram Singh' };
 const ROHAN = { email: 'rohan.mehta@example.com', name: 'Rohan Mehta' };
 const PRIYA = { email: 'priya.das@example.com', name: 'Priya Das' };
 const MEERA = { email: 'meera.iyer@example.com', name: 'Meera Iyer' };
+const KABIR = { email: 'kabir.shah@example.com', name: 'Kabir Shah' };
+
+/**
+ * Every case of the target in dummy mode (6 batches a week, started two days ago; each batch 5 questions, so a target of
+ * 30 questions shows the same): Rohan past it (8 of 6), Priya exactly on it (6 of 6), Meera part of the way (3 of 6) and
+ * Kabir, new this week, at 0. Each also has older batches from before the start, which count in the table's "all time".
+ */
+function pastDecisions(): PastDecision[] {
+  const plan: [email: string, inWindow: number, before: number][] = [[ROHAN.email, 8, 4], [PRIYA.email, 6, 2], [MEERA.email, 3, 1], [KABIR.email, 0, 0]];
+  const out: PastDecision[] = [];
+  for (const [by, inWindow, before] of plan) {
+    const who = by.split('@')[0];
+    for (let b = 0; b < inWindow + before; b++) {
+      // in the window: spread over the last 46 hours; before it: 8 days ago and earlier, outside the table's last 7 days
+      const at = b < inWindow ? hoursAgo(1 + (45 * b) / Math.max(1, inWindow - 1)) : hoursAgo(24 * (8 + 2 * (b - inWindow)));
+      for (let q = 0; q < 5; q++) out.push({ by, batch: `PAST-${who}-${b + 1}`, status: q === 4 && b % 2 ? 'rejected' : 'approved', at });
+    }
+  }
+  return out;
+}
 
 /** Approved: what "Try the games" plays with. Every question has each version the games use, as the prompt asks. */
 const APPROVED_HEAT = `Board: CBSE
@@ -853,12 +878,16 @@ function seed(sample: boolean): State {
       { ...ROHAN, role: 'member', moderator: false, added_at: hoursAgo(24 * 10), last_seen_at: hoursAgo(26), name: ROHAN.name },
       { ...PRIYA, role: 'member', moderator: false, added_at: hoursAgo(24 * 3), last_seen_at: null, name: PRIYA.name },
       { ...MEERA, role: 'member', moderator: false, added_at: hoursAgo(24 * 2), last_seen_at: hoursAgo(0.5), name: MEERA.name },
+      ...(sample ? [{ ...KABIR, role: 'member' as const, moderator: false, added_at: hoursAgo(20), last_seen_at: hoursAgo(19), name: KABIR.name }] : []),
       { ...DUMMY_ME, role: 'admin', moderator: false, added_at: hoursAgo(24 * 15), last_seen_at: hoursAgo(0.1) },
     ],
     batches: [],
     questions: [],
     catalog: structuredClone(list),
     log: [{ at: hoursAgo(24 * 30), by: MODERATOR.name, action: 'add', detail: `Added ${list.length} chapters and ${list.reduce((n, c) => n + c.topics.length, 0)} topics.` }],
+    // the dummy page starts with a target set two days ago (the tests start with none)
+    target: sample ? { unit: 'batches', amount: 6, period: 'week', startsAt: hoursAgo(48), endsAt: new Date(Date.now() + 5 * 86_400_000).toISOString(), setBy: HOD.email } : null,
+    past: sample ? pastDecisions() : [],
   };
   const put = (text: string, who: { email: string; name: string }, sentAt: string, status: Status, reviewedAt: string | null, note = '', by = HOD.email) => {
     const ids = add(s, format(textOf(text)).rows, who, sentAt).ids;
@@ -1092,6 +1121,35 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
     if (what === 'admin' && r !== 'admin') throw new Error('Only an admin can do this.');
   };
   const nameOf = (email: string | null) => s.team.find((p) => p.email === email)?.name ?? 'Your HoD';
+  /** The target as games.target() gives it. */
+  const targetNow = (): Target | null => {
+    if (!s.target) return null;
+    // the week or month it is in now (games.target_round)
+    const t = { ...s.target, ...roundOf(s.target.period, s.target.startsAt, s.target.endsAt) };
+    const boss = roleOf() === 'admin' || roleOf() === 'hod';
+    // only members work towards it (owner, 20 December 2026): an HoD or admin has no count of their own and isn't in the list
+    return {
+      unit: t.unit, amount: t.amount, period: t.period, startsAt: t.startsAt, endsAt: t.endsAt, setBy: s.team.find((p) => p.email === t.setBy)?.name ?? 'An HoD',
+      mine: roleOf() === 'member' ? targetDone(DUMMY_ME.email, t) : null,
+      people: boss ? s.team.filter((p) => p.role === 'member' && !p.moderator).sort((a, b) => (a.name ?? a.email).localeCompare(b.name ?? b.email))
+        .map((p) => ({ email: p.email, name: p.name, role: p.role, done: targetDone(p.email, t) })) : null,
+    };
+  };
+  /** Everything one person decided: the questions they hold decided now, and (dummy mode) what they decided before. */
+  const decisionsOf = (email: string): PastDecision[] => [
+    ...s.questions.filter((q) => q.reviewedBy === email && (q.status === 'approved' || q.status === 'rejected') && q.reviewedAt)
+      .map((q) => ({ by: email, batch: q.batch, status: q.status as 'approved' | 'rejected', at: q.reviewedAt! })),
+    ...s.past.filter((d) => d.by === email),
+  ];
+  /** The target's count for one person, as games.target_done: questions decided between the start and the end; or batches with a
+   * question they decided then and nothing of it left waiting, or that they no longer hold. */
+  const targetDone = (email: string, t: FakeTarget) => {
+    const from = new Date(t.startsAt).getTime();
+    const to = new Date(t.endsAt).getTime();
+    const decided = decisionsOf(email).filter((d) => new Date(d.at).getTime() >= from && new Date(d.at).getTime() < to);
+    if (t.unit === 'questions') return decided.length;
+    return new Set(decided.map((d) => d.batch).filter((b) => !s.questions.some((w) => w.batch === b && w.status === 'pending') || claims.get(b)?.reviewer !== email)).size;
+  };
   /** The list's helpers, as in the database (games.list_*). */
   const label = (c: ListChapter) => `Chapter ${c.chapter_no} (${c.board} class ${c.class} ${c.subject})`;
   const note = (action: ListChange['action'], detail: string) => s.log.push({ at: new Date().toISOString(), by: DUMMY_ME.name, action, detail });
@@ -1239,8 +1297,8 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
     async loadCatalog() {
       await wait(150);
       need('team');
-      // each topic with how many questions it has (of any status), as the database says
-      return structuredClone(s.catalog).map((c) => ({ ...c, topics: c.topics.map((t) => ({ ...t, questions: s.questions.filter((q) => !q.demo && q.chapter_id === c.chapter_id && (q.topic_no ?? 0) === t.topic_no).length })) }));
+      // each topic with how many questions it has (of any status), and each chapter its approved and waiting ones, as the database says
+      return structuredClone(s.catalog).map((c) => ({ ...c, questions: s.questions.filter((q) => q.chapter_id === c.chapter_id && q.status !== 'rejected').length, topics: c.topics.map((t) => ({ ...t, questions: s.questions.filter((q) => !q.demo && q.chapter_id === c.chapter_id && (q.topic_no ?? 0) === t.topic_no).length })) }));
     },
 
     async sendBatch(rows) {
@@ -1277,6 +1335,30 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
     },
 
     async hasSkip() { return true; },
+    async hasEdit() { return true; },
+    /** The database's rules (games.edit_question): a waiting question in a batch the person holds, checked as a sent one. */
+    async editQuestion(id: string, e: QuestionEdit) {
+      await wait(150);
+      need('team');
+      const q = s.questions.find((x) => x.id === id);
+      if (!q || q.status !== 'pending' || (roleOf() !== 'admin' && !heldByMe(q.batch))) throw new Error('This question is not waiting in a batch you were given. Press Get questions.');
+      const tidy = (xs: string[]) => xs.map((x) => x.trim()).filter(Boolean);
+      const question = e.question.trim(), answer = e.answer.trim(), also = tidy(e.also), wrong = tidy(e.wrong_options), fill = e.fill?.trim() || null;
+      const twice = (xs: string[]) => new Set(xs.map(norm)).size !== xs.length;
+      // the same two messages as games.edit_question: the table's rules, then the options
+      if (question.length < 1 || question.length > 300 || answer.length < 1 || answer.length > 100 || also.length > 5 || wrong.length > 5
+        || (fill && (fill.length > 300 || !/_{3,}/.test(fill) || /_{3,}[^_].*_{3,}/.test(fill)))) {
+        throw new Error('The question needs 1 to 300 characters, the answer 1 to 100, at most 5 other answers and 5 wrong options, and a Fill line with exactly one ___.');
+      }
+      if ([...also, ...wrong].some((x) => x.length > 100 || norm(x) === norm(answer)) || twice(also) || twice(wrong)) {
+        throw new Error('Each other answer and wrong option needs at most 100 characters, once, and not the answer.');
+      }
+      if (s.questions.some((x) => x.id !== id && x.chapter_id === q.chapter_id && x.status !== 'rejected' && norm(x.question) === norm(question))) {
+        throw new Error('This chapter already has that question, waiting or approved.');
+      }
+      if (question === q.question && answer === q.answer && fill === q.fill && also.join('\n') === q.also.join('\n') && wrong.join('\n') === q.wrong_options.join('\n')) return;
+      Object.assign(q, { question, answer, also, fill, wrong_options: wrong, edited: true });
+    },
     async skipBatch(batchId: string) {
       await wait(100);
       need('team');
@@ -1425,11 +1507,47 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
       return s.team.filter((p) => !p.moderator)
         .sort((a, b) => rank[a.role] - rank[b.role] || (a.name ?? a.email).localeCompare(b.name ?? b.email))
         .map((p): TeamActivity => {
-          const mine = s.questions.filter((q) => q.reviewedBy === p.email);
+          const mine = decisionsOf(p.email);
           const count = (status: 'approved' | 'rejected', weekOnly: boolean) =>
-            mine.filter((q) => q.status === status && (!weekOnly || (q.reviewedAt && new Date(q.reviewedAt).getTime() > weekAgo))).length;
+            mine.filter((d) => d.status === status && (!weekOnly || new Date(d.at).getTime() > weekAgo)).length;
           return { email: p.email, name: p.name, role: p.role, moderator: p.moderator, approvedWeek: count('approved', true), rejectedWeek: count('rejected', true), approvedAll: count('approved', false), rejectedAll: count('rejected', false) };
         });
+    },
+
+    async loadTarget(): Promise<Target | null> {
+      await wait();
+      need('team');
+      return targetNow();
+    },
+
+    async setTarget(unit, amount, period, endsAt, reset, startsAt = null) {
+      await wait();
+      need('team');
+      if (roleOf() === 'member') throw new Error("Only HoDs and admins can set the team's target.");
+      if (!Number.isInteger(amount) || amount < 1 || amount > 10_000) throw new Error('The target needs a number from 1 to 10000.');
+      if (period === 'date' && !endsAt) throw new Error('Type the date the target ends.');
+      if (startsAt && (new Date(startsAt).getTime() < Date.now() - 60_000 || new Date(startsAt).getTime() > Date.now() + 8 * 86_400_000))
+        throw new Error('The target can start today or in the next few days.');
+      const start = startsAt ? new Date(startsAt) : reset || !s.target ? new Date() : new Date(s.target.startsAt);
+      // a 7 day or 1 month target keeps its first end here and starts again by itself (roundOf), as in the database
+      const fin = period === 'date' ? new Date(endsAt!) : new Date(endFor(period, start.getTime(), '', start.getTime())!);
+      if (period === 'date' && fin.getTime() <= Math.max(Date.now(), start.getTime())) throw new Error('That end date has already passed. Choose a later one.');
+      if (period === 'date' && fin.getTime() > Date.now() + 366 * 86_400_000) throw new Error('The end date can be at most a year away.');
+      s.target = { unit, amount, period, startsAt: start.toISOString(), endsAt: fin.toISOString(), setBy: DUMMY_ME.email };
+      return targetNow()!;
+    },
+
+    async loadChecked() {
+      await wait();
+      need('team');
+      // the same counting as the target (games.my_checked): batches, the last 7 days
+      return targetDone(DUMMY_ME.email, { unit: 'batches', amount: 1, period: 'date', startsAt: new Date(Date.now() - 7 * 86_400_000).toISOString(), endsAt: new Date(8.64e15).toISOString(), setBy: '' });
+    },
+    async clearTarget() {
+      await wait();
+      need('team');
+      if (roleOf() === 'member') throw new Error("Only HoDs and admins can set the team's target.");
+      s.target = null;
     },
 
     async loadPeople() {

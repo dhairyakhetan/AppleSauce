@@ -52,7 +52,8 @@ const NEEDS_MORE = /\b(?:of|among|from) the following\b|\bwhich of these\b|\bthe
 const NEEDS_PICTURE = /\b(?:see|refer to|using|use|study|observe|look at|according to) the (?:figure|diagram|picture|image|graph|map|passage(?! of time)|table|chart)\b|\b(?:figure|diagram|picture|image|graph|map|passage|table|chart) (?:given|shown|above|below)\b|\b(?:part|point|region|place) (?:labelled|labeled|marked) [A-Z0-9]\b/i;
 const TRUE_FALSE_ASK = /^(?:state\s+)?(?:whether\s+)?(?:true\s+or\s+false|t\s*\/\s*f|true\s*\/\s*false)\b|\(\s*(?:true\s*(?:or|\/)\s*false|t\s*\/\s*f)\s*\)|\btrue\s+or\s+false\s*[:?]/i;
 /** "in the map", "from the table": often a question that needs a picture, sometimes not ("a distance in the map"). The HoD decides. */
-const MAYBE_PICTURE = /\b(?:in|from|on) the (?:figure|diagram|picture|image|graph|map|passage(?! of time)|table|chart)\b/i;
+// ("on the table" is left out: a book lies on the table in many physics questions, and a table of data is "in" one)
+const MAYBE_PICTURE = /\b(?:in|from|on) the (?:figure|diagram|picture|image|graph|map|passage(?! of time)|chart)\b|\b(?:in|from) the table\b/i;
 /** Characters a student can type on an ordinary keyboard (dashes and curly quotes are read as - and '). */
 const TYPEABLE = /^[\p{L}\p{M}\p{Nd}\s!-/:-@[-`{-~₹‘’“”–—−]*$/u;
 const untypeable = (s: string) => [...new Set([...s].filter((ch) => !TYPEABLE.test(ch)))].join(' ');
@@ -671,24 +672,42 @@ Level: medium
  * decides. Worked out from the question itself, so the Write questions page (for the teacher) and the Approve
  * questions page (for the HoD) always show the same notes, with nothing stored.
  */
+/** What comes after "/" in a unit ("metre/second", "km/hour"). */
+const PER_UNIT = /^(?:seconds?|sec|minutes?|min|hours?|hr|days?|years?|metres?|meters?|litres?|liters?|kilograms?|kg|grams?|moles?|mol|kelvin|amperes?|volts?|coulombs?|square|cubic|kilometres?|kilometers?|centimetres?|centimeters?|metre|second)$/i;
 /** An answer of words: letters, spaces, hyphens and apostrophes only. */
 const WORDY = /^[\p{L}\p{M}\s'’-]+$/u;
 
+/** Small words a sentence often has again near the gap without reading wrong ("the ___ of the individual resistances"). */
+const SMALL_WORDS = new Set(['a', 'an', 'the', 'of', 'in', 'on', 'at', 'to', 'for', 'and', 'or', 'by', 'with', 'from', 'as', 'is', 'are', 'was', 'be', 'it', 'its']);
+const lowerWords = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? [];
+/** The longest run of words at the end of `a` that `b` starts with. */
+const overlap = (a: string[], b: string[]) => {
+  for (let k = Math.min(a.length, b.length); k > 0; k--) if (a.slice(-k).join(' ') === b.slice(0, k).join(' ')) return a.slice(-k).join(' ');
+  return null;
+};
+
 /**
- * A word right next to the ___ that the answer has too: "becomes ___" with "Becomes one-fourth" (the word before the gap
- * is the answer's first word), "the ___ force" with "Force" (the word after it is the answer's last), or "the ___ of"
- * with "Sum of resistances". Read with the answer in the gap, the sentence says the word twice. Null when it reads
- * cleanly.
+ * Words right next to the ___ that the answer has too: "becomes ___" with "Becomes one-fourth" (the answer starts with
+ * the words before the gap), "called ___ of iron" with "Rusting of iron" (it ends with the words after it), or "the ___
+ * force" with "Gravitational force acting" (a word after the gap is inside the answer; small words such as "of" don't
+ * count there), or its last word again a few words on ("the ___ of individual resistances" with "Sum of resistances").
+ * Read with the answer in the gap, the sentence says them twice. Null when it reads cleanly.
  */
 export function fillGap(fill: string, answer: string): string | null {
-  const m = fill.match(/(?:^|[^\p{L}\p{M}])([\p{L}\p{M}]+)?[^\p{L}\p{M}_]*_{3,}[^\p{L}\p{M}_]*([\p{L}\p{M}]+)?/u);
-  if (!m) return null;
-  const words: string[] = answer.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? [];
+  const gap = fill.match(/_{3,}/);
+  if (!gap || gap.index === undefined) return null;
+  const words = lowerWords(answer);
   if (!words.length) return null;
-  const before = m[1]?.toLowerCase();
-  const after = m[2]?.toLowerCase();
-  const twice = before && words[0] === before ? before
-    : after && (words[words.length - 1] === after || (words.length > 1 && words.includes(after))) ? after : null;
+  const before = lowerWords(fill.slice(0, gap.index));
+  const after = lowerWords(fill.slice(gap.index + gap[0].length));
+  const lead = overlap(before, words);
+  const tail = overlap(words, after);
+  // a word inside the answer straight after the gap, or the answer's last word again within the next few words ("the
+  // ___ of individual resistances" with "Sum of resistances")
+  const last = words[words.length - 1];
+  const inside = words.length > 1 && after[0] && !SMALL_WORDS.has(after[0]) && words.includes(after[0]) ? after[0]
+    : words.length > 1 && last.length >= 4 && !SMALL_WORDS.has(last) && after.slice(0, 3).includes(last) ? last : null;
+  const twice = [lead, tail].filter(Boolean).sort((x, y) => y!.length - x!.length)[0] ?? inside;
   if (!twice) return null;
   const read = fill.replace(/_{3,}/, answer);
   return `With the answer in the gap, the Fill sentence reads "${read}", so "${twice}" comes twice. Take "${twice}" out of the answer or out of the sentence.`;
@@ -703,9 +722,10 @@ const styleOf = (s: string) => ({
 const STYLE_NAME: Record<string, string> = {
   '×': 'the times sign "×"', x: 'the letter "x"', '*': 'a star "*"', '²': 'a raised power ("²")', '^': 'a "^" for the power',
 };
-/** Words that make a True/False statement true only sometimes, more often than not ("all" and "only" are left out:
- * they are in plainly true statements far more often, "All living things are made of cells"). */
-const ABSOLUTE = /\b(always|never|none|every|no one|nothing)\b/i;
+/** Words that make a True/False statement true only sometimes, more often than not ("all", "every" and "only" are left
+ * out: they are in plainly true statements far more often, "All living things are made of cells", "Every diameter is
+ * twice the radius"). Only a True answer is asked about: a False one is false because of the word, as a rule. */
+const ABSOLUTE = /\b(always|never|none|no one|nothing)\b/i;
 const wordCount = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 /** An answer that is an option's letter ("(b)", "c)", "Option C"), not the answer itself. A bare "B" or "C" is left
  * alone: it may be boron or carbon. */
@@ -745,8 +765,10 @@ export function doubts(
   if (picture && !NEEDS_PICTURE.test(r.question) && !NEEDS_PICTURE.test(r.fill ?? '')) {
     out.push(`The question says "${picture}", but the games show text only, with no pictures, maps or tables. Check that it can be answered without one.`);
   }
-  // (a formula such as "dV/dr" or "kq/r" isn't two answers: words on both sides of the "/" are at least 3 letters)
-  const two = r.answer.match(/\S+\s+or\s+\S+/i)?.[0] ?? r.answer.match(/\p{L}{3,}\/\p{L}{3,}/u)?.[0];
+  // (a formula such as "dV/dr" or "kq/r" isn't two answers: words on both sides of the "/" are at least 3 letters; nor is
+  // a unit, "343 metre/second", "Joule/second")
+  const slash = r.answer.match(/\p{L}{3,}\/(\p{L}{3,})/u);
+  const two = r.answer.match(/\S+\s+or\s+\S+/i)?.[0] ?? (slash && !/^\s*[-+−]?\d/.test(r.answer) && !PER_UNIT.test(slash[1]) ? slash[0] : undefined);
   if (two && !/\s\/\s/.test(r.answer)) out.push(`The answer "${r.answer}" looks like two answers in one. If both are right, keep one on the A: line and put the other on an Also: line.`);
   const wrong = r.wrong_options ?? [];
   const all = [r.answer, ...wrong];
@@ -799,10 +821,10 @@ export function doubts(
     const x = [r.answer, ...(r.also ?? [])].find((a) => WORDY.test(a) && shows(o, { answer: a }));
     if (x) out.push(`The wrong option "${o}" has the answer "${x}" inside it, so it may count as right too. Check that it is really wrong, or change it.`);
   }
-  // a True/False statement with "always" or "never" is often true only sometimes
-  if (isTrueFalse(r.answer)) {
+  // a True statement with "always" or "never" is often true only sometimes
+  if (isTrueFalse(r.answer) && /^(?:true|yes)$/i.test(r.answer.trim().replace(/\.$/, ''))) {
     const word = r.question.match(ABSOLUTE)?.[0];
-    if (word) out.push(`This True/False statement says "${word}". Statements with that word are often true only sometimes, so check that the answer holds every time.`);
+    if (word) out.push(`This statement says "${word.toLowerCase()}" and its answer is ${r.answer.trim().replace(/\.$/, '')}. Statements with that word are often true only sometimes, so check that it holds every time.`);
   }
   // a question that asks for what something is NOT: in the games without options, many answers fit
   const not = !isTrueFalse(r.answer) && !NAMES_A_THING.test(r.question) ? r.question.match(ASKS_NOT)?.[1] : undefined;

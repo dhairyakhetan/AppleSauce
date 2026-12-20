@@ -118,7 +118,7 @@ export function FilesPanel({ info, ignored, merging, refused, onGone, className,
   const questions = info.reduce((n, a) => n + a.questions, 0);
   const left = ignored.reduce((n, k) => n + k, 0);
   const stat = (n: number, label: string, bad?: boolean) => (
-    <div className="rounded-2xl bg-card px-4 py-3">
+    <div className="rounded-2xl bg-muted px-4 py-3">
       <p className={cn('text-2xl font-semibold tabular-nums', bad ? 'text-destructive' : 'text-foreground')}>{n}</p>
       <p className="text-[13px] text-warm-secondary">{label}</p>
     </div>
@@ -136,7 +136,7 @@ export function FilesPanel({ info, ignored, merging, refused, onGone, className,
 
       <ul className="flex flex-col gap-2">
         {info.map((a, i) => (
-          <li key={`${i}${a.name}`} className="flex items-start gap-3 rounded-2xl bg-card p-4">
+          <li key={`${i}${a.name}`} className="flex items-start gap-3 rounded-2xl bg-muted p-4">
             <div className="min-w-0 flex-1 text-[14px]">
               <p className="break-words font-semibold text-foreground">
                 {a.name} <span className="font-normal text-warm-secondary">{a.subject ? `${a.board} Class ${a.class} ${a.subject}` : 'No subject found'}</span>

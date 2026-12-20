@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { MAX_ALSO, MAX_ANSWER_WORDS, MAX_OPTIONS, MAX_PER_CHAPTER, MAX_PER_TOPIC, MIN_OPTIONS } from '@/lib/games/format';
 import { cn } from '@/lib/utils';
-import { lineKind } from './helpers';
-import { Coloured } from './shared';
+import { btn, lineKind } from './helpers';
+import { Coloured, Reveal } from './shared';
 import './games.css';
 
 /* "How to write your questions": the guide for people, at the bottom of Write questions. The same rules the checker
@@ -38,7 +39,7 @@ const CODE = 'rounded-md bg-muted px-1 py-0.5 font-mono text-[13px]';
 
 function Card({ title, span = 1, children }: { title: string; span?: 1 | 2 | 3; children: ReactNode }) {
   return (
-    <article className={cn('flex flex-col gap-2 rounded-2xl bg-card p-4 shadow-border sm:p-6', span === 2 && 'lg:col-span-2', span === 3 && 'lg:col-span-3')}>
+    <article className={cn('flex flex-col gap-2 rounded-[24px] bg-card p-4 ring-1 ring-border sm:p-6', span === 2 && 'lg:col-span-2', span === 3 && 'lg:col-span-3')}>
       <h3 className="text-[15px] font-semibold text-foreground">{title}</h3>
       {children}
     </article>
@@ -52,11 +53,20 @@ const C = ({ children }: { children: ReactNode }) => {
   return <code className={cn(CODE, kind ? `gl-${kind}` : 'text-foreground')}>{children}</code>;
 };
 
+/** Closed until it is asked for (20 December 2026, owner): one button, and the three cards open under it. */
 export function Guide() {
+  const [open, setOpen] = useState(false);
   return (
     <section id="guide" tabIndex={-1} aria-labelledby="guide-h" className="scroll-mt-24 outline-none">
-      <h2 id="guide-h" className="mb-4 text-lg font-semibold text-foreground">How to write your questions</h2>
-      <div className="grid grid-cols-1 gap-3 text-[14px] leading-relaxed text-warm-prose lg:grid-cols-3">
+      <h2 id="guide-h">
+        <button type="button" aria-expanded={open} aria-controls="guide-body" onClick={() => setOpen((o) => !o)}
+          className={cn(btn('card'), 'gap-2')}>
+          How to write your questions
+          <ChevronDown aria-hidden className={cn('size-4 text-warm-meta transition-transform duration-200 motion-reduce:transition-none', open && 'rotate-180')} />
+        </button>
+      </h2>
+      <Reveal open={open}>
+      <div id="guide-body" className="grid grid-cols-1 gap-3 pt-4 text-[14px] leading-relaxed text-warm-prose lg:grid-cols-3">
         <Card title="The format" span={2}>
           <ol className="flex list-decimal flex-col gap-1.5 pl-5">
             <li><B>Choose Board, Class, Subject and Chapter</B> in the boxes above the Questions box (they go in as its first lines), then put a <C>Topic</C> line above each part's questions: press one of the chapter's topic buttons, or, when the list leaves the topics open, write your own, numbered from 1.</li>
@@ -100,6 +110,7 @@ export function Guide() {
           </ul>
         </Card>
       </div>
+      </Reveal>
     </section>
   );
 }

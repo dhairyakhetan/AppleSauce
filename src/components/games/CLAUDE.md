@@ -21,14 +21,16 @@ to, so anything changed there stays changed.
 
 ## SQL the live database still needs: ONE file, `supabase/games/games_pending.sql` (owner, 11 December 2026)
 
-The live database is as it was at Shikshaq commit 5be81d8 (7 December 2026): nothing written since has been run. **Every new database
-change goes into `games_pending.sql`** (a new numbered, dated part, and a line in its list at the top), never into a separate paste file,
-and the file is sent to the owner after every change to it. It stays one transaction, safe to run twice, games schema only, no row
-changed, with "The check" after `commit;` (every row ok). `database.test.ts` ("games_pending.sql takes the live database...") installs
-`archive/install_as_live_20261207.sql` (install.sql at 5be81d8), runs the file twice and requires every games function, word for word,
-every column and every grant to equal a fresh `install.sql`: so a change to `install.sql` that is not also in the pending file fails it.
-Once the owner says it has been run, start the file again empty (and replace the archived "as live" copy with the install.sql of that
-day). The older separate files are in `supabase/games/archive/` (do not run them).
+**Run on 19 December 2026 (owner):** the live database is now as `install.sql` was at AppleSauce 84f83514 (kept as
+`archive/install_as_live_20261219.sql`); the file that was run (Skip batch and Skip question, the from-memory flag, 2 minute holds) is
+`archive/games_pending_run_20261219.sql`, and `games_pending.sql` started again from it. **Waiting to be run:** part 1, Edit, part 2, each chapter's question count in `catalog()` (both 19 December 2026), and part 3, the team's target (`games.target`, 20 December 2026). It is ONE short file with no comments (owner, 19 December 2026: the shorter version became `games_pending.sql` and the long one with comments was dropped; no `games_pending_short.sql`): one line at the top says what is in it, then `begin;` ... `commit;` and the check rows. **Every new database change goes into
+`games_pending.sql`** (added to its one-line summary at the top, and its own rows in the check), never into a separate
+paste file, and the file is sent to the owner after every change to it. It stays one transaction, safe to run twice, games schema only, no
+row changed, with "The check" after `commit;` (every row ok). `database.test.ts` ("games_pending.sql takes the live database...") installs
+the "as live" copy, runs the file twice and requires every check row to say ok and every games function, word for word, every column and
+every grant to equal a fresh `install.sql`: so a change to `install.sql` that is not also in the pending file fails it. Once the owner says it
+has been run, archive it as `archive/games_pending_run_<date>.sql`, start it again empty, and save that day's `install.sql` as
+`archive/install_as_live_<date>.sql` and point the test at it. The older separate files are in `supabase/games/archive/` (do not run them).
 
 ## The games team (`/games`)
 
@@ -66,6 +68,8 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   edits kept and marked on the page (`lib/games/list-draft.ts`) until "Save
   changes" sends them all at once to `games.admin_save_chapters`, which checks
   them again and refuses a save from a list that changed since it was loaded.
+  Picking another board, class or subject with changes not saved asks first (19 December 2026): a popup, "Drop your
+  changes?", with Keep editing and Drop and switch (`chapters.e2e.ts`).
   Bulk add, at the bottom (`components/games/BulkAdd.tsx`, `readBulk`), takes
   Board, Class and Subject lines with chapters under them, for any number of
   subjects, and saves them all in one call (a list of saves, all or none).
@@ -77,7 +81,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   remove wants Subject after Board and Class). A kept chapter named twice is listed once. In Bulk remove, a block with
   no chapter lines removes every chapter of its subject, even if another block names some; a failed delete asks twice again. Bulk remove has its own
   text (a list written to add is never read as one to delete), and any change to the text or the list disarms its
-  second press. The Chapter dropdown's approved counts load again after each send.
+  second press. The Chapter dropdown's counts load again after each send and each time Write is opened again.
   Until it is installed on the live database, every call in
   `lib/games/api.ts` (`realGamesApi`) fails and the pages say so. The site calls functions only; no role can read the tables.
   `lib/games/database.test.ts` runs the script on PGlite.
@@ -95,7 +99,10 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   Questions box against it as people write (the database refuses the rest
   anyway); Board, Class, Subject and Chapter are dropdowns of what is on
   the list (typing boxes only if the list can't load; classes highest first, here and on every games page), each waiting for the one before (greyed out, "Select Board first" on hover),
-  the Chapter dropdown showing how many approved questions each chapter has; the topics become buttons.
+  the Chapter dropdown showing "N questions" for each chapter: approved and waiting together, rejected left out, with no
+  breakdown (owner, 19 December 2026). The number is `catalog()`'s chapter `questions` (part 2 of `games_pending.sql`); until
+  that is run it is the approved count from `bank()`. Sent questions count at once, and coming back to Write (from Approve,
+  say) loads the list again; the topics become buttons.
 - **Dummy mode:** `?dummy=1` on any `/games` page, or the preview toggle's
   "Games team" buttons, runs the real pages against
   `dummy/games-fake-api.ts`, which keeps the database's rules (list included). Its list of chapters is exactly
@@ -128,9 +135,11 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   answers ("Kolkata or Calcutta"), "in the map" or "from the table", a full stop on only some of the answer and
   options, a wrong option that contains the answer (only for answers made of words: a formula option such as "kq/r^2"
   holding "kq/r" is plainly wrong, and "dV/dr" isn't two answers), an answer that repeats a word next to the ___ so it
-  doesn't fit the gap (`fillGap`: the word before the ___ is the answer's first word, or the word after it is in the
-  answer), an answer much longer than every wrong option, an answer and options that write × and x (or ² and ^)
-  differently, a True/False statement with "always", "never" or "only", and two questions in one topic with the same
+  doesn't fit the gap (`fillGap`: the answer starts with the words before the ___ or ends with the words after it, named
+  whole, "of iron"; or a word after it is inside the answer, small words such as "of" not counting; or the answer's last word
+  comes again a few words on), an answer much longer than every wrong option, an answer and options that write × and x (or ² and ^)
+  differently, a True statement with "always", "never", "none", "no one" or "nothing" (a False one is false because of the word, as a
+  rule, and "all", "every" and "only" are in plainly true statements too often), and two questions in one topic with the same
   answer (`doubts(r, others)`, with the batch or the Questions box as `others`). **Added 11 December 2026:** an answer whose unit no wrong option shares while the
   options all share one ("6 V" among "6 A; 2 A; 1.5 A", or a unit on the answer only; ² and ^2 count as one unit, and mixed units
   among the options say nothing: a wrong unit is a fair distractor); an answer that alone starts with a capital, or alone with a small
@@ -140,6 +149,9 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   dropped: it fired on 19 of the 165 good example questions (the dummy batches, both sample files and the guide's examples); the four
   kept fire on none of them. Approve works the notes out on every load, so batches already waiting get them too; no database change.
   Tests: the HoD block of `format.test.ts`, and the last test of `e2e/games/flagged.e2e.ts` (one question per note, in dummy mode).
+  **Audited 19 December 2026 (owner):** a unit such as "343 metre/second" or "Joule/second" is no longer "two answers" (`PER_UNIT`, or
+  an answer starting with a number); "on the table" is no longer a picture (a book on a table is physics; "in" or "from the table"
+  still is); the True/False note above; and the Fill note names the whole repeated phrase.
   `public/games/instructions.md` (its list of notes, line 50) does not name the four yet: changing it means a new version and an
   entry in `docs/GAMES_SKILL_TEST_KIT.md`. These don't stop a question: Write questions shows "Sent with
   a note for the HoD", and Approve questions works out the same notes from the question and shows "Please check".
@@ -165,8 +177,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   tabs) opens "Your details" as a popup (`Dialog`: board, grade, subjects wanted first, optional); it also **opens by itself once**, the first
   time someone arrives with no details saved (`games.detailsAsked`), and pressing Get questions with none asks for them and goes on; they are kept
   in this browser (`games.reviewerDetails`). The first time batches arrive, a **tour** points at each real button in turn like `/checker`'s
-  walkthrough (`Tour.tsx`, `APPROVE_TOUR`, `data-tour` attributes; seen once, `games.approveTourSeen`). **The flow is final (2 December 2026), dummy mode included:** the person opens Approve, the Details popup opens by itself the first time, and NOTHING is given until they press Get questions (with no details saved, it opens the popup and goes on once saved). They may keep asking for batches. `claim_batches(board, grade, subjects, want, p_other)` gives batches of their board in **their class and every class below it, never above** (subject match first, then the highest class). When their board has nothing left it returns `next_board` (the other board with the most batches for them, a name only) and the page asks "The questions for ISC Class 11 and below are finished. Would you like to check CBSE Class 11 and below?" with **Yes, continue** (`p_other`: that board, the lowest class first going up to theirs; remembered for the page's life and tried after their own board on every later press) and **No, leave** (back to the empty page; pressing Get questions asks again); **since 11 December 2026 both cases are ONE short popup** (`finished`, class `games-grow` in `games.css`: it grows in from 0.9 and
-  shrinks back the same way, no bounce, a plain fade with less motion): a green tick, "No more ISC questions", "For Class 12 and below."
+  walkthrough (`Tour.tsx`, `APPROVE_TOUR`, `data-tour` attributes; seen once, `games.approveTourSeen`). **The flow is final (2 December 2026), dummy mode included:** the person opens Approve, the Details popup opens by itself the first time, and NOTHING is given until they press Get questions (with no details saved, it opens the popup and goes on once saved). They may keep asking for batches. `claim_batches(board, grade, subjects, want, p_other)` gives batches of their board in **their class and every class below it, never above** (subject match first, then the highest class). When their board has nothing left it returns `next_board` (the other board with the most batches for them, a name only) and the page asks "The questions for ISC Class 11 and below are finished. Would you like to check CBSE Class 11 and below?" with **Yes, continue** (`p_other`: that board, the lowest class first going up to theirs; remembered for the page's life and tried after their own board on every later press) and **No, leave** (back to the empty page; pressing Get questions asks again); **since 11 December 2026 both cases are ONE short popup** (`finished`, opening out of the Get questions button like every games popup: `Popup.tsx`): a green tick, "No more ISC questions", "For Class 12 and below."
   and, when another board has some, **Go to CBSE?** (that board, lowest class first) and **Not now**; when none has, "Try again later."
   with **OK** and **Change details** (opens Your details; saving goes on to Get questions with the new details). It used to be two
   popups and a line of text. **No celebration (removed 11 December 2026, owner):** a person checks as many batches as they like with
@@ -318,15 +329,91 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   adding thousands of lines (about 41 s for 50 files of 300 questions, 1.7 s without it, measured in the dev build). Warnings: a chapter of the list missing, two subjects in one
   file, the same subject twice. Samples: `tools/games-check/samples/CBSE10CAP.txt` (clean: Class 10 Computer Applications, 3 chapters) and
   `CBSE10MMD.txt` (Class 10 Multimedia, 4 mistakes on purpose). Tests: `subject-files.test.ts`, `e2e/games/attach.e2e.ts`.
-- **"Undo" messages** (`offerUndo`) are closed by the page after 7 seconds: the toast's own timer stops while the pointer is over its strip
-  along the bottom, and a button just pressed often leaves it there.
+- **Undo is ONE bar along the bottom, for the last change only (`Undo.tsx`; one bar since 19 December 2026, the last change
+  only since 20 December 2026, owner: "just undo the last change, no need to keep the rest").** `offerUndo(what, restore, kept?)`
+  puts a change on it and keeps the one before for good at once (its `kept` runs): approving the next question ends the last
+  one's Undo. No "N more" and no stack. Each Undo lasts 4 seconds (`UNDO_MS`; a line along the bar's foot runs down). Only
+  keyboard focus on the bar stops the time (`:focus-visible`): a click never does, and Undo and the cross let go of the focus,
+  as a bar that stopped after a click and never went felt broken. The cross closes it, keeping the change. `keepUndo(id)` ends
+  one early. `<UndoBar />` sits once on the games page. Tests: `getquestions.e2e.ts` ("one Undo bar, for the last change
+  only"), `attach.e2e.ts`.
 
+- **The team's target (20 December 2026, owner):** at the top of Team (HoDs and admins), "Set target for team"
+  (`TeamTarget.tsx`): the target now ("6 batches each · ends Saturday 27 December · 5 days left · set by ...") and a **Set
+  target** button (Change target once one is set) that opens a popup with the form: a number, batches or questions (one button,
+  "click to change"), and an end: 7 days, 1 month or Pick a date (a date box to type in), with the day it would end written
+  under it ("Ends Saturday 27 December", `endFor` in `lib/games/target.ts`, worked out as the database does). **Save target keeps
+  everyone's count** whatever the new number (so a count can pass the target: "8 of 6 batches", never capped); **Reset progress**
+  starts every count again from now, and a 7 day or 1 month target runs again from today (the weekly reset); Remove target takes
+  it away. **A 7 day or 1 month target starts again by itself (20 December 2026, owner: "progress shouldn't need resetting"):**
+  nothing is stored or deleted when a week ends; `games.target_round` (not callable; `roundOf` in `lib/games/target.ts` and the dummy
+  do the same) works out the week or month from the first start that holds now, so every count starts again from 0 each week, and
+  the end shown is this week's; the choices read "Every week" and "Every month". A date target just ends. Reset moves the first
+  start to now and deletes nothing. **Starts on** (owner, 20 December 2026), for a week or month: a dropdown of today and the next 3 days, each with its day
+  ("Mon 21 Dec"), and "Keep: Fri 18 Dec" for a target already set; a day picked moves the start (`set_target`'s `p_starts_at`, today
+  to 8 days on), so counts start from 0 then, and until then the line says "starts Mon 21 Dec". **Everyone sees what they have
+  checked, beside Details (owner, 20 December 2026: "just have a x/X batches completed beside Details", no all time):** a member
+  with a target sees "2/6 batches completed" (green with a tick once reached; "starts Mon 21 Dec" added while it is still to come);
+  anyone else (no target, or an HoD or admin) sees "2 batches completed", the last 7 days (`games.my_checked()`, one number, the same
+  counting as the target through `target_done`; `loadChecked`; `MyProgress` in `TargetBar.tsx`). The end and days left are in its hover
+  title, and a phone shows the numbers only. Approve keeps the last target and count in `localStorage` (`games.myTarget`,
+  `games.myBatchesWeek`), so it shows at once while the new one loads. Reset and Remove ask first inside the popup (a step that changes in place, `Morph`: "Yes, reset" / "Yes, remove it" /
+  "Keep it"). Dates are written the British way with the day of the week (`shortDay`, `longDay`, `en-GB`). **Only members work towards
+  it (owner, 20 December 2026: "HoDs are excluded, and admins also"):** every member gets the same target; under it each member's bar
+  (`TargetBar`, no HoD, admin or moderator; `games.target()` lists `role = 'member'` only and gives an HoD or admin `mine` null). On
+  Approve each member sees their own "2/6 batches completed" beside Details, read again a moment after each
+  decision and each time Approve comes back on screen (`active`). A question counts once approved or rejected after the start
+  and before the end; a batch once a question in it was decided then and nothing of it is left waiting, or it went back (Skip
+  batch, Return all, the 5 minute hold). One row, `games.target`; `games.target()` (anyone on the team: their own count, and
+  everyone's for HoDs and admins), `games.set_target(unit, amount, period, ends_at, reset)` (keeps the start unless `reset`) and
+  `games.clear_target()` (HoDs and admins), `games.target_done` (not callable). Part 3 of `games_pending.sql`; until it is run
+  the section and the line don't show (`loadTarget` gives undefined). Dummy mode starts with 6 batches a week set by Vikram
+  Singh two days ago, and every case of it (20 December 2026, owner): Rohan past it (8 of 6), Priya on it (6 of 6), Meera part way (3 of 6)
+  and Kabir Shah, a member only the dummy page has, at 0; each batch is 5 questions, so a target of 30 questions shows the same. These
+  are counts only (`pastDecisions`, `State.past`: never questions, so the tabs and Try the games are unchanged), in the target and in
+  Team's table, with older batches from 8 days back for its "all time"; Reset progress clears them like any other. Tests: "The team's target" in `database.test.ts`, `target.test.ts`, the target test in `team.e2e.ts`.
+- **Approve questions, the unslop pass (20 December 2026, owner: all but "less colour"):** the page is named once ("Games
+  team" as the title, the part in the heading for screen readers only); the parts are text tabs with a line under the
+  chosen one (`SlidingPill line`), unlike the pill tabs inside a part; the batch strip is one line ("1 batch to check · Get
+  questions comes back when it's done", Return all as a text button); a batch is one white card with a hairline (no card
+  inside a card), its header one row (title and chips; Reject all, Approve all N and a ⋯ menu with Copy batch and Skip
+  batch), with a thin green line "4 of 12 done" under it (`BatchProgress`, the size first seen kept per batch); questions
+  numbered 1 to N through the batch (`RowsTable numberAll`); the level is quiet text ("Easy"), beside the answer on a phone;
+  Also and Wrong options are small chips each (`Options`); the notes' text is dark with only the label in colour; the empty
+  page is "Nothing to check yet", one line and Get questions. Each question's green Approve and red Reject stay as they were.
+- **The Approve look on every games page (20 December 2026, owner: "apply the general design changes of approve questions to
+  all games pages"):** every card is `CARD` in `helpers.ts` (white, a hairline, `rounded-[24px]`), never a card inside a card:
+  Write questions' four steps and the guide, Try the games' two boxes (the puzzle sits straight in its card), Team's target,
+  table, Add someone and the team list (one card, rows split by hairlines), and Chapters' list (one card, rows split by hairlines,
+  a changed or new chapter's row tinted), Add a chapter and Bulk add. What sits inside a card is plain or a muted step (`bg-muted`):
+  Starting from notes?, the files panel's counts and files, a chapter's topics. The small preview on Write is a muted box inside
+  the white step card, its own boxes white. `btn('card')` and `chip('card')` carry a hairline, so they show on white and on muted.
+- **The other games pages, the simplicity pass (20 December 2026, owner: all but the footer on Write):** Write questions shows
+  only steps 1 and 2 until there are questions (step 2 says how), then the preview and Send; the guide is closed behind a "How
+  to write your questions" button (`Guide.tsx`, `Reveal`); the check list puts the answer and options under the question
+  (`RowsTable stack`); the problem list has one entry per line however many problems it has, red first (`byProblem`); the hint
+  under the Questions box is gone. The crossword's and word search's squares also fit the screen's height (`100dvh` in
+  `--cell`, at least 24px). Try the games' chosen topics are green with a tick. A row that scrolls sideways fades at the edge
+  with more beyond it (`useEdgeFade` in `helpers.ts`: the game tabs, Team's table, which also says "Swipe the table sideways
+  for All time" on a phone). Team: "On the games team" is a button that opens the list (closed at first; "use the list below"
+  opens it), the roles' explanation sits in Add someone, and Add is always pressable ("Type their Google email first.").
+  Chapters: labelled Board, Class and Subject boxes like Write's; a row shows only counts that aren't 0, then its code lighter;
+  dates the British way (`when`: "20 Nov, 03:27"); "Switch to Bulk remove" is a quiet text link. Buttons: `btn('quiet')` is white
+  with a hairline (it looked disabled), and a disabled `btn('brand')` is grey, not pale orange.
+- **Messages in cards go by themselves (20 December 2026, owner: "the green popups that come in cards should fade out"):**
+  `FadeAway` in `shared.tsx` holds a message 6 seconds (8 for Sent N questions and a finished game, 10 for "Your batches went
+  back"; longer while the pointer is on it), then it fades while what is below slides up, and is gone. It takes the gap of the row or column it sits in away with it as it closes (a negative margin the size of the gap, 20 December 2026, owner: "the cards fading shouldn't leave the gap"), so nothing jumps when it is removed. Used by Team's and the
+  target's notes, Approve's notes, Write's "Sent N questions" (the Start a new batch button stays) and a game's finished card
+  (New puzzle stays by the game tabs). Errors (red) stay until they are fixed.
 - **Browser tests:** `npm run e2e` (Playwright, `playwright.config.ts`, files in `e2e/games/*.e2e.ts`) starts the dev
   server with the preview tools on and a placeholder Supabase address, and drives Write questions and Chapters in dummy
   mode: the autocorrect and its Undo, the dropdowns (typed in, and asking before a change clears questions), the merged
   problem list, flagged batches on Approve questions (`flagged.e2e.ts`), Try the games (`play.e2e.ts`), the preview's greyed-out games, Bulk add and
   Bulk remove. No database or keys needed. `@playwright/test` is pinned to the Playwright version whose browser is
   installed. Not in `npm test` or CI (vitest runs in node with no browser); run it after changing these pages.
+  **Only run the tests of what was changed (owner, 20 December 2026):** never the whole suite (no plain `npm test` or
+  `npx playwright test e2e/games`); run the vitest files and the `e2e/games/*.e2e.ts` files that cover the files the task
+  changed, for example `npx playwright test e2e/games/team.e2e.ts --trace off`.
 - **Motion (Apple's fluid-interface rules: settle with no bounce, start from where things are, turn around mid-way):**
   the tab rows (the parts, Approve's Waiting/Approved/Rejected, the games) have one highlight that glides to the tab
   chosen (`SlidingPill` in `shared.tsx`, inside a `relative` row; tabs carry `data-pill`); a new part, tab or puzzle
@@ -339,9 +426,20 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   or key, and the browser's own scroll to keep the view steady is allowed for, so a change above the view moves
   nothing on screen; it leaves what a `Reveal` is already moving alone. While a pick types its line in, the page checks the finished text, so no
   error shows for a half-typed line. All of it is still with reduced motion. `e2e/games/motion.e2e.ts` measures it.
-- **Popups open and close smoothly:** every games popup stays mounted and is opened with `open`, so Radix plays the
-  site's open and close animations (`overlay-modal`); a popup's words are kept as they were while it closes (`useLatch`
-  in `helpers.ts`), as clearing or replacing changes them at once. Reduced motion turns the movement off.
+- **Popups open and close smoothly:** every games popup stays mounted and is opened with `open`; a popup's words are kept as
+  they were while it closes (`useLatch` in `helpers.ts`), as clearing or replacing changes them at once.
+- **Every popup opens out of its button (19 December 2026, owner: "all popups identical, opening from the button"):** every games
+  dialog is `Popup` (`Popup.tsx`, never `DialogContent` itself): it grows from the place and size of the button just pressed to its
+  own, and closes back into it if that button is still on screen (else it shrinks a little where it is). A press on a menu item or a
+  dropdown option counts as a press on the menu's own button (the ⋯ menu's See it in the games opens from ⋯). A popup that opens by
+  itself (the first-visit Details: `from="here"`) grows in where it is; so does the tour's card (`games-pop-here`), which also glides
+  from step to step with its ring. One motion for all (`games-pop-in` 320ms, `games-pop-out` 220ms, in `games.css`); with less motion
+  the site's plain fade. Tests: the popup tests at the end of `e2e/games/motion.e2e.ts` (measured at the first and last frame).
+  **Except a yes or no question (20 December 2026, owner):** a popup that only asks (`Popup from="slide"`: Drop your changes?,
+  Clear your questions for the new chapter?, Replace your questions with the example?, There are errors in the questions, Do you
+  want to close this page?, No more ISC questions) does not grow out of its button: it rises a little and fades in, the site's
+  own dialog motion (`overlay-modal-in`). Work popups (Your details, the flagged box, How it plays, See how it plays, the chapter
+  picker, Set target) still open out of their button.
 - **Questions and answers are never reworded.** Only a bullet or number before
   a label, Markdown bold around it, quotes or bold around a whole part, and
   extra spaces are removed.
@@ -374,9 +472,22 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   Class 10 or ISC from Class 11), so Go to keeps working until every one is done, then "Try again later". (Before 11 December the
   other board got none, so it ran dry after a batch or two and no Go to was offered.)
   The live site never makes anything up. Tests: `games-fake-api.test.ts` ("dummy page only"), `getquestions.e2e.ts`.
+- **Search on Approved and Rejected (19 December 2026, owner: "make it a small button"):** a small round Search button
+  beside the tab's line opens a box; every word typed must be in the question, its answers or options, its chapter or topic,
+  or the reason (case and accents ignored: `matchesSearch` in `rows.ts`, `search.test.ts`). Every chapter found is open;
+  Escape or the cross closes it; another tab starts closed. Only the pages loaded so far are searched, and it says so.
+  The box slides open out of the button and back into it (`games-search-open` in `games.css`, a `clip-path` from the button's
+  circle; the button takes the focus back), and every place a word typed was found is highlighted in yellow, in the questions,
+  answers, options, chapter names and reasons (`searchParts` in `rows.ts`, `Found`, `RowsTable`'s `mark`). Tests:
+  `getquestions.e2e.ts` ("a small Search button"), `motion.e2e.ts` (the slide).
+- **A row on its way out takes no second press (19 December 2026):** a quick double click on Approve used to decide the
+  question twice, with two Undos (`leavingNow` in `act`).
 - **Return all (11 December 2026):** in the "N batches to check" strip at the top of Waiting, one tap gives back EVERY batch the person
   holds (`release_claims`, which the live database already has), with no question asked (pressed Get questions by mistake, or not now).
   The batches are not remembered as skipped, so they can be given to them again. (It was a Return batch button on each batch for a day.)
+  **It has an Undo (19 December 2026):** the batches leave the page at once but stay held until the Undo goes (its `kept`), so
+  Undo brings the same batches back with no new database function. Get questions pressed meanwhile gives them back first, and
+  leaving the page gives them back then.
 - **Skip question (11 December 2026):** a small "Skip" after Approve and Reject on each waiting question (`aria-label` "Skip question";
   shown only when the database has `release_batch`, like Skip batch). The question is hidden from the person's batch (kept for the
   browser tab in `sessionStorage` `games.skippedQuestions`) and left out of everything: Approve all N, Reject all, the flagged box, the
@@ -393,3 +504,54 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   and `claims_keepalive` with "15 minutes" changed to "2 minutes" and nothing else. `install.sql` and `games_update.sql` say 2 minutes
   too. Until it is run a closed page's batches go back after 15 minutes. Tests: `database.test.ts` (the lease test, at 2 minutes),
   `games-fake-api.test.ts`, `getquestions.e2e.ts` ("5 minutes").
+- **Edit a waiting question (19 December 2026, owner):** on Approve questions each waiting question has a small "Edit" (`aria-label` "Edit
+  question") after Skip. It opens the question's Q, A, Also, Fill and Wrong lines in a box (`EditQuestion.tsx`; Level and Source can't be
+  changed there), checked as they are typed by the same `format`, `dbRefuses` and `doubts` as Write questions: a red error stops Save; amber
+  problems (such as "No Fill: line", which a sent question may have) and the "Please check" notes show under it and go once fixed. Save sends `games.edit_question(id, question, answer, also,
+  fill, wrong)` (returns nothing), which refuses anyone but the person holding the batch (or an admin) and any question no longer waiting.
+  The table's own rules check the lengths, the counts and the Fill line (one message for a broken one); the function checks only what
+  they don't (each option or other answer at most 100 characters, once, never the answer: a second message) and turns the table's
+  duplicate refusal into "This chapter already has that question". It keeps the question as it was and as it became in
+  `games.question_edits` (no id or index: one row per real change, read only by an admin in the SQL editor), and sets `games.questions.edited`. The question stays waiting, to be approved or rejected as usual,
+  and shows "Edited" (and "Edited before it was decided" under Approved and Rejected). The words are changed only by a person on purpose and
+  the old ones are kept, which the owner accepted against "never reworded". Needs part 1 of `games_pending.sql`: until it is run `hasEdit()`
+  (probing `edit_question` with an empty id) hides the button. Dummy mode has it (`fake api` `editQuestion`). Writers have no page that shows
+  edits. Tests: "Edit on Approve questions" in `database.test.ts`, `e2e/games/edit.e2e.ts`.
+- **How it plays, per question (19 December 2026, owner):** every question on Approve questions (waiting, approved and rejected, edited
+  ones with their new words) has a small "Games" button (`aria-label` "See it in the games"). It opens "How it plays"
+  (`QuestionGames.tsx`): the question in each game it can go in, one after another (game tabs, "1 of 4", Back and Next game), playable,
+  made by the real engine (`lib/games/one-question.ts`, `gamesOf`). Multiple choice and fill in the blank use the question alone; a
+  crossword, word search or matching needs 3, so up to 5 others of its batch join and the puzzle is made again (24 seeds) until it holds
+  this question, and the page says where it is ("This question is 5 Across."). The games it is left out of are listed under it with the
+  reason (no Fill line, no Wrong options, letters, True or False, answer in the question, too few in its batch). The puzzles are made once
+  per opening. No database change. Tests: `one-question.test.ts`, the last test of `e2e/games/edit.e2e.ts`.
+- **Phone and laptop layout pass (19 December 2026):** the parts row (Approve, Write, Try the games, Team, Chapters) is one row on
+  every screen, scrolling sideways on a phone with the part on screen scrolled into view (`partsRow` in `pages/Games.tsx`; the
+  page itself never moves). Approve's Waiting, Approved and Rejected tabs and Details share one line (Details is its icon below `sm`,
+  `aria-label` "Details"). A waiting question's buttons: on a phone Approve and Reject share the width, with Skip, Edit and Games on a
+  line under them; from `sm` all on one line, lined up with the question and its notes (the row's `extra` has no extra indent there).
+  How it plays keeps Back, "1 of 4" and Next game in a bar stuck to the bottom of the popup while a tall puzzle scrolls, and the popup
+  is at most 92% of the visible screen height (`dvh`). Checked with screenshots at 390 by 844 and 1366 by 860, every part and popup.
+- **Wide screens (19 December 2026, owner "use the horizontal space"):** from `lg` a question's buttons sit in a column on the right
+  of its row, on the question's line (`RowsTable` `side`; Approve's `rowButtons`), and what opens under it (Reject's reason, Edit, a
+  rejected question's reason) stays below (`extra`, `rowActions`). Below `lg` the buttons go under the notes as before. How it plays is
+  up to `max-w-4xl` from `lg`.
+  **Calmer the same day (owner: "this looks so bad"):** the first try (solid green and red pills with labelled Skip, Edit and Games on
+  every row, and `auto` columns that moved from row to row) was replaced: from `lg` the row's columns have fixed widths (question,
+  answer 14rem, level 4.5rem, buttons 16.5rem), so every row lines up; each question's Approve and Reject are soft (`approveSoft`,
+  `rejectSoft` in `helpers.ts`: a light tint, solid under the pointer), the batch's Approve all staying the one solid button; and
+  Skip, Edit and Games are icons only from `lg` (their names stay for screen readers and as the hover title). "Edited" is a line
+  under the question. Checked at 1024, 1366 and 1600 wide, light and dark.
+- **The ⋯ menu (19 December 2026, owner):** a waiting question has only Approve, Reject and a "⋯" button (`aria-label` "More options for
+  this question") on every screen, phone included (Approve and Reject share the width there, ⋯ beside them). It opens a menu
+  (`DropdownMenu`, not modal) with **Skip question** (when the database has `release_batch`), **Edit question** (when it has
+  `edit_question`) and **See it in the games**; its focus is not handed back to ⋯ on closing, so the edit box keeps it. Approved and
+  rejected questions keep Move to waiting and the small Games button. The buttons column from `lg` is 13rem. Tests open the menu
+  (`more()` in `edit.e2e.ts`, the Skip question test in `getquestions.e2e.ts`).
+- **How it plays opens with the usual slide (19 December 2026, owner):** it used to freeze the page for about 100 ms as it opened,
+  which ate the start of the slide-up every popup has. Three causes, three fixes: the puzzles are made while the ⋯ menu is open or
+  the Games button is hovered (`warmGames`, kept by the questions' words in `made`); the popup is opened through a small store of its
+  own (`openGames`, `useSyncExternalStore`), so opening it no longer redraws Approve's whole list; and the puzzle itself is drawn
+  just after the popup opens (`POP_MS` from `Popup.tsx`, "Making the puzzle…" meanwhile; at once with reduced motion), in a popup of fixed height
+  (`min(90dvh, 46rem)`, Back and Next pinned to its bottom) so drawing it moves nothing. Measured with the browser's long-task
+  record: 100 ms before, none after.

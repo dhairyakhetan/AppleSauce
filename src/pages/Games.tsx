@@ -3,12 +3,14 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { BentoPanel, BentoStack } from '@/components/layout/PageContainer';
 import { ApproveQuestions } from '@/components/games/ApproveQuestions';
 import { Chapters } from '@/components/games/Chapters';
-import { btn, useEnter, useLatch, useSmoothLayout } from '@/components/games/helpers';
+import { btn, useEdgeFade, useEnter, useLatch, useSmoothLayout } from '@/components/games/helpers';
 import { LoadFailed, SlidingPill } from '@/components/games/shared';
 import { Team } from '@/components/games/Team';
 import { TryGames } from '@/components/games/TryGames';
 import { WriteQuestions } from '@/components/games/WriteQuestions';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Popup } from '@/components/games/Popup';
+import { UndoBar } from '@/components/games/Undo';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { useAuth } from '@/lib/auth-context';
 import { isDummyMode } from '@/lib/dummy-mode';
@@ -181,6 +183,16 @@ export function GamesPage({ api, dummy = false, banner, me }: {
   // a part stays mounted once opened
   const [opened, setOpened] = useState<Set<Part>>(new Set());
   const here = part && r && GAMES_PARTS.find((x) => x.key === part)!.may(r) ? part : null;
+  /** The parts row scrolls sideways on a phone: keep the part on screen in view (sideways only, the page never moves). */
+  const partsRow = useRef<HTMLElement>(null);
+  // on a phone the row scrolls sideways and fades at an edge with more beyond it, like the game tabs
+  const partsFade = useEdgeFade(partsRow);
+  useEffect(() => {
+    const row = partsRow.current;
+    const on = row?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!row || !on || row.scrollWidth <= row.clientWidth) return;
+    row.scrollTo({ left: on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2, behavior: 'smooth' });
+  }, [here]);
   useEffect(() => { if (here) setOpened((o) => (o.has(here) ? o : new Set(o).add(here))); }, [here]);
   // the tabs' highlight glides to the part chosen, and the part fades and rises in (kept mounted, so nothing in it is lost)
   const partBox = useRef<HTMLDivElement>(null);
@@ -243,22 +255,25 @@ export function GamesPage({ api, dummy = false, banner, me }: {
 
   const parts: Record<Part, () => ReactNode> = {
     write: () => <WriteQuestions api={api} canAttach={moderator} active={here === 'write'} onFilesChange={setFileCount} discard={discard} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
-    approve: () => <ApproveQuestions api={api} canDownload={r === 'admin'} catalog={catalog.list} />,
-    play: () => <TryGames api={api} />,
+    approve: () => <ApproveQuestions api={api} canDownload={r === 'admin'} catalog={catalog.list} active={here === 'approve'} />,
+    play: () => <TryGames api={api} active={here === 'play'} />,
     team: () => <Team api={api} me={email} canManage={r === 'admin'} />,
     chapters: () => <Chapters api={api} onChanged={() => setCatalogTry((n) => n + 1)} />,
   };
 
   return (
     <Shell banner={banner}>
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <h1 className="text-lg font-semibold text-foreground">{label}</h1>
-        <nav aria-label="Games team" className="relative flex max-w-full flex-wrap items-center gap-1 rounded-[20px] bg-muted p-1 sm:rounded-full">
-          {here && <SlidingPill active={here} className="bg-card shadow-sm" />}
+      {/* the page is named once: "Games team" as the title, and the part as the chosen tab (the heading says it to a screen reader) */}
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 border-b border-border">
+        <h1 className="pb-1 text-lg font-semibold text-foreground sm:pb-2.5">Games team<span className="sr-only">: {label}</span></h1>
+        {/* the parts are text tabs with a line under the chosen one, unlike the pill tabs inside a part; one row on every
+            screen: on a phone it scrolls sideways, with the part on screen kept in view */}
+        <nav aria-label="Games team" ref={partsRow} style={partsFade.style} className="relative -mb-px flex max-w-full items-center overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {here && <SlidingPill active={here} line className="rounded-full bg-foreground" />}
           {GAMES_PARTS.filter((x) => x.may(r)).map((x) => {
             return (
               <Link key={x.key} to={x.path} aria-current={x.key === here ? 'page' : undefined} data-pill={x.key}
-                className={cn('relative z-[1] flex h-10 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+                className={cn('relative z-[1] flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[14px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus',
                   x.key === here ? 'text-foreground' : 'text-warm-secondary hover:text-foreground')}>
                 {x.label}
               </Link>
@@ -272,7 +287,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
       ))}
 
       <Dialog open={leaving !== null} onOpenChange={(o) => { if (!o) setLeaving(null); }}>
-        <DialogContent className="max-w-md rounded-2xl bg-card">
+        <Popup from="slide" className="max-w-md rounded-2xl bg-card">
           <DialogTitle className="pr-8">Do you want to close this page?</DialogTitle>
           <DialogDescription>
             You dropped {said?.n === 1 ? '1 file' : `${said?.n ?? 0} files`} on Write questions. If you leave, {said?.n === 1 ? 'it is' : 'they are'} removed and you will need to drop {said?.n === 1 ? 'it' : 'them'} again.
@@ -281,8 +296,9 @@ export function GamesPage({ api, dummy = false, banner, me }: {
             <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={() => setLeaving(null)}>Stay on this page</button>
             <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => { const to = leaving?.to; setLeaving(null); if (to) navigate(to); }}>Leave and remove the files</button>
           </div>
-        </DialogContent>
+        </Popup>
       </Dialog>
+      <UndoBar />
     </Shell>
   );
 }
