@@ -411,9 +411,6 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   problem list, flagged batches on Approve questions (`flagged.e2e.ts`), Try the games (`play.e2e.ts`), the preview's greyed-out games, Bulk add and
   Bulk remove. No database or keys needed. `@playwright/test` is pinned to the Playwright version whose browser is
   installed. Not in `npm test` or CI (vitest runs in node with no browser); run it after changing these pages.
-  **Only run the tests of what was changed (owner, 20 December 2026):** never the whole suite (no plain `npm test` or
-  `npx playwright test e2e/games`); run the vitest files and the `e2e/games/*.e2e.ts` files that cover the files the task
-  changed, for example `npx playwright test e2e/games/team.e2e.ts --trace off`.
 - **Motion (Apple's fluid-interface rules: settle with no bounce, start from where things are, turn around mid-way):**
   the tab rows (the parts, Approve's Waiting/Approved/Rejected, the games) have one highlight that glides to the tab
   chosen (`SlidingPill` in `shared.tsx`, inside a `relative` row; tabs carry `data-pill`); a new part, tab or puzzle
