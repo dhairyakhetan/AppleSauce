@@ -37,3 +37,36 @@ test('Bulk add takes Subject before Class', async ({ page }) => {
   await expect(page.getByRole('alert', { name: 'Lines to fix' })).toHaveCount(0);
   await expect(page.getByRole('listitem').filter({ hasText: '15. A new chapter' })).toBeVisible();
 });
+
+test('picking another subject with changes not saved asks first: Keep editing keeps them, Drop and switch drops them', async ({ page }) => {
+  await page.getByRole('textbox', { name: 'Name of the new chapter' }).fill('A chapter not saved yet');
+  await page.getByRole('button', { name: 'Add chapter' }).click();
+  await expect(page.getByRole('region', { name: 'Changes not saved yet' })).toBeVisible();
+  const subject = page.getByRole('button', { name: /^Subject: / });
+  const was = await subject.getAttribute('aria-label');
+  const pickOther = async () => {
+    await subject.click();
+    await page.getByRole('option').filter({ hasNotText: was!.replace('Subject: ', '') }).first().click();
+  };
+  await pickOther();
+  const ask = page.getByRole('dialog', { name: 'Drop your change?' });
+  await expect(ask).toContainText('1 change to');
+  await ask.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(subject).toHaveAttribute('aria-label', was!);
+  await expect(page.getByText('A chapter not saved yet')).toBeVisible();
+  await pickOther();
+  await page.getByRole('button', { name: 'Drop and switch' }).click();
+  await expect(subject).not.toHaveAttribute('aria-label', was!);
+  await expect(page.getByRole('region', { name: 'Changes not saved yet' })).toHaveCount(0);
+  await expect(page.getByText('A chapter not saved yet')).toHaveCount(0);
+});
+
+test('with nothing changed, another subject opens at once', async ({ page }) => {
+  const subject = page.getByRole('button', { name: /^Subject: / });
+  const was = await subject.getAttribute('aria-label');
+  await subject.click();
+  await page.getByRole('option').filter({ hasNotText: was!.replace('Subject: ', '') }).first().click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(subject).not.toHaveAttribute('aria-label', was!);
+});

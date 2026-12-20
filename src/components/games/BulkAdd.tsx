@@ -5,7 +5,7 @@ import { changeCount, readBulk, readBulkRemove, toSave } from '@/lib/games/list-
 import { bulkPrompt } from '@/lib/games/prompt';
 import type { AdminChapter } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
-import { btn, copyText, FIELD, plural } from './helpers';
+import { btn, CARD, copyText, FIELD, plural } from './helpers';
 import { ActionIcon } from './shared';
 
 /* Bulk add, at the bottom of the Chapters page: chapters for any boards, classes and subjects at once, pasted from
@@ -61,11 +61,12 @@ export function BulkAdd({ api, list, blocked, onSaved }: {
   if (mode === 'remove') return <BulkRemove api={api} list={list} blocked={blocked} onSaved={onSaved} text={removeText} setText={setRemoveText} onBack={() => switchTo('add')} />;
 
   return (
-    <section aria-labelledby="bulk-h" className="mt-4 flex flex-col gap-3 rounded-[24px] bg-muted p-4 sm:p-6">
+    <section aria-labelledby="bulk-h" className={cn(CARD, 'mt-4 flex flex-col gap-3 p-4 sm:p-6')}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="bulk-h" className="text-[15px] font-semibold text-foreground">Bulk add</h2>
-        <button type="button" className={btn('card', 'text-destructive ring-1 ring-destructive/40 hover:bg-destructive hover:text-destructive-foreground')} onClick={() => switchTo('remove')}>
-          <Trash2 aria-hidden />Switch to Bulk remove
+        {/* a quiet link, so deleting never looks like the main thing here (owner, 20 December 2026) */}
+        <button type="button" className="inline-flex items-center gap-1.5 rounded-md px-1 text-[13px] font-semibold text-warm-secondary underline-offset-4 transition-colors hover:text-destructive hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus" onClick={() => switchTo('remove')}>
+          <Trash2 aria-hidden className="size-3.5" />Switch to Bulk remove
         </button>
       </div>
       <ul id="bulk-how" className="flex list-disc flex-col gap-0.5 pl-5 text-[13px] text-warm-secondary marker:text-warm-meta">
@@ -87,7 +88,7 @@ export function BulkAdd({ api, list, blocked, onSaved }: {
         className={cn(FIELD, 'min-h-[180px] py-2 font-mono text-[14px] sm:text-[14px]')} />
 
       {read.problems.length > 0 && (
-        <ul role="alert" aria-label="Lines to fix" className="flex flex-col gap-1 rounded-[18px] bg-card px-4 py-3 text-[13px]">
+        <ul role="alert" aria-label="Lines to fix" className="flex flex-col gap-1 rounded-[18px] bg-muted px-4 py-3 text-[13px]">
           {read.problems.slice(0, 30).map((p) => <li key={p.line}><b className="text-destructive">Line {p.line}:</b> {p.text}</li>)}
           {read.problems.length > 30 && <li className="text-warm-secondary">and {plural(read.problems.length - 30, 'more line')}.</li>}
         </ul>
@@ -99,7 +100,7 @@ export function BulkAdd({ api, list, blocked, onSaved }: {
             const fresh = g.draft.filter((c) => !c.was);
             const grown = g.draft.filter((c) => c.was && c.topics.some((t) => t.was === null));
             return (
-              <div key={`${g.group.board}|${g.group.class}|${g.group.subject}`} className="flex flex-col gap-1.5 rounded-[18px] bg-card px-4 py-3">
+              <div key={`${g.group.board}|${g.group.class}|${g.group.subject}`} className="flex flex-col gap-1.5 rounded-[18px] bg-muted px-4 py-3">
                 <p className="text-[14px] font-semibold text-foreground">
                   {g.group.board} class {g.group.class} {g.group.subject}
                   <span className="font-normal text-warm-meta tabular-nums">
@@ -207,7 +208,7 @@ function BulkRemove({ api, list, blocked, onSaved, text, setText, onBack }: {
         className={cn(FIELD, 'min-h-[180px] py-2 font-mono text-[14px] ring-2 ring-destructive focus-visible:ring-destructive sm:text-[14px]')} />
 
       {read.problems.length > 0 && (
-        <ul role="alert" aria-label="Lines to fix" className="flex flex-col gap-1 rounded-[18px] bg-card px-4 py-3 text-[13px]">
+        <ul role="alert" aria-label="Lines to fix" className="flex flex-col gap-1 rounded-[18px] bg-muted px-4 py-3 text-[13px]">
           {read.problems.slice(0, 30).map((p) => <li key={p.line}><b className="text-destructive">Line {p.line}:</b> {p.text}</li>)}
           {read.problems.length > 30 && <li className="text-warm-secondary">and {plural(read.problems.length - 30, 'more line')}.</li>}
         </ul>

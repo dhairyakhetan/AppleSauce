@@ -92,7 +92,11 @@ export interface ReviewerDetails { board: string; grade: number; subjects: strin
  * hold nothing) the name of another board that has batches for them. */
 export interface ClaimResult { claimed: string[]; holding: string[]; nextBoard: string | null }
 /** A question in the bank. `id` is its question ID, such as CBSE10SCI01T02Q003 (chapter, topic 02, question 003). */
-export interface BankQuestion extends Row { id: string; batch: string; status: Status; note: string; reviewedAt: string | null }
+export interface BankQuestion extends Row { id: string; batch: string; status: Status; note: string; reviewedAt: string | null;
+  /** Changed on Approve questions before it was decided (Edit); how it was is kept in the database. */
+  edited?: boolean }
+/** What Edit on Approve questions can change in a waiting question. */
+export type QuestionEdit = Pick<Row, 'question' | 'answer' | 'also' | 'fill' | 'wrong_options'>;
 export interface Bank { batches: Batch[]; questions: BankQuestion[] }
 
 /** Approve, reject (with a reason) or move back to waiting, on the page's copy of the bank. */
@@ -125,6 +129,14 @@ export type RoleCheck = GamesRole | 'reauth' | null;
 
 /** Someone on the games team. `moderator`: the admin who runs it, whom nobody can remove or demote. */
 /** What one person on the team has decided (what they hold now): questions approved and rejected in the last 7 days, and all time. */
+/** The team's target (19 December 2026): every person checks `amount` batches or questions between `startsAt` and `endsAt`.
+ * `mine`: the signed-in person's count so far; `people`: everyone's, for HoDs and admins only (null for a member). */
+export type TargetUnit = 'batches' | 'questions';
+export type TargetPeriod = 'week' | 'month' | 'date';
+export interface Target {
+  unit: TargetUnit; amount: number; period: TargetPeriod; startsAt: string; endsAt: string; setBy: string | null; mine: number | null;
+  people: { email: string; name: string | null; role: GamesRole; done: number }[] | null;
+}
 export interface TeamActivity { email: string; name: string | null; role: GamesRole; moderator: boolean; approvedWeek: number; rejectedWeek: number; approvedAll: number; rejectedAll: number }
 export interface Person { email: string; name: string | null; role: GamesRole; moderator: boolean; added_at: string; last_seen_at: string | null }
 
@@ -135,9 +147,10 @@ export interface ListTopic { topic_id: string; topic_no: number; name: string; q
 /**
  * A chapter on the list, with its topics. `board` and `subject` are their names, as on the site's lists. `open`: the list
  * doesn't fix its topics, so its questions may go under topics of their own; `topics` are then the ones already used
- * (when it is left out, a chapter with no topics is open).
+ * (when it is left out, a chapter with no topics is open). `questions`: how many it has, approved and waiting (rejected ones
+ * left out); missing until games_pending.sql part 2 has been run.
  */
-export interface ListChapter { chapter_id: string; board: string; class: number; subject: string; chapter_no: number; name: string; topics: ListTopic[]; open?: boolean }
+export interface ListChapter { chapter_id: string; board: string; class: number; subject: string; chapter_no: number; name: string; topics: ListTopic[]; open?: boolean; questions?: number }
 
 /** A chapter as admins see it on the Chapters page, with how many questions it and each topic have (of any status:
  * while it has any, its number stays and it can't be deleted). */
@@ -163,3 +176,37 @@ export interface TopicQuestion { question_id: string; question: string; answer: 
 export interface TopicQuestions { total: number; questions: TopicQuestion[] }
 /** The most questions the Chapters page shows under a topic. */
 export const TOPIC_QUESTIONS_MAX = 20;
+
+/** For searching: lower case, accents and extra spaces gone. */
+const searchable = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** Search on the Approved and Rejected tabs: whether every word typed is somewhere in the question, its answers and
+ * options, its chapter or topic, or the reason it was rejected (in any order, case and accents ignored). */
+export function matchesSearch(q: BankQuestion, typed: string): boolean {
+  const words = searchable(typed).split(' ').filter(Boolean);
+  if (!words.length) return true;
+  const all = searchable([q.question, q.answer, ...q.also, q.fill ?? '', ...q.wrong_options, q.chapter, q.topic, q.note, q.chapter_no === null ? '' : `chapter ${q.chapter_no}`].join(' '));
+  return words.every((w) => all.includes(w));
+}
+
+/** A text cut into the parts a search found (`hit`) and the rest, for highlighting: each word typed, wherever it is,
+ * case and accents ignored, as `matchesSearch` finds it. */
+export function searchParts(text: string, typed: string): { text: string; hit: boolean }[] {
+  const words = searchable(typed).split(' ').filter(Boolean);
+  if (!words.length || !text) return [{ text, hit: false }];
+  // the text as searched, one character for each of the text's own, so a place found maps back
+  const chars = [...text];
+  const plainChars = chars.map((c) => { const p = c.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(); return p.length === 1 ? p : c.toLowerCase().slice(0, 1) || c; });
+  const flat = plainChars.join('');
+  const hit = new Array<boolean>(chars.length).fill(false);
+  for (const w of words) {
+    for (let at = flat.indexOf(w); at !== -1; at = flat.indexOf(w, at + 1)) for (let k = at; k < at + w.length; k++) hit[k] = true;
+  }
+  const out: { text: string; hit: boolean }[] = [];
+  chars.forEach((c, i) => {
+    const last = out[out.length - 1];
+    if (last && last.hit === hit[i]) last.text += c;
+    else out.push({ text: c, hit: hit[i] });
+  });
+  return out;
+}

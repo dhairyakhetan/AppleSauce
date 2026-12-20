@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { UserPlus } from 'lucide-react';
+import { ChevronDown, UserPlus } from 'lucide-react';
 import type { GamesApi } from '@/lib/games/api';
 import { looksLikeEmail } from '@/lib/email-shape';
-import { ROLE_NAMES, type GamesRole, type Person, type TeamActivity } from '@/lib/games/rows';
+import { ROLE_NAMES, type GamesRole, type Person, type Target, type TeamActivity } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
-import { btn, chip, offerUndo } from './helpers';
+import { btn, CARD, chip, useEdgeFade } from './helpers';
+import { offerUndo } from './Undo';
 import { Picker, type PickerOption } from './Picker';
-import { Empty, Loading } from './shared';
+import { Empty, FadeAway, Loading, Reveal } from './shared';
+import { TeamTarget } from './TeamTarget';
 
 /* The games team: who may open the games pages, and what they may do there. Only emails on this list get in; signing
    in to Shikshaq doesn't add anyone. Admins add someone by email (they needn't have signed in yet), change a role, or
@@ -25,8 +27,12 @@ const ROLES: PickerOption[] = (['member', 'hod', 'admin'] as const).map((r) => (
 function ActivityTable({ rows }: { rows: TeamActivity[] }) {
   const head = 'px-3 py-2 text-right text-[12px] font-semibold text-warm-secondary';
   const cell = 'px-3 py-2.5 text-right text-[14px] tabular-nums text-foreground';
+  // on a phone the table is wider than the screen: it scrolls sideways, fading at the edge with more beyond it
+  const fade = useEdgeFade<HTMLDivElement>();
   return (
-    <div className="overflow-x-auto rounded-2xl bg-muted">
+    <div className="flex flex-col gap-1.5">
+    <div className={cn(CARD, 'overflow-hidden')}>
+    <div ref={fade.ref} style={fade.style} className="overflow-x-auto">
       <table className="w-full min-w-[520px] border-collapse">
         <caption className="sr-only">Questions each person has approved and rejected</caption>
         <thead>
@@ -54,6 +60,9 @@ function ActivityTable({ rows }: { rows: TeamActivity[] }) {
         </tbody>
       </table>
     </div>
+    </div>
+    {fade.edge.right && <p className="px-1 text-[12px] text-warm-meta">Swipe the table sideways for All time.</p>}
+    </div>
   );
 }
 
@@ -63,8 +72,19 @@ export function Team({ api, me, canManage = true }: { api: GamesApi; me: string;
   const [error, setError] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<GamesRole>('member');
+  // the list of everyone on the team opens from its button (owner, 20 December 2026)
+  const [listOpen, setListOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
+  /** The team's target: undefined while loading or when the database doesn't have it yet (games_pending.sql part 3). */
+  const [target, setTarget] = useState<Target | null | undefined>(undefined);
+  const [targetKnown, setTargetKnown] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    api.loadTarget().then((t) => { if (live) { setTarget(t); setTargetKnown(t !== undefined); } }, () => { if (live) setTargetKnown(false); });
+    return () => { live = false; };
+  }, [api]);
 
   const load = useCallback(() => Promise.all([
     canManage ? api.loadPeople().then(setPeople) : Promise.resolve(),
@@ -95,7 +115,7 @@ export function Team({ api, me, canManage = true }: { api: GamesApi; me: string;
     if (!looksLikeEmail(mail)) { setNote(''); setError("That doesn't look like an email address."); return; }
     // (a role is changed in the list below, never by adding someone again, so no one is promoted or demoted by accident)
     const was = people?.find((p) => p.email === mail);
-    if (was) { setError(''); setNote(`${was.name ?? mail} is already on the games team as ${ROLE_NAMES[was.role]}. To change their role, use the list below.`); return; }
+    if (was) { setError(''); setNote(`${was.name ?? mail} is already on the games team as ${ROLE_NAMES[was.role]}. To change their role, use the list below.`); setListOpen(true); return; }
     const done = `${mail} is now on the games team as ${ROLE_NAMES[role]}.`;
     // the role goes back to Member, so the next person isn't made an HoD or admin by accident
     if (await change(() => api.setPersonRole(mail, role), done)) { setEmail(''); setRole('member'); }
@@ -113,18 +133,16 @@ export function Team({ api, me, canManage = true }: { api: GamesApi; me: string;
       {!canManage && error && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">{error}</p>}
     </section>
   );
-  if (!canManage) return <div className="flex flex-col gap-4">{stats}</div>;
+  const goal = targetKnown && <TeamTarget api={api} target={target ?? null} onChange={setTarget} />;
+  if (!canManage) return <div className="flex flex-col gap-4">{goal}{stats}</div>;
 
   return (
     <div className="flex flex-col gap-4">
+      {goal}
       {stats}
-      <p className="max-w-prose text-[14px] text-warm-secondary">
-        A <b className="text-foreground">member</b> {ROLE_HINT.member}; an <b className="text-foreground">HoD</b> {ROLE_HINT.hod}; an <b className="text-foreground">admin</b> {ROLE_HINT.admin}.
-      </p>
-
-      <section aria-labelledby="add-h" className="flex flex-col gap-3 rounded-[24px] bg-muted p-4 sm:p-6">
+      <section aria-labelledby="add-h" className={cn(CARD, 'flex flex-col gap-3 p-4 sm:p-6')}>
         <h2 id="add-h" className="text-[15px] font-semibold text-foreground">Add someone</h2>
-        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (email.trim()) void add(); }}>
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (email.trim()) void add(); else { setNote(''); setError('Type their Google email first.'); } }}>
           <label className="flex min-w-[220px] flex-1 flex-col gap-1">
             <span className="text-[12px] font-semibold text-warm-secondary">Their Google email</span>
             <input type="email" autoComplete="off" placeholder="name@example.com" value={email} onChange={(e) => { setEmail(e.target.value); setError(''); }}
@@ -134,26 +152,37 @@ export function Team({ api, me, canManage = true }: { api: GamesApi; me: string;
             <label htmlFor="add-role" className="text-[12px] font-semibold text-warm-secondary">Role</label>
             <Picker id="add-role" label="Role" value={role} options={ROLES} onPick={(r) => setRole(r as GamesRole)} />
           </div>
-          <button type="submit" className={btn('brand')} disabled={!email.trim() || busy}><UserPlus aria-hidden /> Add</button>
+          <button type="submit" className={btn('brand')} disabled={busy}><UserPlus aria-hidden /> Add</button>
         </form>
-        {note && <p className="rounded-2xl bg-mint px-4 py-3 text-[14px] text-foreground" role="status">{note}</p>}
+        <p className="max-w-prose text-[13px] text-warm-secondary">
+          A <b className="text-foreground">member</b> {ROLE_HINT.member}; an <b className="text-foreground">HoD</b> {ROLE_HINT.hod}; an <b className="text-foreground">admin</b> {ROLE_HINT.admin}.
+        </p>
+        {note && <FadeAway key={note} onGone={() => setNote('')}><p className="rounded-2xl bg-mint px-4 py-3 text-[14px] text-foreground" role="status">{note}</p></FadeAway>}
         {error && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">{error}</p>}
       </section>
 
       <section aria-labelledby="team-h" className="flex flex-col gap-3">
-        <h2 id="team-h" className="text-[15px] font-semibold text-foreground">On the games team</h2>
+        <h2 id="team-h" className="text-[15px] font-semibold text-foreground">
+          <button type="button" aria-expanded={listOpen} aria-controls="team-list" onClick={() => setListOpen((o) => !o)}
+            className={cn(btn('card'), 'gap-2')}>
+            On the games team{people ? ` (${people.length})` : ''}
+            <ChevronDown aria-hidden className={cn('size-4 transition-transform duration-200', listOpen && 'rotate-180')} />
+          </button>
+        </h2>
+        <Reveal open={listOpen}>
+        <div id="team-list">
         {!people ? (error ? null : <Loading label="Loading the team" />) : !people.length ? <Empty>Nobody is on the games team yet.</Empty> : (
-          <ul className="flex flex-col gap-2">
+          <ul className={cn(CARD, 'flex flex-col divide-y divide-border overflow-hidden')}>
             {people.map((p) => {
               const locked = p.email === me.toLowerCase() || p.moderator;
               return (
-                <li key={p.email} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-muted px-4 py-3">
+                <li key={p.email} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0">
                     <p className="truncate text-[14px] font-semibold text-foreground">{p.name ?? p.email}</p>
                     {p.name && <p className="truncate text-[12px] text-warm-meta">{p.email}</p>}
                   </div>
                   {locked ? (
-                    <span className={cn('rounded-full px-3 py-1.5 text-[13px] font-semibold', p.role === 'admin' ? 'bg-brand-subtle text-brand-deep' : 'bg-card text-warm-secondary')}>
+                    <span className={cn('rounded-full px-3 py-1.5 text-[13px] font-semibold', p.role === 'admin' ? 'bg-brand-subtle text-brand-deep' : 'bg-muted text-warm-secondary')}>
                       {ROLE_NAMES[p.role]} ({p.email === me.toLowerCase() ? 'you' : 'moderator'})
                     </span>
                   ) : (
@@ -168,6 +197,8 @@ export function Team({ api, me, canManage = true }: { api: GamesApi; me: string;
             })}
           </ul>
         )}
+        </div>
+        </Reveal>
       </section>
     </div>
   );

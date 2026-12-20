@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
-import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type RoleCheck, type ReviewerDetails, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
+import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type QuestionEdit, type RoleCheck, type ReviewerDetails, type Target, type TargetPeriod, type TargetUnit, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
 
 /*
  * Everything the games pages ask the database, as one object, so the same pages run against the real database or,
@@ -38,6 +38,10 @@ export interface GamesApi {
   hasSkip(): Promise<boolean>;
   /** Gives back one batch the person holds, so someone else can be given it. Which ones they skipped is kept on their own device. */
   skipBatch(batchId: string): Promise<void>;
+  /** Whether the database can save an edit (Edit on Approve questions); false until games_pending.sql part 1 has been run. */
+  hasEdit(): Promise<boolean>;
+  /** Changes a waiting question in a batch the person holds, before it is decided (the database checks it as it checks a sent one). */
+  editQuestion(id: string, q: QuestionEdit): Promise<void>;
   /** Renews the person's holds (a 15 minute lease, asked every couple of minutes while the page is open and in use) and
    * gives back the batches still held: one that lapsed is gone, and the person fetches again. */
   keepClaims(): Promise<string[]>;
@@ -47,6 +51,17 @@ export interface GamesApi {
   loadQuestionBank(): Promise<BankQuestion[]>;
   /** HoDs and admins: what each person on the team has approved and rejected, in the last 7 days and all time. */
   loadTeamActivity(): Promise<TeamActivity[]>;
+  /** The team's target with the person's own count (and, for HoDs and admins, everyone's); null when none is set;
+   * undefined when the database doesn't have it yet (games_pending.sql part 3). */
+  loadTarget(): Promise<Target | null | undefined>;
+  /** HoDs and admins: sets the target. `endsAt` only for a date of their own; `reset` starts everyone's count again from now;
+   * `startsAt` (Starts on: today or one of the next few days) moves the start there instead. */
+  setTarget(unit: TargetUnit, amount: number, period: TargetPeriod, endsAt: string | null, reset: boolean, startsAt?: string | null): Promise<Target>;
+  /** What the person signed in has checked, the last 7 days and all time; undefined when the database doesn't have it yet. */
+  /** The batches the person signed in has checked in the last 7 days (games.my_checked). */
+  loadChecked(): Promise<number | undefined>;
+  /** HoDs and admins: takes the target away. */
+  clearTarget(): Promise<void>;
   /** Admins: the team. */
   loadPeople(): Promise<Person[]>;
   /** Admins: add someone, or change their role. */
@@ -105,10 +120,15 @@ interface DbQuestion extends Omit<Row, 'line'> {
   approved_at?: string; teacher?: string; sent_at?: string;
   /** `Source: memory`: written from the AI's own knowledge, not the official book. */
   from_memory?: boolean;
+  /** Changed on Approve questions before it was decided. */
+  edited?: boolean;
 }
 const fromDb = (r: DbQuestion): BankQuestion => ({
-  ...r, line: 0, also: r.also ?? [], fill: r.fill ?? null, wrong_options: r.wrong_options ?? [], id: r.question_id, batch: r.batch_id ?? '', status: r.status ?? 'approved', note: r.note ?? '', reviewedAt: r.reviewed_at ?? r.approved_at ?? null, fromMemory: r.from_memory === true ? true : undefined,
+  ...r, line: 0, also: r.also ?? [], fill: r.fill ?? null, wrong_options: r.wrong_options ?? [], id: r.question_id, batch: r.batch_id ?? '', status: r.status ?? 'approved', note: r.note ?? '', reviewedAt: r.reviewed_at ?? r.approved_at ?? null, fromMemory: r.from_memory === true ? true : undefined, edited: r.edited === true ? true : undefined,
 });
+
+interface DbTarget { unit: TargetUnit; amount: number; period: TargetPeriod; starts_at: string; ends_at: string; set_by: string | null; mine: number | null; people: Target['people'] }
+const fromDbTarget = (t: DbTarget): Target => ({ unit: t.unit, amount: t.amount, period: t.period, startsAt: t.starts_at, endsAt: t.ends_at, setBy: t.set_by, mine: t.mine, people: t.people ?? null });
 
 /** Questions from the HoD desk's functions, with their batches. */
 function toBank(rows: DbQuestion[]): Bank {
@@ -135,8 +155,22 @@ export function hasSkip(): Promise<boolean> {
   })();
   return skipKnown;
 }
-/** Forgets the answer (a test). */
-export const forgetSkip = () => { skipKnown = null; };
+/** Whether the database has Edit (games.edit_question): asked once the same way, with no question (which it refuses). */
+let editKnown: Promise<boolean> | null = null;
+export function hasEdit(): Promise<boolean> {
+  editKnown ??= (async () => {
+    try {
+      const r = await db().rpc('edit_question', { p_id: '', p_question: '', p_answer: '', p_also: [], p_fill: null, p_wrong: [] });
+      return !(r.error && NOT_THERE.test(r.error.message));
+    } catch {
+      editKnown = null;
+      return false;
+    }
+  })();
+  return editKnown;
+}
+/** Forgets the answers (a test). */
+export const forgetSkip = () => { skipKnown = null; editKnown = null; };
 
 export const realGamesApi: GamesApi = {
   myRole: () => ask<RoleCheck>(db().rpc('my_role')),
@@ -166,6 +200,10 @@ export const realGamesApi: GamesApi = {
   saveStatus: (ids, status, reason = '') => ask<SaveResult>(db().rpc('hod_set_status', { ids, new_status: status, reason })),
   hasSkip,
   skipBatch: async (batchId) => { await ask<number>(db().rpc('release_batch', { p_batch: batchId })); },
+  hasEdit,
+  editQuestion: async (id, q) => {
+    await ask<unknown>(db().rpc('edit_question', { p_id: id, p_question: q.question, p_answer: q.answer, p_also: q.also, p_fill: q.fill, p_wrong: q.wrong_options }));
+  },
   claimBatches: async (d, want = 3, other = false, skip = []) => {
     // the skipped list goes only to a database that can read it (the older Get questions has no such argument)
     const skipped = skip.length && (await hasSkip()) ? { p_skip: skip.slice(-500) } : {};
@@ -180,6 +218,20 @@ export const realGamesApi: GamesApi = {
 
   loadTeamActivity: async () => (await ask<{ email: string; name: string | null; role: GamesRole; moderator: boolean; approved_week: number; rejected_week: number; approved_all: number; rejected_all: number }[]>(db().rpc('team_activity')))
     .map((p): TeamActivity => ({ email: p.email, name: p.name, role: p.role, moderator: p.moderator, approvedWeek: p.approved_week, rejectedWeek: p.rejected_week, approvedAll: p.approved_all, rejectedAll: p.rejected_all })),
+  loadTarget: async () => {
+    const r = await db().rpc('target');
+    if (r.error && NOT_THERE.test(r.error.message)) return undefined;
+    const t = await ask<DbTarget | null>(Promise.resolve(r));
+    return t ? fromDbTarget(t) : null;
+  },
+  setTarget: async (unit, amount, period, endsAt, reset, startsAt = null) =>
+    fromDbTarget(await ask<DbTarget>(db().rpc('set_target', { p_unit: unit, p_amount: amount, p_period: period, p_ends_at: endsAt, p_reset: reset, p_starts_at: startsAt }))),
+  loadChecked: async () => {
+    const r = await db().rpc('my_checked');
+    if (r.error && NOT_THERE.test(r.error.message)) return undefined;
+    return ask<number>(Promise.resolve(r));
+  },
+  clearTarget: async () => { await ask<null>(db().rpc('clear_target')); },
   loadPeople: () => ask<Person[]>(db().rpc('admin_people')),
   setPersonRole: async (email, role) => { await ask<null>(db().rpc('admin_set_role', { person: email, new_role: role })); },
   removePerson: async (email) => { await ask<null>(db().rpc('admin_remove', { person: email })); },

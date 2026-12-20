@@ -19,8 +19,109 @@ test('admins see the numbers and the controls; HoDs see only the numbers; member
   await expect(page.getByRole('heading', { name: 'What each person has decided' })).toBeVisible();
   await expect(table).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Add someone' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^Remove/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Remove', exact: true })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Member', exact: true }).click();
   await expect(nav.getByRole('link', { name: 'Team' })).toHaveCount(0);
+});
+
+test("Set target for team: a button opens it; an HoD sets questions or batches, ending in 7 days, a month or a typed date; members only, each sees their own on Approve; Save keeps the count, Reset progress starts again", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'ISC', grade: 12, subjects: [] })));
+  await open(page, '/games/team');
+  await page.getByRole('button', { name: 'HoD', exact: true }).click();
+  const box = page.getByRole('region', { name: 'Set target for team' });
+  await expect(box.getByTestId('target-now')).toContainText('6 batches each member');
+  // only members are counted: no HoD or admin in the list
+  await expect(box.getByRole('list', { name: 'How far each person is' })).not.toContainText('Vikram Singh');
+  // the end is named with its day of the week
+  await expect(box.getByTestId('target-now')).toContainText(/ends (Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day \d+ /);
+  await expect(box.getByRole('list', { name: 'How far each person is' })).toContainText('Meera Iyer');
+
+  // the form is in a popup: questions instead of batches (click to change), 2 of them, ending on a typed date
+  await box.getByRole('button', { name: 'Change target' }).click();
+  const form = page.getByRole('dialog', { name: 'Change the team’s target' });
+  await expect(form.getByTestId('target-ends')).toContainText(/^Ends (Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day \d+ /);
+  await form.getByRole('button', { name: /^Batches \(click to change/ }).click();
+  await expect(form.getByRole('button', { name: /^Questions \(click to change/ })).toBeVisible();
+  await form.getByRole('spinbutton', { name: 'How many' }).fill('2');
+  await form.getByText('Pick a date', { exact: true }).click();
+  const end = new Date(Date.now() + 10 * 86_400_000);
+  await form.getByLabel('End date').fill(`${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`);
+  await form.getByRole('button', { name: 'Save target' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(box.getByRole('status')).toContainText('Target set: 2 questions each member');
+  await expect(box.getByTestId('target-now')).toContainText(/1[01] days left/);
+
+  // Reset progress asks first, in the popup, then everyone starts again from 0 (the date stays)
+  await box.getByRole('button', { name: 'Change target' }).click();
+  await form.getByRole('button', { name: 'Reset progress' }).click();
+  await form.getByRole('group', { name: 'Start everyone again from 0?' }).getByRole('button', { name: 'Yes, reset' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(box.getByRole('status')).toContainText('Everyone starts again from 0');
+  await expect(box.getByRole('list', { name: 'How far each person is' }).getByText('0 of 2 questions')).toHaveCount(4); // the four members; the dummy page's past batches count no more either
+
+  // an HoD works towards no target: beside Details they see only what they checked in the last 7 days
+  await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Approve questions' }).click();
+  const mine = page.getByTestId('my-target');
+  await expect(page.getByRole('button', { name: 'Get questions' })).toBeVisible();
+  await expect(mine).toHaveCount(0);
+  await expect(page.getByTestId('my-checked')).toContainText(/^\d+ batch(es)? completed$/);
+
+  // a member does: with its end day, filling as they decide and counting on past the target
+  await page.getByRole('button', { name: 'Member', exact: true }).click();
+  await expect(mine).toHaveText('0/2 questions completed');
+  await expect(mine).toHaveAttribute('title', /^Your target · ends (Mon|Tue|Wed|Thu|Fri|Sat|Sun) /);
+  await page.getByRole('button', { name: 'Get questions' }).click();
+  const batch = page.locator('section[aria-label^="Batch:"]').first();
+  await expect(batch.getByTestId('batch-progress')).toContainText(/^0 of \d+ done$/);
+  for (let i = 0; i < 3; i++) await batch.getByRole('button', { name: 'Approve', exact: true }).first().click();
+  await expect(batch.getByTestId('batch-progress')).toContainText(/^3 of \d+ done$/);
+  await expect(mine).toHaveText('3/2 questions completed', { timeout: 5_000 });
+
+  // a new number, saved without Reset, leaves the count as it is
+  await page.getByRole('button', { name: 'HoD', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Team' }).click();
+  await box.getByRole('button', { name: 'Change target' }).click();
+  await form.getByRole('spinbutton', { name: 'How many' }).fill('5');
+  await form.getByRole('button', { name: 'Save target' }).click();
+  await expect(box.getByTestId('target-now')).toContainText('5 questions each member');
+  await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Approve questions' }).click();
+  await page.getByRole('button', { name: 'Member', exact: true }).click(); // a member has no Team page, so from Approve
+  await expect(mine).toHaveText('3/5 questions completed');
+  await page.getByRole('button', { name: 'HoD', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Team' }).click();
+
+  // Remove target asks first and takes it away for everyone
+  await box.getByRole('button', { name: 'Change target' }).click();
+  await form.getByRole('button', { name: 'Remove target' }).click();
+  await form.getByRole('group', { name: 'Remove the target?' }).getByRole('button', { name: 'Yes, remove it' }).click();
+  await expect(box.getByTestId('target-now')).toContainText('No target yet');
+  await expect(box.getByRole('button', { name: 'Set target' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Approve questions' }).click();
+  await expect(mine).toHaveCount(0, { timeout: 5_000 });
+});
+
+test('everyone sees what they have checked on Approve, and Starts on moves a weekly target to one of the next 3 days', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'ISC', grade: 12, subjects: [] })));
+  await open(page, '/games/approve');
+  // an admin works towards no target, but still sees their own count
+  await expect(page.getByTestId('my-checked')).toHaveText(/^\d+ batch(es)? completed$/);
+  await expect(page.getByTestId('my-checked')).not.toContainText('all time');
+  await page.getByRole('button', { name: 'HoD', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Team' }).click();
+  const box = page.getByRole('region', { name: 'Set target for team' });
+  await box.getByRole('button', { name: 'Change target' }).click();
+  const form = page.getByRole('dialog', { name: 'Change the team’s target' });
+  await form.getByRole('button', { name: /^Starts on: Keep: / }).click();
+  const options = page.getByRole('option');
+  await expect(options).toHaveCount(5); // keep, today and the next 3 days
+  await options.nth(4).click();
+  await expect(form.getByText('A new start day counts everyone from 0 from then.')).toBeVisible();
+  await form.getByRole('button', { name: 'Save target' }).click();
+  await expect(box.getByTestId('target-now')).toContainText('every week');
+  await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: /Approve/ }).click();
+  await page.getByRole('button', { name: 'Member', exact: true }).click(); // (a member has no Team page, so switch on Approve)
+  await expect(page.getByTestId('my-target')).toContainText(/starts (Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d+/);
 });

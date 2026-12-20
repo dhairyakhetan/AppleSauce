@@ -1,5 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
-import { toast } from 'sonner';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { usableIn, type GameType, type Item } from '@/lib/games/engine';
 import { CROSSWORD } from '@/lib/games/engine/crossword';
 import { MATCHING } from '@/lib/games/engine/matching';
@@ -12,32 +11,38 @@ import { cn } from '@/lib/utils';
    games' names with what each one needs. */
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-/** "9 Oct, 4:05 pm". */
-export const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
-/** "9 Oct 2026". */
-export const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+/** "20 Nov, 03:27": the British way, as every games page writes dates (owner, 20 December 2026). */
+export const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 /** Pill buttons, as on the HOD desk and the checker. One `brand` button per screen: the main action. */
 const BTN =
   'tap-44 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-4 text-[14px] font-semibold transition-transform duration-150 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-disabled disabled:active:scale-100 [&_svg]:size-4 [&_svg]:shrink-0';
 const TONES = {
-  brand: 'bg-brand text-brand-foreground',
+  /** Can't be pressed yet: grey, not a faded orange that looks broken (20 December 2026). */
+  brand: 'bg-brand text-brand-foreground disabled:bg-muted disabled:text-warm-meta disabled:opacity-100',
   dark: 'bg-panel text-background',
-  /** On a card. */
-  quiet: 'bg-muted text-warm-prose hover:text-foreground',
-  /** On a muted surface. */
-  card: 'bg-card text-foreground',
+  /** The second choice: white with a hairline like `card`, its words a step quieter (a beige fill on a white card looked
+   * pressed or switched off, 20 December 2026). */
+  quiet: 'bg-card text-warm-prose ring-1 ring-border hover:text-foreground',
+  /** A white button with a hairline, on a card or a muted surface. */
+  card: 'bg-card text-foreground ring-1 ring-border',
   danger: 'bg-destructive text-destructive-foreground',
   mint: 'bg-mint text-foreground',
   /** Approve and Reject: two solid fills of equal strength (green and red); under the pointer or the keyboard each gets brighter and richer. */
   approve: 'bg-mint-solid text-[#06210F] shadow-sm transition-[transform,filter] hover:brightness-105 focus-visible:brightness-105',
   reject: 'bg-destructive text-destructive-foreground shadow-sm transition-[transform,filter] hover:brightness-105 focus-visible:brightness-105',
+  /** Approve and Reject on each question: soft, so a list of them stays calm (the batch's Approve all is the solid one); solid under the pointer. */
+  approveSoft: 'bg-success-subtle-bg text-success-subtle-text transition-[transform,background-color,color] hover:bg-mint-solid hover:text-[#06210F] focus-visible:bg-mint-solid focus-visible:text-[#06210F]',
+  rejectSoft: 'bg-destructive/10 text-destructive transition-[transform,background-color,color] hover:bg-destructive hover:text-destructive-foreground focus-visible:bg-destructive focus-visible:text-destructive-foreground',
 } as const;
 export const btn = (tone: keyof typeof TONES, extra?: string) => cn(BTN, TONES[tone], extra);
 /** Smaller chips for actions under each row. */
 export const chip = (tone: keyof typeof TONES, extra?: string) => cn(BTN, 'min-h-9 px-3 text-[13px]', TONES[tone], extra);
 /** A text link that is a button. */
 export const LINKISH = 'tap-44 font-semibold text-brand-blue underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded';
+/** Every games page's card (20 December 2026, the Approve questions look on every page): white with a hairline, never a
+ * card inside a card; what sits inside it is plain or a muted step. */
+export const CARD = 'rounded-[24px] bg-card ring-1 ring-border';
 /** Text boxes on a muted surface. */
 export const FIELD = 'w-full rounded-xl bg-card px-3 text-base text-foreground placeholder:text-warm-label outline-none ring-1 ring-border focus-visible:ring-2 focus-visible:ring-focus sm:text-[15px]';
 
@@ -68,14 +73,6 @@ export async function copyText(text: string): Promise<boolean> {
     ta.remove();
     return ok;
   }
-}
-
-/** "Undo" for a few seconds after an action, instead of asking "are you sure?". */
-export function offerUndo(what: string, restore: () => void) {
-  // the toast's own timer stops while the pointer is anywhere over its strip along the bottom, and a button just pressed
-  // often leaves the pointer there, so it is closed from here instead
-  const id = toast(`${what}.`, { duration: 7000, action: { label: 'Undo', onClick: restore } });
-  setTimeout(() => toast.dismiss(id), 7000);
 }
 
 export const GAME_NAMES: Record<GameType, string> = { crossword: 'Crossword', wordsearch: 'Word search', matching: 'Matching', fill: 'Fill in the blank', choice: 'Multiple choice' };
@@ -225,4 +222,34 @@ export function useSmoothLayout(root: HTMLElement | null) {
       removeEventListener('pointerdown', beforeInput, true); removeEventListener('keydown', beforeInput, true);
     };
   }, [root]);
+}
+
+/**
+ * A row or table that scrolls sideways (the game tabs, Team's table on a phone) fades out at an edge that has more
+ * beyond it, so it is plain there is more to see (owner, 20 December 2026). Put the ref on the scrolling element and
+ * the returned style on it too (or pass the element's own ref).
+ */
+export function useEdgeFade<T extends HTMLElement>(given?: RefObject<T>) {
+  const own = useRef<T>(null);
+  const ref = given ?? own;
+  const [edge, setEdge] = useState({ left: false, right: false });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const left = el.scrollLeft > 2;
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+      setEdge((e) => (e.left === left && e.right === right ? e : { left, right }));
+    };
+    measure();
+    el.addEventListener('scroll', measure, { passive: true });
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => { el.removeEventListener('scroll', measure); ro.disconnect(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the ref is the same object for the component's life
+  }, []);
+  const mask = edge.left || edge.right
+    ? `linear-gradient(to right, ${edge.left ? 'transparent, #000 28px' : '#000, #000'}, ${edge.right ? '#000 calc(100% - 28px), transparent' : '#000'})`
+    : undefined;
+  return { ref, style: mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined, edge };
 }

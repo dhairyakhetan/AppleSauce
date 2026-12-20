@@ -103,8 +103,9 @@ test('the cross on a note hides it until the page is opened again', async ({ pag
 test('Copy batch copies its questions as text', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const batch = await sendAndApprove(page);
-  await batch.getByRole('button', { name: 'Copy batch' }).click();
-  await expect(batch.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await batch.getByRole('button', { name: 'More options for this batch' }).click();
+  await page.getByRole('menuitem', { name: 'Copy batch' }).click();
+  await expect(batch.getByText('· Copied')).toBeVisible();
   const text = await page.evaluate(() => navigator.clipboard.readText());
   expect(text).toContain('Chapter 7: Heat Transfer in Nature');
   expect(text).toContain('A: Becomes hotter');

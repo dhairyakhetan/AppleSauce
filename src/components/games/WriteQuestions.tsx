@@ -1,25 +1,27 @@
 import { Fragment, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowDown, Check, ChevronDown, Copy, Send, Trash2, X } from 'lucide-react';
+import { ArrowDown, Check, Copy, Send, Trash2 } from 'lucide-react';
 import type { GamesApi, SendResult } from '@/lib/games/api';
 import { bySubject, checkBoard, checkClass, checkDetail, checkSubject, DETAIL_KEYS, detailLine, LABEL, parseNumbered, readDetails, readMeta, standardDetail, writeDetail, type DetailKey } from '@/lib/games/details';
 import { chaptersFor, checkList, isOpen, sameName } from '@/lib/games/catalog';
 import { usableIn } from '@/lib/games/engine';
-import { asText, doubts, EXAMPLE, format, lineLevels, missing, problemsByRow, visibleIssues, type Issue } from '@/lib/games/format';
+import { doubts, EXAMPLE, format, lineLevels, missing, problemsByRow, visibleIssues, type Issue } from '@/lib/games/format';
 import { chatbotPrompt, fixPrompt } from '@/lib/games/prompt';
 import { tidyText } from '@/lib/games/tidy';
 import { type Attached, describe as describeFile, describeAll, fingerprint, fixFilesPrompt, joinFiles, readDropped, chapterCounts, vetFiles } from '@/lib/games/subject-files';
 import { readSentFiles, rememberSentFiles } from '@/lib/games/sent-files';
 import { type BankQuestion, type ListChapter, type ListTopic, type Row } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Popup } from './Popup';
 import { DropOverlay, FilesPanel, Processing, Rejected } from './AttachFiles';
 import { ignoredRows } from '@/lib/games/merge';
 import { GamePreview } from './GamePreview';
 import { Guide } from './Guide';
-import { btn, chip, copyText, day, FIELD, GAME_NAMES, lineKind, LINKISH, offerUndo, plural, useLatch } from './helpers';
+import { btn, CARD, chip, copyText, FIELD, GAME_NAMES, lineKind, LINKISH, plural, useLatch } from './helpers';
+import { offerUndo } from './Undo';
 import { Picker } from './Picker';
-import { ActionIcon, Labelled, Reveal, RowsTable } from './shared';
+import { ActionIcon, FadeAway, Labelled, RowsTable } from './shared';
 import './games.css';
 
 /* Write questions: people on the games team write questions in one format (a block per question: Q:, A:, Also:, Fill:,
@@ -34,7 +36,7 @@ const HINT: Record<DetailKey, string> = { board: 'CBSE', class: '10', subject: '
 const LINE_CHIPS = 12;
 const EXAMPLE_QUESTIONS = new Set(format(EXAMPLE).rows.map((r) => r.question.toLowerCase()));
 const motion = (): ScrollBehavior => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
-const SECTION = 'flex flex-col gap-4 rounded-[24px] bg-muted p-4 sm:p-6';
+const SECTION = cn(CARD, 'flex flex-col gap-4 p-4 sm:p-6');
 
 /**
  * Runs a change that replaces the text (Try an example, Clear) and keeps `el` where it was on screen, so the page
@@ -151,11 +153,18 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
   /** How many approved questions each chapter has (shown in the Chapter dropdown); null until loaded, or if it can't be. */
   const [bankList, setBankList] = useState<BankQuestion[] | null>(null);
   const inBank = useMemo(() => (bankList ? chapterCounts(bankList) : null), [bankList]);
-  /** Counted again after each send (an HoD may have approved some since). */
+  /** Counted again after each send, and each time the person comes back to Write (they may have approved or rejected some since). */
   const [bankTry, setBankTry] = useState(0);
   useEffect(() => {
     api.loadQuestionBank().then(setBankList, () => setBankList(null));
   }, [api, bankTry]);
+  const retryCatalog = useRef(onRetryCatalog);
+  retryCatalog.current = onRetryCatalog;
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (active && !wasActive.current) { setBankTry((n) => n + 1); retryCatalog.current(); }
+    wasActive.current = active;
+  }, [active]);
   const box = useRef<HTMLTextAreaElement>(null);
   const results = useRef<HTMLElement>(null);
   /** The list of questions on the right, which scrolls by itself (side by side only). */
@@ -241,17 +250,25 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
     [all, typingLine, typingBox, raw, rows]);
   const errors = issues.filter((x) => x.level === 'error').length;
   const toFix = issues.length;
-  /** The problems to fix, one entry per message: the same problem on several lines is listed once, with every line it
-   * is on (in order of the first one). */
+  /** The problems to fix, one entry per line with everything wrong on it (red first), and lines with exactly the same
+   * problems listed once together, with every line (20 December 2026: a line with a red and an amber problem used to be
+   * listed twice). Red when any of its problems is. In order of the first line. */
   const byProblem = useMemo(() => {
-    const m = new Map<string, { level: Issue['level']; text: string; lines: number[] }>();
+    const perLine = new Map<number, { level: Issue['level']; text: string }[]>();
     for (const x of issues) {
-      const k = `${x.level}\u0000${x.text}`;
-      const g = m.get(k) ?? { level: x.level, text: x.text, lines: [] };
-      if (!g.lines.includes(x.line)) g.lines.push(x.line);
+      const xs = perLine.get(x.line) ?? [];
+      if (!xs.some((y) => y.level === x.level && y.text === x.text)) xs.push({ level: x.level, text: x.text });
+      perLine.set(x.line, xs);
+    }
+    const m = new Map<string, { level: Issue['level']; msgs: { level: Issue['level']; text: string }[]; lines: number[] }>();
+    for (const [line, xs] of [...perLine].sort((a, b) => a[0] - b[0])) {
+      const msgs = [...xs].sort((a, b) => (a.level === 'error' ? 0 : 1) - (b.level === 'error' ? 0 : 1));
+      const k = msgs.map((y) => `${y.level}\u0000${y.text}`).join('\u0001');
+      const g = m.get(k) ?? { level: msgs.some((y) => y.level === 'error') ? 'error' : msgs[0].level, msgs, lines: [] };
+      g.lines.push(line);
       m.set(k, g);
     }
-    return [...m.values()].map((g) => ({ ...g, lines: g.lines.sort((a, b) => a - b) })).sort((a, b) => a.lines[0] - b.lines[0] || (a.level === 'error' ? 0 : 1) - (b.level === 'error' ? 0 : 1));
+    return [...m.values()];
   }, [issues]);
 
   /**
@@ -271,11 +288,13 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
   );
 
   /** Replacing all the text can always be undone for a few seconds, so there is no "are you sure?". */
-  const replaceAll = (next: string, what: string, isExample = false) => {
+  /** `files`: the dropped files that go with the text before the change, put back with it on Undo (the text is theirs). */
+  const replaceAll = (next: string, what: string, isExample = false, files?: { name: string; text: string }[]) => {
     const before = raw;
     const wasExample = example;
     if (before.trim() && before !== next) {
       offerUndo(what, () => {
+        if (files) { filesRef.current = files; setFiles(files); }
         setRaw(remember(before)); // and its own chapter lines, so the autocorrect never puts the replaced text's back
         setExample(wasExample);
         setBatch((b) => b + 1);
@@ -342,6 +361,9 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
   };
   /** After dropped files were sent: how many questions with a problem were left out (they stay in the files on the person's computer). */
   const [leftOut, setLeftOut] = useState(0);
+  /** Steps 3 and 4 (the preview and Send) show once there are questions, or a send's result to read. */
+  const showRest = rows.length > 0 || !!sent || !!sendError || leftOut > 0;
+
   /** Files turned away, each with its reason; they fade out by themselves (`Rejected`). */
   const [refused, setRefused] = useState<{ id: number; text: string }[]>([]);
   const refusals = useRef(0);
@@ -371,7 +393,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
     const { next, refused: no } = await readDropped(picked, current);
     const { keep, refused: more } = vetFiles(current, next, { sentBefore: readSentFiles(), one });
     if (no.length || more.length) refuse([...no, ...more]);
-    if (keep.length !== current.length || keep.some((f, i) => f !== current[i])) { filesRef.current = keep; setFiles(keep); replaceAll(joinFiles(keep), `${plural(keep.length, 'file')} loaded`); }
+    if (keep.length !== current.length || keep.some((f, i) => f !== current[i])) { filesRef.current = keep; setFiles(keep); replaceAll(joinFiles(keep), `${plural(keep.length, 'file')} loaded`, false, current); }
     else setProcessing(false);
   };
   // the card goes once the new text is drawn and merged (the checks run on the deferred text, a moment after the files arrive)
@@ -398,8 +420,9 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
   }, [discard]); // eslint-disable-line react-hooks/exhaustive-deps
   const dropFile = (i: number) => {
     const next = files.filter((_, k) => k !== i);
+    filesRef.current = next;
     setFiles(next);
-    replaceAll(next.length ? joinFiles(next) : '', next.length ? 'File removed' : 'Files removed');
+    replaceAll(next.length ? joinFiles(next) : '', next.length ? 'File removed' : 'Files removed', false, files);
   };
   const fileInfo = useMemo(() => describeAll(files, catalog.list ?? null, one), [files, catalog.list]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Per file: how many of its questions are ignored because the site has them. */
@@ -617,11 +640,13 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
   };
 
   const sentNote = sent && (
+          <FadeAway after={8000}>
             <p className={cn('animate-fade-slide-up rounded-2xl px-4 py-3 text-[14px] text-foreground', sent.sent ? 'bg-mint' : 'bg-brand-subtle')}>
               {sent.sent ? <>Sent {plural(sent.sent, 'question')} for approval. </> : 'Nothing new to send. '}
               {sent.already > 0 && <>{plural(sent.already, 'question was', 'questions were')} already sent, so {sent.already === 1 ? 'it was' : 'they were'} skipped. </>}
               {sent.sent > 0 && <Link className={LINKISH} to="/games/approve">Open Approve questions</Link>}
             </p>
+          </FadeAway>
   );
 
   return (
@@ -633,7 +658,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
         <FilesPanel className={SECTION} info={fileInfo} ignored={ignoredIn} merging={processing} refused={refused} onGone={(id) => setRefused((r) => r.filter((x) => x.id !== id))}
           sending={sending} ready={ready} withErrors={broken.length} canSend={!!listCheck} copied={done === 'files'}
           onAdd={(f) => takeFiles(f)} onRemove={dropFile} onSend={() => void sendFiles()}
-          onClear={() => { setFiles([]); replaceAll('', 'Files removed'); setSent(null); }}
+          onClear={() => { const was = files; filesRef.current = []; setFiles([]); replaceAll('', 'Files removed', false, was); setSent(null); }}
           onCopy={() => void copy('files', fixFilesPrompt(fileInfo))}>
           {sendError && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">Couldn't send: {sendError}</p>}
           {sentNote}
@@ -653,8 +678,9 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
               {listField('class', classesOn.map((n) => ({ value: String(n), label: String(n) })), classOk ? String(classNo) : '', boardOk ? null : 'Board')}
               {listField('subject', subjectsOn.map((x) => ({ value: x, label: x })), subjectOk ? subjectName : '', !boardOk ? 'Board' : !classOk ? 'Class' : null, 'col-span-2 sm:col-span-1')}
               {listField('chapter', listed.map((c) => {
-                const n = inBank?.get(c.chapter_id) ?? 0;
-                return { value: String(c.chapter_no), label: `${c.chapter_no}: ${c.name}`, meta: inBank ? (n ? `${n} approved` : 'No questions yet') : undefined, tone: n ? 'good' as const : undefined };
+                // approved and waiting, rejected left out (an older database gives no count: the approved ones, then)
+                const n = c.questions ?? inBank?.get(c.chapter_id);
+                return { value: String(c.chapter_no), label: `${c.chapter_no}: ${c.name}`, meta: n === undefined ? undefined : n ? `${n} question${n === 1 ? '' : 's'}` : 'No questions yet', tone: n ? 'good' as const : undefined };
               }), chosen ? String(chosen.chapter_no) : '', !boardOk ? 'Board' : !classOk ? 'Class' : !subjectOk ? 'Subject' : null, 'col-span-full')}
             </div>
           ) : (
@@ -732,10 +758,10 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
               title="Removes the questions. The chapter lines stay.">Clear</button>
           </div>
 
-          <div className="flex flex-col gap-2 rounded-2xl bg-card p-4">
+          <div className="flex flex-col gap-2 rounded-2xl bg-muted p-4">
             <p className="text-[14px] text-warm-prose"><b className="text-foreground">Starting from notes?</b> Paste this prompt and your notes into ChatGPT, Gemini or Claude, then paste its reply into Questions.</p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <button type="button" className={btn('quiet', 'w-fit')} onClick={() => (promptChapter ? void copyPrompt(promptChapter) : setPicking(true))}>
+              <button type="button" className={btn('card', 'w-fit')} onClick={() => (promptChapter ? void copyPrompt(promptChapter) : setPicking(true))}>
                 <ActionIcon done={done === 'prompt'}><Copy /></ActionIcon>Copy chatbot prompt
               </button>
               {promptChapter && <span className="text-[13px] text-warm-secondary">For chapter {promptChapter.chapter_no}: {promptChapter.name}. <button type="button" className={LINKISH} onClick={() => setPicking(true)}>Another chapter</button></span>}
@@ -761,7 +787,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
               </p>
               <ul className="mt-2 flex flex-col gap-2">
                 {byProblem.slice(0, 50).map((g) => (
-                  <li key={`${g.level}|${g.text}`} className="flex flex-col gap-1">
+                  <li key={g.lines.join(',')} className="flex flex-col gap-1">
                     <div className="flex flex-wrap gap-1">
                       {g.lines.slice(0, LINE_CHIPS).map((line) => (
                         <button key={line} type="button" onClick={() => goTo(line)} aria-label={`Line ${line}: go to it`}
@@ -772,7 +798,12 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
                       ))}
                       {g.lines.length > LINE_CHIPS && <span className="px-1 py-0.5 text-[12px] font-semibold text-warm-secondary">and {g.lines.length - LINE_CHIPS} more</span>}
                     </div>
-                    <p className="text-foreground">{g.text}</p>
+                    {g.msgs.map((x) => (
+                      <p key={`${x.level}|${x.text}`} className="flex gap-2 text-foreground">
+                        {g.msgs.length > 1 && <span aria-label={x.level === 'error' ? 'Red' : 'Amber'} className={cn('mt-[7px] size-2 shrink-0 rounded-full', x.level === 'error' ? 'bg-destructive' : 'bg-brand')} />}
+                        <span>{x.text}</span>
+                      </p>
+                    ))}
                   </li>
                 ))}
                 {byProblem.length > 50 && <li className="text-warm-secondary">and {plural(byProblem.length - 50, 'more problem')}</li>}
@@ -781,16 +812,18 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
           )}
           {notes.length > 0 && <ul className="flex list-disc flex-col gap-0.5 pl-5 text-[14px] text-warm-prose">{notes.map((n) => <li key={n}>{n}</li>)}</ul>}
 
-          <div ref={tableBox} className="rounded-2xl bg-card p-3 sm:p-4 lg:max-h-[640px] lg:overflow-y-auto lg:overscroll-contain">
+          <div ref={tableBox} className={cn('lg:max-h-[640px] lg:overflow-y-auto lg:overscroll-contain', !rows.length && 'rounded-2xl bg-muted')}>
             {rows.length ? (
-              <RowsTable key={batch} rows={rows} problem={status} doubts={(r) => [...(r.forced ? [`Sent with --force. The checker said: ${r.forced.join(' ')}`] : []), ...doubts(r, rows)]} doubtsLabel="Sent with a note for the HoD"
+              <RowsTable key={batch} rows={rows} problem={status} doubts={(r) => [...(r.forced ? [`Sent with --force. The checker said: ${r.forced.join(' ')}`] : []), ...doubts(r, rows)]} doubtsLabel="Sent with a note for the HoD" stack
                 games={(r) => usableIn({ id: String(r.line), question: r.question, answer: r.answer, also: r.also, fill: r.fill, wrong: r.wrong_options }).map((t) => GAME_NAMES[t])} />
-            ) : <p className="py-6 text-center text-[14px] text-warm-secondary">Your questions will appear here.</p>}
+            ) : <p className="px-4 py-6 text-center text-[14px] text-warm-secondary">Write or paste questions in step 1, or press Try an example, and they're checked here as you type.</p>}
           </div>
         </section>
       </div>
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        {/* the preview and Send come once there is something to show or send (20 December 2026, owner) */}
+        {showRest && <>
         <div className={SECTION}>
           <GamePreview rows={playable} />
         </div>
@@ -820,8 +853,9 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
           )}
           {sendError && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">Couldn't send: {sendError}</p>}
         </form>
+        </>}
         <Dialog open={!!askChange} onOpenChange={(o) => { if (!o) setAskChange(null); }}>
-          <DialogContent className="max-w-md rounded-2xl bg-card">
+          <Popup from="slide" className="max-w-md rounded-2xl bg-card">
             <DialogTitle>Clear your questions for the new {shownChange ? LABEL[shownChange.k].toLowerCase() : 'chapter'}?</DialogTitle>
             <DialogDescription>
               The Questions box has {plural(changeSays?.n ?? 0, 'question')} for {changeSays?.chapter ? `Chapter ${changeSays.chapter}` : 'the details chosen now'}. Clear {changeSays?.n === 1 ? 'it' : 'them'} to start on the new one, or keep {changeSays?.n === 1 ? 'it' : 'them'} under the new details. Clearing can be undone for a few seconds.
@@ -831,10 +865,10 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
               <button type="button" className={btn('card', 'w-full sm:w-auto')} onClick={() => askChange && applyPick(askChange.k, askChange.v, false)}>Keep them</button>
               <button type="button" className={btn('quiet', 'w-full sm:w-auto sm:mr-auto')} onClick={() => setAskChange(null)}>Cancel</button>
             </div>
-          </DialogContent>
+          </Popup>
         </Dialog>
         <Dialog open={askExample} onOpenChange={setAskExample}>
-          <DialogContent className="max-w-md rounded-2xl bg-card">
+          <Popup from="slide" className="max-w-md rounded-2xl bg-card">
             <DialogTitle>Replace your questions with the example?</DialogTitle>
             <DialogDescription>
               The {plural(exampleSays ?? 0, 'question')} in the Questions box will be replaced by the example. You can undo it for a few seconds afterwards.
@@ -843,10 +877,10 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
               <button type="button" className={btn('brand', 'w-full sm:w-auto')} onClick={loadExample}>Replace with the example</button>
               <button type="button" className={btn('card', 'w-full sm:w-auto')} onClick={() => setAskExample(false)}>Keep my questions</button>
             </div>
-          </DialogContent>
+          </Popup>
         </Dialog>
         <Dialog open={stopped} onOpenChange={setStopped}>
-          <DialogContent className="max-w-lg rounded-2xl bg-card">
+          <Popup from="slide" className="max-w-lg rounded-2xl bg-card">
             <DialogTitle>There are errors in the questions</DialogTitle>
             <DialogDescription>
               {stoppedSays?.broken ? `${stoppedSays.broken} of ${plural(stoppedSays.mine, 'question')} can't be sent as ${stoppedSays.broken === 1 ? 'it is' : 'they are'}` : 'Some lines can\'t be read'}
@@ -863,7 +897,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
                 {done === 'fix' ? 'Copied. Paste it into the chatbot, then paste its whole reply into Questions, over the old text.' : ''}
               </p>
             </div>
-          </DialogContent>
+          </Popup>
         </Dialog>
       </div>
       </>)}
@@ -927,7 +961,7 @@ function ChapterPicker({ open, setOpen, catalog, start, onCopy }: {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-w-lg rounded-2xl bg-card">
+      <Popup className="max-w-lg rounded-2xl bg-card">
         <DialogTitle>Which chapter are the questions for?</DialogTitle>
         <DialogDescription className="sr-only">Choose the board, class, subject and chapter.</DialogDescription>
         {!catalog.list ? (
@@ -946,7 +980,7 @@ function ChapterPicker({ open, setOpen, catalog, start, onCopy }: {
             <button type="submit" className={btn('brand', 'w-fit')} disabled={!ch}><Copy aria-hidden />Copy chatbot prompt</button>
           </form>
         )}
-      </DialogContent>
+      </Popup>
     </Dialog>
   );
 }
@@ -1154,9 +1188,7 @@ function Editor({ value, readOnly, onChange, onPaste, onTyping, issues, boxRef, 
         className={cn('min-h-[1.5em] text-[14px]', here.length ? (here.some((x) => x.level === 'error') ? 'text-destructive' : 'text-brand-deep') : 'text-warm-secondary')}>
         {here.length
           ? <span key={`l${caret}`}><b>Line {caret}:</b> {here.map((x) => x.text).join(' ')}</span>
-          : issues.length
-            ? <span key="hint"><span className="games-mark error">Red</span> and <span className="games-mark warn">amber</span> lines need fixing before their questions can be sent. Put the cursor on one to see why.</span>
-            : ' '}
+          : ' '}
       </p>
     </>
   );

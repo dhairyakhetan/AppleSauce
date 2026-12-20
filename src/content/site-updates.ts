@@ -3,6 +3,76 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-174",
+    pr: 174,
+    date: "2026-12-20",
+    title: "Games: edit a question, a team target and a calmer look",
+    summary: "On the games site you can now correct a waiting question before you approve it, and see how it plays in each game. HODs can set the team a target, and every games page has a cleaner look.",
+    area: "games",
+    audience: "team",
+    popup: true,
+    features: [
+      {
+        title: "Edit a question before you approve it",
+        body: "A small mistake no longer means rejecting a good question. Correct it on the spot. The question stays waiting until you decide, and the old wording is kept.",
+        steps: [
+          "Open Approve questions and find the question in your batch.",
+          "Press the three dots beside Approve and Reject, then Edit question.",
+          "Correct the words and press Save, then approve it as usual.",
+        ],
+        where: "Games site, Approve questions, in the three dots menu on each question",
+        cta: { label: "Open Approve questions", to: "/games/approve" },
+        mockup: { kind: "editor", title: "Edit question", lines: ["Q: What is the unit of force?", "A: newton", "Wrong: joule; watt; pascal"], action: "Save" },
+      },
+      {
+        title: "See it in the games",
+        body: "Play one question in every game it can go in, such as multiple choice, crossword or matching. It also says why a game leaves the question out.",
+        steps: [
+          "Press the three dots on a question, then See it in the games.",
+          "Try the question in the first game.",
+          "Press Next game to see the others.",
+        ],
+        where: "Games site, Approve questions, in the three dots menu on each question",
+        cta: { label: "Open Approve questions", to: "/games/approve" },
+        mockup: { kind: "game", title: "How it plays", lines: ["NEWTON", "5 Across", "1 of 4"], action: "Next game" },
+      },
+      {
+        title: "A target for the team",
+        body: "HODs and admins can ask every member to check a number of batches or questions by a date, every week or every month. Members see their own count on Approve questions. Weekly and monthly targets start again by themselves.",
+        steps: [
+          "HODs and admins: open Team and press Set target.",
+          "Choose how many, batches or questions, and when it ends.",
+          "Press Save target. Everyone's count shows on the Team page.",
+        ],
+        where: "Games site, Team page, at the top",
+        cta: { label: "Open Team", to: "/games/team" },
+        mockup: { kind: "checklist", title: "6 batches each, every week", lines: ["Member 1: 6 of 6", "Member 2: 3 of 6", "Member 3: 0 of 6"], action: "Set target" },
+      },
+      {
+        title: "Search approved and rejected questions",
+        body: "A small search button finds any question by its words, answer, chapter or the reason it was rejected, and marks what it found in yellow.",
+        steps: [
+          "Open Approve questions and choose Approved or Rejected.",
+          "Press the round search button.",
+          "Type a word or two.",
+        ],
+        where: "Games site, Approve questions, on the Approved and Rejected tabs",
+        cta: { label: "Open Approve questions", to: "/games/approve" },
+        mockup: { kind: "list", title: "Approved", lines: ["Search: force", "What is the unit of force?", "Which force slows a ball?"] },
+      },
+    ],
+    fixes: [
+      "The chapter list on Write questions counted only approved questions. Now it shows approved and waiting questions together.",
+      "Several Undo messages could pile up on the screen. Now there is one Undo bar, for your last change only, and it lasts 4 seconds.",
+      "Return all could not be taken back. Now it has an Undo.",
+      "A quick double press on Approve could decide the same question twice. Now the second press does nothing.",
+      "Switching to another subject on Chapters could lose changes you had not saved. Now it asks you first.",
+      "Some Please check notes pointed at good questions, such as an answer written in metre/second. Now those are left alone.",
+      "On a phone the games tabs wrapped onto several lines. Now they stay on one line that slides sideways.",
+      "Messages inside cards stayed until you closed them. Now they fade away by themselves, and only errors stay.",
+    ],
+  },
+  {
     id: "pr-173",
     pr: 173,
     date: "2026-12-19",
