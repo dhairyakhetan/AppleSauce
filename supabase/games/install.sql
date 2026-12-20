@@ -1362,6 +1362,80 @@ begin
     left join games.team t on t.email = s.reviewer), '[]');
 end $$;
 
+-- The team's target (19 December 2026, owner): every person on the team checks this many batches or questions between
+-- starts_at and ends_at. One row; HoDs and admins set it on the Team page (set_target), and "reset progress" starts the count
+-- again from now. A question counts once it is approved or rejected; a batch once a question in it was decided and nothing of
+-- it is left waiting, or it went back (Skip batch, Return all). Decisions after the end date don't count.
+create table games.target (
+  only_row boolean primary key default true check (only_row),
+  unit text not null check (unit in ('batches', 'questions')),
+  amount int not null check (amount between 1 and 10000),
+  period text not null check (period in ('week', 'month', 'date')),
+  starts_at timestamptz not null default now(),
+  ends_at timestamptz not null check (ends_at > starts_at),
+  set_by text,
+  set_at timestamptz not null default now()
+);
+create function games.target_done(p_email text, t games.target) returns int language sql stable set search_path = ''
+as $$
+  select case when t.unit = 'questions' then
+    (select count(*)::int from games.questions q
+     where q.reviewed_by = p_email and q.status in ('approved', 'rejected') and q.reviewed_at >= t.starts_at and q.reviewed_at < t.ends_at)
+  else
+    (select count(distinct q.batch_id)::int from games.questions q
+     where q.reviewed_by = p_email and q.status in ('approved', 'rejected') and q.reviewed_at >= t.starts_at and q.reviewed_at < t.ends_at
+       and (not exists (select 1 from games.questions w where w.batch_id = q.batch_id and w.status = 'pending')
+            or not exists (select 1 from games.claims c where c.batch_id = q.batch_id and c.reviewer = p_email)))
+  end
+$$;
+create function games.target() returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  t games.target%rowtype;
+  me text := games.proven_email();
+  boss boolean := coalesce(games.team_role() in ('admin', 'hod'), false);
+begin
+  if games.team_role() is null then raise exception 'Only people on the games team can see this.'; end if;
+  select * into t from games.target;
+  if not found then return null; end if;
+  return jsonb_build_object('unit', t.unit, 'amount', t.amount, 'period', t.period, 'starts_at', t.starts_at, 'ends_at', t.ends_at,
+    'set_by', (select coalesce(m.name, 'An HoD') from games.team m where m.email = t.set_by), 'mine', games.target_done(me, t),
+    'people', case when boss then coalesce((
+      select jsonb_agg(jsonb_build_object('email', m.email, 'name', m.name, 'role', m.role, 'done', games.target_done(m.email, t))
+             order by case m.role when 'member' then 0 when 'hod' then 1 else 2 end, coalesce(m.name, m.email))
+      from games.team m where not m.moderator), '[]') end);
+end $$;
+create function games.set_target(p_unit text, p_amount int, p_period text, p_ends_at timestamptz default null, p_reset boolean default false) returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  t games.target%rowtype;
+  start timestamptz;
+  fin timestamptz;
+begin
+  if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can set the team''s target.'; end if;
+  if p_unit is null or p_unit not in ('batches', 'questions') then raise exception 'Choose batches or questions.'; end if;
+  if p_amount is null or p_amount not between 1 and 10000 then raise exception 'The target needs a number from 1 to 10000.'; end if;
+  if p_period is null or p_period not in ('week', 'month', 'date') then raise exception 'Choose when the target ends.'; end if;
+  if p_period = 'date' and p_ends_at is null then raise exception 'Type the date the target ends.'; end if;
+  select * into t from games.target;
+  start := case when p_reset or not found then now() else t.starts_at end;
+  fin := case p_period when 'week' then start + interval '7 days' when 'month' then start + interval '1 month' else p_ends_at end;
+  if fin <= now() then raise exception 'That end date has already passed. Choose a later one, or reset the progress to start again.'; end if;
+  if fin > now() + interval '1 year' then raise exception 'The end date can be at most a year away.'; end if;
+  insert into games.target (unit, amount, period, starts_at, ends_at, set_by, set_at)
+  values (p_unit, p_amount, p_period, start, fin, games.proven_email(), now())
+  on conflict (only_row) do update set unit = excluded.unit, amount = excluded.amount, period = excluded.period, starts_at = excluded.starts_at,
+    ends_at = excluded.ends_at, set_by = excluded.set_by, set_at = excluded.set_at;
+  return games.target();
+end $$;
+create function games.clear_target() returns void language plpgsql security definer set search_path = ''
+as $$
+begin
+  if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can set the team''s target.'; end if;
+  delete from games.target where only_row;
+end $$;
+
 -- ---------------------------------------------------------------- who can see what
 
 -- Nobody reads or writes the tables directly (the functions do it for them).
@@ -1381,7 +1455,8 @@ grant execute on function games.my_role(), games.catalog(), games.submit_batch(j
   games.bank(), games.my_waiting(), games.my_decided(text, timestamptz, text, int),
   games.hod_set_status(text[], text, text), games.admin_people(), games.admin_set_role(text, text), games.admin_remove(text),
   games.admin_list(), games.admin_save_chapters(jsonb), games.admin_topic_questions(text, int),
-  games.claim_batches(text, int, text[], int, boolean, text[]), games.release_batch(text), games.edit_question(text, text, text, text[], text, text[]), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity() to authenticated;
+  games.claim_batches(text, int, text[], int, boolean, text[]), games.release_batch(text), games.edit_question(text, text, text, text[], text, text[]), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity(),
+  games.target(), games.set_target(text, int, text, timestamptz, boolean), games.clear_target() to authenticated;
 
 -- ---------------------------------------------------------------- the moderator
 
@@ -2012,7 +2087,8 @@ begin
   select string_agg(p.oid::regprocedure::text, ', ') into bad from pg_proc p
   where p.pronamespace = 'games'::regnamespace and has_function_privilege('authenticated', p.oid, 'EXECUTE')
     and p.proname not in ('my_role', 'catalog', 'submit_batch', 'bank', 'my_waiting', 'my_decided', 'hod_set_status', 'admin_people', 'admin_set_role', 'admin_remove',
-                          'admin_list', 'admin_save_chapters', 'admin_topic_questions', 'claim_batches', 'claim_stats', 'claims_keepalive', 'release_claims', 'release_batch', 'edit_question', 'team_activity');
+                          'admin_list', 'admin_save_chapters', 'admin_topic_questions', 'claim_batches', 'claim_stats', 'claims_keepalive', 'release_claims', 'release_batch', 'edit_question', 'team_activity',
+                          'target', 'set_target', 'clear_target');
   if bad is not null then raise exception 'Stopped: signed-in people could call %. Nothing was kept.', bad; end if;
   select string_agg(c.oid::regclass::text, ', ') into bad from pg_class c
   where c.relnamespace = 'games'::regnamespace and c.relkind = 'r'

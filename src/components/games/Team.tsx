@@ -2,12 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { UserPlus } from 'lucide-react';
 import type { GamesApi } from '@/lib/games/api';
 import { looksLikeEmail } from '@/lib/email-shape';
-import { ROLE_NAMES, type GamesRole, type Person, type TeamActivity } from '@/lib/games/rows';
+import { ROLE_NAMES, type GamesRole, type Person, type Target, type TeamActivity } from '@/lib/games/rows';
 import { cn } from '@/lib/utils';
 import { btn, chip } from './helpers';
 import { offerUndo } from './Undo';
 import { Picker, type PickerOption } from './Picker';
 import { Empty, Loading } from './shared';
+import { TeamTarget } from './TeamTarget';
 
 /* The games team: who may open the games pages, and what they may do there. Only emails on this list get in; signing
    in to Shikshaq doesn't add anyone. Admins add someone by email (they needn't have signed in yet), change a role, or
@@ -66,6 +67,15 @@ export function Team({ api, me, canManage = true }: { api: GamesApi; me: string;
   const [role, setRole] = useState<GamesRole>('member');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
+  /** The team's target: undefined while loading or when the database doesn't have it yet (games_pending.sql part 3). */
+  const [target, setTarget] = useState<Target | null | undefined>(undefined);
+  const [targetKnown, setTargetKnown] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    api.loadTarget().then((t) => { if (live) { setTarget(t); setTargetKnown(t !== undefined); } }, () => { if (live) setTargetKnown(false); });
+    return () => { live = false; };
+  }, [api]);
 
   const load = useCallback(() => Promise.all([
     canManage ? api.loadPeople().then(setPeople) : Promise.resolve(),
@@ -114,10 +124,12 @@ export function Team({ api, me, canManage = true }: { api: GamesApi; me: string;
       {!canManage && error && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">{error}</p>}
     </section>
   );
-  if (!canManage) return <div className="flex flex-col gap-4">{stats}</div>;
+  const goal = targetKnown && <TeamTarget api={api} target={target ?? null} onChange={setTarget} />;
+  if (!canManage) return <div className="flex flex-col gap-4">{goal}{stats}</div>;
 
   return (
     <div className="flex flex-col gap-4">
+      {goal}
       {stats}
       <p className="max-w-prose text-[14px] text-warm-secondary">
         A <b className="text-foreground">member</b> {ROLE_HINT.member}; an <b className="text-foreground">HoD</b> {ROLE_HINT.hod}; an <b className="text-foreground">admin</b> {ROLE_HINT.admin}.

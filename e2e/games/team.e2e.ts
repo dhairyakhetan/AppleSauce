@@ -19,8 +19,57 @@ test('admins see the numbers and the controls; HoDs see only the numbers; member
   await expect(page.getByRole('heading', { name: 'What each person has decided' })).toBeVisible();
   await expect(table).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Add someone' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^Remove/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Remove', exact: true })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Member', exact: true }).click();
   await expect(nav.getByRole('link', { name: 'Team' })).toHaveCount(0);
+});
+
+test("Set target for team: an HoD sets it in questions or batches, ending in 7 days, a month or a typed date; everyone sees their own on Approve; Reset progress starts again", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'ISC', grade: 12, subjects: [] })));
+  await open(page, '/games/team');
+  await page.getByRole('button', { name: 'HoD', exact: true }).click();
+  const box = page.getByRole('region', { name: 'Set target for team' });
+  await expect(box.getByTestId('target-now')).toContainText('6 batches each');
+  await expect(box.getByRole('list', { name: 'How far each person is' })).toContainText('Meera Iyer');
+
+  // questions instead of batches (click to change), 2 of them, ending on a typed date
+  await box.getByRole('button', { name: /^Batches \(click to change/ }).click();
+  await expect(box.getByRole('button', { name: /^Questions \(click to change/ })).toBeVisible();
+  await box.getByRole('spinbutton', { name: 'How many' }).fill('2');
+  await box.getByText('Pick a date', { exact: true }).click();
+  const end = new Date(Date.now() + 10 * 86_400_000);
+  await box.getByLabel('End date').fill(`${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`);
+  await box.getByRole('button', { name: 'Save target' }).click();
+  await expect(box.getByRole('status')).toContainText('Target set: 2 questions each');
+  await expect(box.getByTestId('target-now')).toContainText(/1[01] days left/);
+
+  // Reset progress asks first, then everyone starts again from 0 (the date stays)
+  await box.getByRole('button', { name: 'Reset progress' }).click();
+  const ask = page.getByRole('dialog', { name: 'Start everyone again from 0?' });
+  await ask.getByRole('button', { name: 'Reset progress' }).click();
+  await expect(box.getByRole('status')).toContainText('Everyone starts again from 0');
+  await expect(box.getByRole('list', { name: 'How far each person is' }).getByText('0 of 2 questions')).toHaveCount(5);
+
+  // on Approve questions: the person's own line, which fills as they decide
+  await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Approve questions' }).click();
+  const mine = page.getByTestId('my-target');
+  await expect(mine).toContainText('Your target');
+  await expect(mine).toContainText('0 of 2 questions');
+  await page.getByRole('button', { name: 'Get questions' }).click();
+  const batch = page.locator('section[aria-label^="Batch:"]').first();
+  await expect(batch.getByTestId('batch-progress')).toContainText(/^0 of \d+ done$/);
+  for (let i = 0; i < 2; i++) await batch.getByRole('button', { name: 'Approve', exact: true }).first().click();
+  await expect(batch.getByTestId('batch-progress')).toContainText(/^2 of \d+ done$/);
+  await expect(mine).toContainText('Target reached', { timeout: 5_000 });
+  await expect(mine).toContainText('2 of 2 questions');
+
+  // Remove target asks first and takes it away for everyone
+  await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Team' }).click();
+  await box.getByRole('button', { name: 'Remove target' }).click();
+  await page.getByRole('dialog', { name: 'Remove the target?' }).getByRole('button', { name: 'Remove target' }).click();
+  await expect(box.getByTestId('target-now')).toContainText('No target yet');
+  await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Approve questions' }).click();
+  await expect(mine).toHaveCount(0, { timeout: 5_000 });
 });

@@ -129,6 +129,14 @@ export type RoleCheck = GamesRole | 'reauth' | null;
 
 /** Someone on the games team. `moderator`: the admin who runs it, whom nobody can remove or demote. */
 /** What one person on the team has decided (what they hold now): questions approved and rejected in the last 7 days, and all time. */
+/** The team's target (19 December 2026): every person checks `amount` batches or questions between `startsAt` and `endsAt`.
+ * `mine`: the signed-in person's count so far; `people`: everyone's, for HoDs and admins only (null for a member). */
+export type TargetUnit = 'batches' | 'questions';
+export type TargetPeriod = 'week' | 'month' | 'date';
+export interface Target {
+  unit: TargetUnit; amount: number; period: TargetPeriod; startsAt: string; endsAt: string; setBy: string | null; mine: number;
+  people: { email: string; name: string | null; role: GamesRole; done: number }[] | null;
+}
 export interface TeamActivity { email: string; name: string | null; role: GamesRole; moderator: boolean; approvedWeek: number; rejectedWeek: number; approvedAll: number; rejectedAll: number }
 export interface Person { email: string; name: string | null; role: GamesRole; moderator: boolean; added_at: string; last_seen_at: string | null }
 

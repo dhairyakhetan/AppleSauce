@@ -23,7 +23,7 @@ to, so anything changed there stays changed.
 
 **Run on 19 December 2026 (owner):** the live database is now as `install.sql` was at AppleSauce 84f83514 (kept as
 `archive/install_as_live_20261219.sql`); the file that was run (Skip batch and Skip question, the from-memory flag, 2 minute holds) is
-`archive/games_pending_run_20261219.sql`, and `games_pending.sql` started again from it. **Waiting to be run:** part 1, Edit, and part 2, each chapter's question count in `catalog()` (both 19 December 2026). It is ONE short file with no comments (owner, 19 December 2026: the shorter version became `games_pending.sql` and the long one with comments was dropped; no `games_pending_short.sql`): one line at the top says what is in it, then `begin;` ... `commit;` and the check rows. **Every new database change goes into
+`archive/games_pending_run_20261219.sql`, and `games_pending.sql` started again from it. **Waiting to be run:** part 1, Edit, part 2, each chapter's question count in `catalog()` (both 19 December 2026), and part 3, the team's target (`games.target`, 20 December 2026). It is ONE short file with no comments (owner, 19 December 2026: the shorter version became `games_pending.sql` and the long one with comments was dropped; no `games_pending_short.sql`): one line at the top says what is in it, then `begin;` ... `commit;` and the check rows. **Every new database change goes into
 `games_pending.sql`** (added to its one-line summary at the top, and its own rows in the check), never into a separate
 paste file, and the file is sent to the owner after every change to it. It stays one transaction, safe to run twice, games schema only, no
 row changed, with "The check" after `commit;` (every row ok). `database.test.ts` ("games_pending.sql takes the live database...") installs
@@ -337,12 +337,37 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   longer be undone; `keepUndo(id)` ends one early. `<UndoBar />` sits once on the games page. Tests: `getquestions.e2e.ts`
   ("one Undo bar"), `attach.e2e.ts`.
 
+- **The team's target (20 December 2026, owner):** at the top of Team (HoDs and admins), "Set target for team"
+  (`TeamTarget.tsx`): a number, batches or questions (one button, "click to change"), and an end: 7 days, 1 month or Pick a
+  date (a date box to type in). Save target keeps everyone's count; **Reset progress** (asks first) starts every count again
+  from now, and a 7 day or 1 month target runs again from today (the weekly reset); Remove target (asks first) takes it away.
+  Everyone on the team gets the same target; under the form each person's bar (`TargetBar`), the moderator left out. On
+  Approve's Waiting tab each person sees their own line, "Your target · 5 days left" and "2 of 6 batches", read again a
+  moment after each decision and each time Approve comes back on screen (`active`). A question counts once approved or
+  rejected after the start and before the end; a batch once a question in it was decided then and nothing of it is left
+  waiting, or it went back (Skip batch, Return all, the 5 minute hold). One row, `games.target`; `games.target()` (anyone on the
+  team: their own count, and everyone's for HoDs and admins), `games.set_target(unit, amount, period, ends_at, reset)` and
+  `games.clear_target()` (HoDs and admins), `games.target_done` (not callable). Part 3 of `games_pending.sql`; until it is run
+  the section and the line don't show (`loadTarget` gives undefined). Dummy mode starts with 6 batches a week set by Vikram
+  Singh two days ago. Tests: "The team's target" in `database.test.ts`, `target.test.ts`, the target test in `team.e2e.ts`.
+- **Approve questions, the unslop pass (20 December 2026, owner: all but "less colour"):** the page is named once ("Games
+  team" as the title, the part in the heading for screen readers only); the parts are text tabs with a line under the
+  chosen one (`SlidingPill line`), unlike the pill tabs inside a part; the batch strip is one line ("1 batch to check · Get
+  questions comes back when it's done", Return all as a text button); a batch is one white card with a hairline (no card
+  inside a card), its header one row (title and chips; Reject all, Approve all N and a ⋯ menu with Copy batch and Skip
+  batch), with a thin green line "4 of 12 done" under it (`BatchProgress`, the size first seen kept per batch); questions
+  numbered 1 to N through the batch (`RowsTable numberAll`); the level is quiet text ("Easy"), beside the answer on a phone;
+  Also and Wrong options are small chips each (`Options`); the notes' text is dark with only the label in colour; the empty
+  page is "Nothing to check yet", one line and Get questions. Each question's green Approve and red Reject stay as they were.
 - **Browser tests:** `npm run e2e` (Playwright, `playwright.config.ts`, files in `e2e/games/*.e2e.ts`) starts the dev
   server with the preview tools on and a placeholder Supabase address, and drives Write questions and Chapters in dummy
   mode: the autocorrect and its Undo, the dropdowns (typed in, and asking before a change clears questions), the merged
   problem list, flagged batches on Approve questions (`flagged.e2e.ts`), Try the games (`play.e2e.ts`), the preview's greyed-out games, Bulk add and
   Bulk remove. No database or keys needed. `@playwright/test` is pinned to the Playwright version whose browser is
   installed. Not in `npm test` or CI (vitest runs in node with no browser); run it after changing these pages.
+  **Only run the tests of what was changed (owner, 20 December 2026):** never the whole suite (no plain `npm test` or
+  `npx playwright test e2e/games`); run the vitest files and the `e2e/games/*.e2e.ts` files that cover the files the task
+  changed, for example `npx playwright test e2e/games/team.e2e.ts --trace off`.
 - **Motion (Apple's fluid-interface rules: settle with no bounce, start from where things are, turn around mid-way):**
   the tab rows (the parts, Approve's Waiting/Approved/Rejected, the games) have one highlight that glides to the tab
   chosen (`SlidingPill` in `shared.tsx`, inside a `relative` row; tabs carry `data-pill`); a new part, tab or puzzle

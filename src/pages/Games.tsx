@@ -253,7 +253,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
 
   const parts: Record<Part, () => ReactNode> = {
     write: () => <WriteQuestions api={api} canAttach={moderator} active={here === 'write'} onFilesChange={setFileCount} discard={discard} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
-    approve: () => <ApproveQuestions api={api} canDownload={r === 'admin'} catalog={catalog.list} />,
+    approve: () => <ApproveQuestions api={api} canDownload={r === 'admin'} catalog={catalog.list} active={here === 'approve'} />,
     play: () => <TryGames api={api} active={here === 'play'} />,
     team: () => <Team api={api} me={email} canManage={r === 'admin'} />,
     chapters: () => <Chapters api={api} onChanged={() => setCatalogTry((n) => n + 1)} />,
@@ -261,15 +261,17 @@ export function GamesPage({ api, dummy = false, banner, me }: {
 
   return (
     <Shell banner={banner}>
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <h1 className="text-lg font-semibold text-foreground">{label}</h1>
-        {/* one row on every screen: on a phone it scrolls sideways, with the part on screen kept in view */}
-        <nav aria-label="Games team" ref={partsRow} className="relative flex max-w-full items-center gap-1 overflow-x-auto overscroll-x-contain rounded-full bg-muted p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {here && <SlidingPill active={here} className="bg-card shadow-sm" />}
+      {/* the page is named once: "Games team" as the title, and the part as the chosen tab (the heading says it to a screen reader) */}
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 border-b border-border">
+        <h1 className="pb-1 text-lg font-semibold text-foreground sm:pb-2.5">Games team<span className="sr-only">: {label}</span></h1>
+        {/* the parts are text tabs with a line under the chosen one, unlike the pill tabs inside a part; one row on every
+            screen: on a phone it scrolls sideways, with the part on screen kept in view */}
+        <nav aria-label="Games team" ref={partsRow} className="relative -mb-px flex max-w-full items-center overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {here && <SlidingPill active={here} line className="rounded-full bg-foreground" />}
           {GAMES_PARTS.filter((x) => x.may(r)).map((x) => {
             return (
               <Link key={x.key} to={x.path} aria-current={x.key === here ? 'page' : undefined} data-pill={x.key}
-                className={cn('relative z-[1] flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+                className={cn('relative z-[1] flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[14px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus',
                   x.key === here ? 'text-foreground' : 'text-warm-secondary hover:text-foreground')}>
                 {x.label}
               </Link>

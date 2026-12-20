@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Reac
 import { Check, ChevronDown, Copy, Download, Gamepad2, Inbox, Loader2, MoreHorizontal, Pencil, Search, SkipForward, SlidersHorizontal, Undo2, X } from 'lucide-react';
 import { nextTabKey } from '@/components/admin/AdminTabs';
 import { APPROVED_PAGE, type GamesApi } from '@/lib/games/api';
-import { matchesSearch, searchParts, setStatus, toCSV, toJSON, type QuestionEdit, type Bank, type BankQuestion, type Batch, type ListChapter, type ReviewerDetails, type Status } from '@/lib/games/rows';
+import { matchesSearch, searchParts, setStatus, toCSV, toJSON, type QuestionEdit, type Bank, type BankQuestion, type Batch, type ListChapter, type ReviewerDetails, type Status, type Target } from '@/lib/games/rows';
 import { boardsOf, gradesOf, readDetails, saveDetails, subjectsOf } from '@/lib/games/reviewer-details';
 import { SKIP_DAYS, skipBatchHere, skippedBatches } from '@/lib/games/skipped';
 import { DetailsPanel } from './GetQuestions';
@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
 import { btn, chip, copyText, download, FIELD, lessMotion, LINKISH, plural, useEnter, useLatch, when } from './helpers';
 import { keepUndo, offerUndo } from './Undo';
 import { Empty, Loading, LoadFailed, Morph, Reveal, RowsTable, SlidingPill } from './shared';
+import { TargetLine } from './TargetBar';
 import { asText, doubts } from '@/lib/games/format';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Popup } from './Popup';
@@ -74,15 +75,17 @@ const IDLE_MS = 5 * 60_000;
 const TOUR_SEEN = 'games.approveTourSeen';
 const SKIPPED_QS = 'games.skippedQuestions';
 /** Small text buttons for the lesser actions (Copy batch, Skip batch, Skip on a question): no fill until pointed at. */
-const GHOST = 'tap-44 inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] font-semibold text-warm-secondary transition-colors hover:bg-card hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus [&_svg]:size-3.5 [&_svg]:shrink-0';
+const GHOST = 'tap-44 inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] font-semibold text-warm-secondary transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus [&_svg]:size-3.5 [&_svg]:shrink-0';
 const DETAILS_ASKED = 'games.detailsAsked';
 const flag = (key: string) => { try { return !!localStorage.getItem(key); } catch { return false; } };
 const setFlag = (key: string) => { try { localStorage.setItem(key, '1'); } catch { /* private window: asked again next visit */ } };
 
 /** `canDownload`: admins can download a chapter's approved questions. */
-export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi; canDownload: boolean;
+export function ApproveQuestions({ api, canDownload, catalog, active = true }: { api: GamesApi; canDownload: boolean;
   /** The fixed list of chapters, for the boards, grades and subjects in "Your details" (without it, what the questions here have). */
-  catalog?: ListChapter[] }) {
+  catalog?: ListChapter[];
+  /** On screen (it stays mounted under the other parts): the target is read again each time it comes back. */
+  active?: boolean }) {
   /** The page's copy: the person's waiting questions, and the approved and rejected pages loaded so far. */
   const [bank, setBank] = useState<Bank | null>(null);
   const [error, setError] = useState('');
@@ -135,6 +138,15 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
   const releasing = useRef(new Set<string>());
   /** The person has decided something this visit: the empty page then says they are done, not that nothing is there. */
   const [didSome, setDidSome] = useState(false);
+  /** The team's target with the person's own count (a quiet line at the top of Waiting); read again a moment after each change. */
+  const [target, setTarget] = useState<Target | null | undefined>(undefined);
+  /** Each batch's size when it was first shown, so its line can say how many of its questions are done. */
+  const sizes = useRef(new Map<string, number>());
+  const sizeOf = (id: string, now: number) => {
+    const n = Math.max(sizes.current.get(id) ?? 0, now);
+    sizes.current.set(id, n);
+    return n;
+  };
   /** Get questions was pressed before there were details: it goes on once they are saved. */
   const wantGet = useRef(false);
   /** Their board has nothing more (up to their class) and they said yes to another board: it is tried after their own each time, until they close the page. */
@@ -188,6 +200,14 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
     api.loadMine().then((m) => setBank((b) => withWaiting(b, held(m))), (e: Error) => setError(e.message));
   }, [api]);
   useEffect(load, [load]);
+  // the target's count, a moment after anything is decided (or undone, or given back)
+  const decidedNow = bank ? bank.questions.filter((q) => q.status !== 'pending').length + bank.batches.length : -1;
+  useEffect(() => {
+    if (!active) return;
+    let live = true;
+    const t = setTimeout(() => { api.loadTarget().then((x) => { if (live) setTarget(x); }, () => { /* no line: the rest of the page still works */ }); }, decidedNow < 1 ? 0 : 900);
+    return () => { live = false; clearTimeout(t); };
+  }, [api, decidedNow, active]);
 
   // Renew the person's hold while the page is open; 5 minutes with nothing touched gives the batches back at once, and the person is
   // told to fetch again. A closed page stops renewing, so the database lets them go 2 minutes later (a reload in between keeps them).
@@ -630,14 +650,14 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
       <div ref={panel} role="tabpanel" id="games-approve-panel" aria-labelledby={`games-tab-${tab}`} className="flex flex-col gap-4">
         {tab === 'pending' && (
           <>
+            <TargetLine target={target} />
             {/* what they hold, in one line; or, with nothing to check, the main event: Get questions */}
             {working > 0 ? (
-              <div data-tour="get" className="flex flex-wrap items-center gap-3 rounded-2xl bg-muted px-4 py-3">
-                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-subtle text-brand-deep"><Inbox className="size-[18px]" aria-hidden /></span>
-                <p data-tour="time" className="min-w-0 flex-1 basis-56 text-[14px] text-warm-prose">
-                  <b className="text-foreground">{plural(working, 'batch', 'batches')} to check.</b> {working === 1 ? 'It is' : 'They are'} yours while this page is open and you are working. Get questions comes back when {working === 1 ? 'it is' : 'every one is'} decided.
+              <div data-tour="get" className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
+                <p data-tour="time" className="min-w-0 flex-1 basis-56 text-[14px] text-warm-secondary" title="They stay yours while this page is open and you are working">
+                  <b className="font-semibold text-foreground">{plural(working, 'batch', 'batches')} to check</b> · Get questions comes back when {working === 1 ? "it's" : "they're"} done
                 </p>
-                <button type="button" className={chip('card', 'ml-auto shrink-0')} onClick={returnAll} title="Give them all back for now">
+                <button type="button" className={cn(GHOST, 'ml-auto shrink-0')} onClick={returnAll} title="Give them all back for now">
                   <Undo2 aria-hidden /> Return all
                 </button>
               </div>
@@ -647,59 +667,57 @@ export function ApproveQuestions({ api, canDownload, catalog }: { api: GamesApi;
                 <p className="text-[15px] font-semibold text-foreground">Finding batches for you…</p>
               </div>
             ) : (
-              <div className="flex flex-col items-center gap-4 rounded-[24px] bg-muted px-6 py-12 text-center sm:py-16">
-                <span className="grid size-16 place-items-center rounded-full bg-brand-subtle text-brand-deep"><Inbox className="size-7" aria-hidden /></span>
+              <div className="flex flex-col items-center gap-5 rounded-[24px] bg-muted px-6 py-12 text-center sm:py-16">
                 <div className="flex max-w-md flex-col gap-1.5">
-                  <h2 className="text-xl font-semibold text-foreground">{didSome ? 'All checked. Nice work.' : 'Ready to check some questions?'}</h2>
-                  <p className="text-[14px] text-warm-secondary">
-                    {didSome ? 'Press Get questions for your next batches.' : 'Press Get questions and you are given a few batches, one chapter each, that fit your board, grade and favourite subjects. Nobody else is given the same ones.'}
-                  </p>
+                  <h2 className="text-xl font-semibold text-foreground">{didSome ? 'All checked. Nice work.' : 'Nothing to check yet'}</h2>
+                  <p className="text-[14px] text-warm-secondary">{didSome ? 'Get your next batches.' : 'Get a few chapters that fit your board and class.'}</p>
                 </div>
                 <button type="button" data-tour="get" className={cn(btn('brand'), 'min-h-14 px-9 text-[17px] shadow-lg')} disabled={getting} onClick={getQuestions}>
                   <Inbox aria-hidden /> Get questions
                 </button>
-                <p data-tour="time" className="max-w-sm text-[12px] text-warm-meta">They stay yours while this page is open. Close it or leave it for a while and they go back.</p>
               </div>
             )}
 
             {byBatch.map(({ b, qs }, bi) => { const t = batchTitle(qs); return (
-              <section key={b.id} aria-label={`Batch: ${t.title}`} className="animate-fade-slide-up flex flex-col gap-3 rounded-[24px] bg-muted p-4 sm:p-6">
+              <section key={b.id} aria-label={`Batch: ${t.title}`} className="animate-fade-slide-up flex flex-col gap-4 rounded-[24px] bg-card p-4 ring-1 ring-border sm:p-6">
+                {/* one header: the chapter and where it sits on the left, the batch's actions on the right (Copy and Skip under ⋯) */}
                 <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
                   <div data-tour={bi === 0 ? 'batch' : undefined} className="flex min-w-0 flex-col gap-2">
                     <h2 className="text-xl font-semibold leading-tight tracking-[-0.01em] text-foreground">{t.title}</h2>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {t.chips.map((c) => <span key={c} className="rounded-full bg-card px-2.5 py-0.5 text-[12px] font-semibold text-warm-secondary">{c}</span>)}
-                      <span className="text-[12px] text-warm-meta">{plural(qs.length, 'question')} · Sent {when(b.at)}</span>
-                    </div>
-                    <div className="-ml-2.5 flex flex-wrap items-center">
-                      <button type="button" className={GHOST} onClick={() => void copyBatch(b.id, qs)} aria-live="polite">
-                        {copied === b.id ? <><Check aria-hidden /> Copied</> : <><Copy aria-hidden /> Copy batch</>}
-                      </button>
-                      {canSkip && skipAsk !== b.id && back?.where !== `batch:${b.id}` && (
-                        <button type="button" className={GHOST} onClick={() => setSkipAsk(b.id)} title="Don't know this topic? Give the batch back for someone else">
-                          <SkipForward aria-hidden /> Skip batch
-                        </button>
-                      )}
+                      {t.chips.map((c) => <span key={c} className="rounded-full bg-muted px-2.5 py-0.5 text-[12px] font-semibold text-warm-secondary">{c}</span>)}
+                      <span className="text-[12px] text-warm-meta">Sent {when(b.at)}</span>
+                      <span aria-live="polite" className="text-[12px] font-semibold text-success-subtle-text">{copied === b.id ? '· Copied' : ''}</span>
                     </div>
                   </div>
                   {back?.where !== `batch:${b.id}` && (
-                    <div className="flex flex-wrap items-center gap-2" data-tour={bi === 0 ? 'all' : undefined}>
-                      <button type="button" className={btn('card', 'text-destructive')} onClick={() => { setBack({ where: `batch:${b.id}`, ids: qs.map((q) => q.id) }); setReason(''); }}>Reject all</button>
-                      <button type="button" className={btn('approve', 'px-5')} onClick={() => approveAll(b.id)}><Check aria-hidden /> Approve all {qs.length}</button>
+                    <div className="flex w-full items-center gap-2 sm:w-auto" data-tour={bi === 0 ? 'all' : undefined}>
+                      <button type="button" className={btn('quiet', 'shrink-0 whitespace-nowrap text-destructive hover:text-destructive')} onClick={() => { setBack({ where: `batch:${b.id}`, ids: qs.map((q) => q.id) }); setReason(''); }}>Reject all</button>
+                      <button type="button" className={btn('approve', 'flex-1 whitespace-nowrap px-5 sm:flex-none')} onClick={() => approveAll(b.id)}><Check aria-hidden /> Approve all {qs.length}</button>
+                      <DropdownMenu modal={false}>
+                        <DropdownMenuTrigger asChild>
+                          <button type="button" aria-label="More options for this batch" title="Copy or skip this batch" className={cn(GHOST, 'size-11 shrink-0 justify-center px-0 data-[state=open]:bg-muted data-[state=open]:text-foreground [&_svg]:size-4')}>
+                            <MoreHorizontal aria-hidden />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="min-w-52 [&_[role=menuitem]]:gap-2.5 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-warm-secondary">
+                          <DropdownMenuItem onSelect={() => void copyBatch(b.id, qs)}><Copy aria-hidden /> Copy batch</DropdownMenuItem>
+                          {canSkip && <DropdownMenuItem onSelect={() => setSkipAsk(b.id)}><SkipForward aria-hidden /> Skip batch</DropdownMenuItem>}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   )}
                 </div>
+                <BatchProgress done={sizeOf(b.id, qs.length) - qs.length} total={sizeOf(b.id, qs.length)} />
                 {skipAsk === b.id && (
-                  <div role="group" aria-label="Skip this batch?" className="flex flex-wrap items-center gap-2 rounded-2xl bg-card px-4 py-3 text-[14px] text-foreground">
+                  <div role="group" aria-label="Skip this batch?" className="flex flex-wrap items-center gap-2 rounded-2xl bg-muted px-4 py-3 text-[14px] text-foreground">
                     <p className="min-w-0 flex-1">Skip this batch? It goes to someone else, and you won't be given it again for {SKIP_DAYS / 7} weeks.</p>
                     <button type="button" className={chip('brand')} onClick={() => doSkip(b.id)}>Yes, skip it</button>
                     <button type="button" className={chip('card')} onClick={() => setSkipAsk(null)}>Keep it</button>
                   </div>
                 )}
                 {whyBox(`batch:${b.id}`, qs.map((q) => q.id))}
-                <div className="rounded-2xl bg-card p-3 sm:p-4">
-                  <RowsTable rows={qs} keyOf={(q) => q.id} extra={rowActions} side={rowButtons} rowClass={rowClass} doubts={(q) => notesOf(q, qs)} onClearDoubts={(q) => clearNotes([q.id])} oneChapter={t.one} />
-                </div>
+                <RowsTable rows={qs} keyOf={(q) => q.id} extra={rowActions} side={rowButtons} rowClass={rowClass} doubts={(q) => notesOf(q, qs)} onClearDoubts={(q) => clearNotes([q.id])} oneChapter={t.one} numberAll />
               </section>
             ); })}
           </>
@@ -926,4 +944,17 @@ function ChapterList({ questions, batches, rowActions, rowButtons, rowClass, sea
 /** A text with what the search found highlighted. */
 function Found({ text, typed }: { text: string; typed: string }) {
   return <>{searchParts(text, typed).map((p, i) => (p.hit ? <mark key={i} className="rounded-[3px] bg-yellow-200 px-px text-inherit dark:bg-yellow-500/35">{p.text}</mark> : p.text))}</>;
+}
+
+/** A batch's own progress: a thin line along its header that fills in green as its questions are decided ("4 of 12 done"). */
+function BatchProgress({ done, total }: { done: number; total: number }) {
+  if (!total) return null;
+  return (
+    <div className="flex items-center gap-3" data-testid="batch-progress">
+      <div className="h-1 flex-1 overflow-hidden rounded-full bg-foreground/10" role="progressbar" aria-label="Questions done in this batch" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+        <div className="h-full origin-left rounded-full bg-mint-solid transition-transform duration-500 ease-out motion-reduce:transition-none" style={{ transform: `scaleX(${Math.min(1, done / total)})` }} />
+      </div>
+      <span className="shrink-0 text-[12px] tabular-nums text-warm-meta">{done} of {total} done</span>
+    </div>
+  );
 }

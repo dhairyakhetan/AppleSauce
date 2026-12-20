@@ -18,8 +18,20 @@ export function ActionIcon({ done, children }: { done: boolean; children: ReactN
   );
 }
 
+const LEVEL_NAMES: Record<string, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+
+/** Other answers or wrong options, each its own small chip, so options that hold dots or spaces stay apart. */
+function Options({ label, items, mark }: { label: string; items: string[]; mark: (text: string) => ReactNode }) {
+  return (
+    <span className="mt-1 flex flex-wrap items-baseline gap-1 text-[12px] font-normal">
+      <span className="text-warm-meta">{label}:</span>
+      {items.map((o, k) => <span key={k} className="max-w-full break-words rounded-md bg-foreground/[0.06] px-1.5 py-px text-warm-prose">{mark(o)}</span>)}
+    </span>
+  );
+}
+
 /** The rows as they will be stored, grouped under a heading for each chapter and topic. */
-export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, side, rowClass, games, problem, doubts, doubtsLabel = 'Please check', onClearDoubts, oneChapter = false, mark = (t: string) => t }: {
+export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, side, rowClass, games, problem, doubts, doubtsLabel = 'Please check', onClearDoubts, oneChapter = false, numberAll = false, mark = (t: string) => t }: {
   rows: R[];
   /** A stable key per row, so rows that leave or arrive don't disturb the others. */
   keyOf?: (r: R, i: number) => string | number;
@@ -41,6 +53,8 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, si
   oneChapter?: boolean;
   /** How a question's words are drawn: with what a search found highlighted (Approve questions' Approved and Rejected). */
   mark?: (text: string) => ReactNode;
+  /** Number the rows 1, 2, 3... through the whole list (a batch on Approve questions), not from 1 in each topic. */
+  numberAll?: boolean;
 }) {
   // rows rise in as they are added: on the first render one after another, briefly; later only a new row
   const first = useRef(true);
@@ -99,22 +113,21 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, si
         key={keyOf(r, i)}
         data-line={(r as { line?: number }).line}
       >
-        <span className="pt-0.5 text-right text-[12px] tabular-nums text-warm-meta">{r.question_no}</span>
+        <span className="pt-0.5 text-right text-[12px] tabular-nums text-warm-meta">{numberAll ? i + 1 : r.question_no}</span>
         <span className="min-w-0 break-words text-[14px] text-foreground">
           {mark(r.question)}
           {r.fill && <span className="block text-[12px] text-warm-meta">Fill: {mark(r.fill)}</span>}
         </span>
         <span className="col-start-2 min-w-0 break-words text-[14px] font-semibold text-foreground sm:col-start-auto">
           {mark(r.answer)}
-          {r.also?.length > 0 && <span className="block text-[12px] font-normal text-warm-meta">Also: {mark(r.also.join(' · '))}</span>}
-          {r.wrong_options?.length > 0 && <span className="block text-[12px] font-normal text-warm-meta">Wrong: {mark(r.wrong_options.join(' · '))}</span>}
+          {/* the level: beside the answer on a phone, in its own column wider */}
+          {r.difficulty && <span className="ml-2 text-[12px] font-normal text-warm-meta sm:hidden">{LEVEL_NAMES[r.difficulty] ?? r.difficulty}</span>}
+          {r.also?.length > 0 && <Options label="Also" items={r.also} mark={mark} />}
+          {r.wrong_options?.length > 0 && <Options label="Wrong" items={r.wrong_options} mark={mark} />}
         </span>
-        {r.difficulty ? (
-          <span className={cn('col-start-2 h-fit w-fit self-start rounded-full px-2 py-0.5 text-[11px] font-semibold sm:col-start-auto',
-            r.difficulty === 'easy' ? 'bg-success-subtle-bg text-success-subtle-text' : r.difficulty === 'medium' ? 'bg-brand-subtle text-brand-deep' : 'bg-brand-blue-subtle text-brand-blue-deep')}>
-            {r.difficulty}
-          </span>
-        ) : <span className="hidden sm:block" />}
+        {r.difficulty
+          ? <span className="hidden pt-0.5 text-[12px] text-warm-meta sm:block">{LEVEL_NAMES[r.difficulty] ?? r.difficulty}</span>
+          : <span className="hidden sm:block" />}
         {(bad || (notIn && notIn.length > 0)) && (
           <p className="col-span-full pl-9 text-[12px] text-warm-meta sm:col-start-2">
             {bad ? <span className={bad === 'error' ? 'font-semibold text-destructive' : 'font-semibold text-brand-deep'}>Needs fixing: not sent as it is</span>
@@ -123,18 +136,18 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, si
         )}
         {unsure.includes(MEMORY_NOTE) && (
           // made from memory: the most important note, in its own colour and first
-          <div className="col-span-full ml-9 flex items-start gap-1 rounded-lg bg-brand-subtle py-1 pl-2 pr-1 text-[12px] text-brand-deep ring-1 ring-brand/40 sm:col-start-2 sm:ml-0">
-            <p className="min-w-0 flex-1 py-0.5"><b>Made from memory:</b> {MEMORY_NOTE}</p>
+          <div className="col-span-full ml-9 flex items-start gap-1 rounded-lg bg-brand-subtle py-1 pl-2 pr-1 text-[12px] text-foreground ring-1 ring-brand/40 sm:col-start-2 sm:ml-0">
+            <p className="min-w-0 flex-1 py-0.5"><b className="text-brand-deep">Made from memory:</b> {MEMORY_NOTE}</p>
             {onClearDoubts && unsure.length === 1 && clear}
           </div>
         )}
         {others.length > 0 && (
-          <div className="col-span-full ml-9 flex items-start gap-1 rounded-lg bg-brand-blue-subtle py-1 pl-2 pr-1 text-[12px] text-brand-blue-deep sm:col-start-2 sm:ml-0">
+          <div className="col-span-full ml-9 flex items-start gap-1 rounded-lg bg-brand-blue-subtle py-1 pl-2 pr-1 text-[12px] text-foreground sm:col-start-2 sm:ml-0">
             {others.length === 1
-              ? <p className="min-w-0 flex-1 py-0.5"><b>{doubtsLabel}:</b> {others[0]}</p>
+              ? <p className="min-w-0 flex-1 py-0.5"><b className="text-brand-blue-deep">{doubtsLabel}:</b> {others[0]}</p>
               : (
                 <div className="min-w-0 flex-1 space-y-1 py-0.5">
-                  <p><b>{doubtsLabel}:</b></p>
+                  <p><b className="text-brand-blue-deep">{doubtsLabel}:</b></p>
                   {others.map((u, i) => <p key={i} className="flex gap-1.5"><span aria-hidden>{i + 1}.</span><span>{u}</span></p>)}
                 </div>
               )}
@@ -216,7 +229,7 @@ export function Morph({ step, children, className }: { step: string; children: R
  * background of their own when chosen. It follows the row as it wraps or resizes, and doesn't slide in on the first
  * showing. (It finds the row as its own parent, so it is right from the first showing.)
  */
-export function SlidingPill({ active, className }: { active: string; className?: string }) {
+export function SlidingPill({ active, className, line = false }: { active: string; className?: string; /** An underline under the tab, not a pill behind it (the games parts row). */ line?: boolean }) {
   const self = useRef<HTMLSpanElement>(null);
   const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const placed = useRef(false);
@@ -225,7 +238,7 @@ export function SlidingPill({ active, className }: { active: string; className?:
     if (!r) return;
     const place = () => {
       const el = r.querySelector<HTMLElement>(`[data-pill="${active}"]`);
-      setBox(el ? { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight } : null);
+      setBox(el ? (line ? { x: el.offsetLeft + 12, y: el.offsetTop + el.offsetHeight - 2, w: Math.max(0, el.offsetWidth - 24), h: 2 } : { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }) : null);
     };
     place();
     if (typeof ResizeObserver === 'undefined') return;
@@ -233,7 +246,7 @@ export function SlidingPill({ active, className }: { active: string; className?:
     ro.observe(r);
     for (const c of r.children) ro.observe(c);
     return () => ro.disconnect();
-  }, [active]);
+  }, [active, line]);
   useEffect(() => { if (box) placed.current = true; }, [box]);
   return (
     <span ref={self} aria-hidden className={cn('pointer-events-none absolute left-0 top-0 rounded-full contrast-more:ring-2 contrast-more:ring-foreground', placed.current && 'games-pill', !box && 'invisible', className)}

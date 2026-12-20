@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
-import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type QuestionEdit, type RoleCheck, type ReviewerDetails, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
+import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type QuestionEdit, type RoleCheck, type ReviewerDetails, type Target, type TargetPeriod, type TargetUnit, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
 
 /*
  * Everything the games pages ask the database, as one object, so the same pages run against the real database or,
@@ -51,6 +51,13 @@ export interface GamesApi {
   loadQuestionBank(): Promise<BankQuestion[]>;
   /** HoDs and admins: what each person on the team has approved and rejected, in the last 7 days and all time. */
   loadTeamActivity(): Promise<TeamActivity[]>;
+  /** The team's target with the person's own count (and, for HoDs and admins, everyone's); null when none is set;
+   * undefined when the database doesn't have it yet (games_pending.sql part 3). */
+  loadTarget(): Promise<Target | null | undefined>;
+  /** HoDs and admins: sets the target. `endsAt` only for a date of their own; `reset` starts everyone's count again from now. */
+  setTarget(unit: TargetUnit, amount: number, period: TargetPeriod, endsAt: string | null, reset: boolean): Promise<Target>;
+  /** HoDs and admins: takes the target away. */
+  clearTarget(): Promise<void>;
   /** Admins: the team. */
   loadPeople(): Promise<Person[]>;
   /** Admins: add someone, or change their role. */
@@ -115,6 +122,9 @@ interface DbQuestion extends Omit<Row, 'line'> {
 const fromDb = (r: DbQuestion): BankQuestion => ({
   ...r, line: 0, also: r.also ?? [], fill: r.fill ?? null, wrong_options: r.wrong_options ?? [], id: r.question_id, batch: r.batch_id ?? '', status: r.status ?? 'approved', note: r.note ?? '', reviewedAt: r.reviewed_at ?? r.approved_at ?? null, fromMemory: r.from_memory === true ? true : undefined, edited: r.edited === true ? true : undefined,
 });
+
+interface DbTarget { unit: TargetUnit; amount: number; period: TargetPeriod; starts_at: string; ends_at: string; set_by: string | null; mine: number; people: Target['people'] }
+const fromDbTarget = (t: DbTarget): Target => ({ unit: t.unit, amount: t.amount, period: t.period, startsAt: t.starts_at, endsAt: t.ends_at, setBy: t.set_by, mine: t.mine, people: t.people ?? null });
 
 /** Questions from the HoD desk's functions, with their batches. */
 function toBank(rows: DbQuestion[]): Bank {
@@ -204,6 +214,15 @@ export const realGamesApi: GamesApi = {
 
   loadTeamActivity: async () => (await ask<{ email: string; name: string | null; role: GamesRole; moderator: boolean; approved_week: number; rejected_week: number; approved_all: number; rejected_all: number }[]>(db().rpc('team_activity')))
     .map((p): TeamActivity => ({ email: p.email, name: p.name, role: p.role, moderator: p.moderator, approvedWeek: p.approved_week, rejectedWeek: p.rejected_week, approvedAll: p.approved_all, rejectedAll: p.rejected_all })),
+  loadTarget: async () => {
+    const r = await db().rpc('target');
+    if (r.error && NOT_THERE.test(r.error.message)) return undefined;
+    const t = await ask<DbTarget | null>(Promise.resolve(r));
+    return t ? fromDbTarget(t) : null;
+  },
+  setTarget: async (unit, amount, period, endsAt, reset) =>
+    fromDbTarget(await ask<DbTarget>(db().rpc('set_target', { p_unit: unit, p_amount: amount, p_period: period, p_ends_at: endsAt, p_reset: reset }))),
+  clearTarget: async () => { await ask<null>(db().rpc('clear_target')); },
   loadPeople: () => ask<Person[]>(db().rpc('admin_people')),
   setPersonRole: async (email, role) => { await ask<null>(db().rpc('admin_set_role', { person: email, new_role: role })); },
   removePerson: async (email) => { await ask<null>(db().rpc('admin_remove', { person: email })); },

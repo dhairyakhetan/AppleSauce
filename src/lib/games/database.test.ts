@@ -6,7 +6,7 @@
  */
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ALL_BOARDS, SUBJECTS } from './details';
 import {
   addChapter, addTopic, changeCount, chaptersOf, deleteTopic, draftOf, readBulk, renameChapter, renameTopic, renumberChapter, renumberTopic, setOpen, toSave,
@@ -239,8 +239,8 @@ describe('installing it', () => {
     const callable = async (role: string) => (await admin(`select p.proname from pg_proc p where p.pronamespace = 'games'::regnamespace and has_function_privilege('${role}', p.oid, 'EXECUTE') order by 1`)).map((r) => r.proname);
     expect(await callable('anon')).toEqual([]);
     expect(await callable('authenticated')).toEqual(['admin_list', 'admin_people', 'admin_remove', 'admin_save_chapters', 'admin_set_role',
-      'admin_topic_questions', 'bank', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'edit_question', 'hod_set_status', 'my_decided', 'my_role', 'my_waiting',
-      'release_batch', 'release_claims', 'submit_batch', 'team_activity']);
+      'admin_topic_questions', 'bank', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'clear_target', 'edit_question', 'hod_set_status', 'my_decided', 'my_role', 'my_waiting',
+      'release_batch', 'release_claims', 'set_target', 'submit_batch', 'target', 'team_activity']);
   });
 });
 
@@ -1134,5 +1134,74 @@ describe('Edit on Approve questions', () => {
     refused(await as('hod@x.in', 'select * from games.question_edits'), /permission denied/);
     refused(await run(db, 'anon', {}, 'select games.edit_question($1, $2, $3)', [id, 'Q', 'A']), /permission denied/);
     await admin('delete from games.claims where batch_id = $1', [r.batch_id]);
+  });
+});
+
+describe("The team's target", () => {
+  type Target = { unit: string; amount: number; period: string; starts_at: string; ends_at: string; set_by: string; mine: number; people?: { email: string; done: number }[] | null } | null;
+  const target = async (who: string) => await value(who, 'select games.target()') as Target;
+  const set = (who: string, unit: string, amount: number, period: string, ends: string | null = null, reset = false) =>
+    as(who, 'select games.set_target($1, $2, $3, $4::timestamptz, $5) r', [unit, amount, period, ends, reset]);
+  afterAll(async () => { await admin('delete from games.target'); });
+
+  it('only HoDs and admins set it; everyone on the team reads it, with their own progress, and only HoDs and admins see everyone\'s', async () => {
+    await admin('delete from games.target');
+    expect(await target('ann@x.in')).toBeNull();
+    refused(await set('ann@x.in', 'batches', 6, 'week'), /Only HoDs and admins/);
+    refused(await set('stranger@x.in', 'batches', 6, 'week'), /Only HoDs and admins/);
+    refused(await as('stranger@x.in', 'select games.target()'), /Only people on the games team/);
+    refused(await run(db, 'anon', {}, 'select games.target()'), /permission denied/);
+    refused(await set('hod@x.in', 'pages', 6, 'week'), /batches or questions/);
+    refused(await set('hod@x.in', 'batches', 0, 'week'), /from 1 to 10000/);
+    refused(await set('hod@x.in', 'batches', 6, 'date'), /Type the date/);
+    refused(await set('hod@x.in', 'batches', 6, 'date', new Date(Date.now() - 86_400_000).toISOString()), /already passed/);
+    refused(await set('hod@x.in', 'batches', 6, 'date', new Date(Date.now() + 400 * 86_400_000).toISOString()), /at most a year/);
+    expect((await set('hod@x.in', 'batches', 6, 'week')).error).toBeUndefined();
+    const t = (await target('hod@x.in'))!;
+    expect(t).toMatchObject({ unit: 'batches', amount: 6, period: 'week', mine: 0 });
+    expect(new Date(t.ends_at).getTime() - new Date(t.starts_at).getTime()).toBe(7 * 86_400_000);
+    expect(t.people?.some((p) => p.email === 'ann@x.in')).toBe(true);
+    expect(t.people?.some((p) => p.email === 'mod@x.in')).toBe(false);
+    expect((await target('ann@x.in'))?.people).toBeNull();
+    refused(await as('hod@x.in', 'select * from games.target'), /permission denied/);
+    refused(await as('hod@x.in', 'select games.target_done($1, null)', ['hod@x.in']), /permission denied/);
+  });
+
+  it('counts questions decided since the start, and a batch once nothing of it is left waiting or it went back; reset starts again', async () => {
+    await set('hod@x.in', 'questions', 10, 'month', null, true);
+    const qs = await sent('ann@x.in', ['Target one', 'Target two', 'Target three'].map((t) => Q(t, 'Fine'))) as { batch_id: string; question_ids: string[] };
+    const ids = qs.question_ids;
+    await admin(`insert into games.claims (batch_id, reviewer) values ($1, 'hod2@x.in') on conflict (batch_id) do update set reviewer = 'hod2@x.in', seen_at = now()`, [qs.batch_id]);
+    await decide('hod2@x.in', [ids[0], ids[1]], 'approved');
+    expect((await target('hod2@x.in'))?.mine).toBe(2);
+    // batches: one still waiting in a held batch doesn't count it yet; the last one decided does
+    await set('hod@x.in', 'batches', 6, 'week', null, true); // starts now: the two decided before don't count, the batch does once it is finished
+    expect((await target('hod2@x.in'))?.mine).toBe(0);
+    await decide('hod2@x.in', [ids[2]], 'rejected', 'Not needed.');
+    expect((await target('hod2@x.in'))?.mine).toBe(1);
+    expect((await target('hod@x.in'))?.people?.find((p) => p.email === 'hod2@x.in')?.done).toBe(1);
+    // a batch given back with a question still waiting counts too
+    const more = await sent('ben@x.in', ['Target four', 'Target five'].map((t) => Q(t, 'Fine'))) as { batch_id: string; question_ids: string[] };
+    await admin(`insert into games.claims (batch_id, reviewer) values ($1, 'hod2@x.in')`, [more.batch_id]);
+    await decide('hod2@x.in', [more.question_ids[0]], 'approved');
+    expect((await target('hod2@x.in'))?.mine).toBe(1);
+    await as('hod2@x.in', 'select games.release_batch($1)', [more.batch_id]);
+    expect((await target('hod2@x.in'))?.mine).toBe(2);
+    // changing the number keeps the count; reset starts it again from now; a week target ends a week after the start
+    const before = (await target('hod@x.in'))!;
+    await set('hod@x.in', 'batches', 8, 'week');
+    expect(await target('hod2@x.in')).toMatchObject({ amount: 8, mine: 2, starts_at: before.starts_at });
+    await set('hod@x.in', 'batches', 8, 'week', null, true);
+    expect((await target('hod2@x.in'))?.mine).toBe(0);
+    // what is decided after the end doesn't count
+    await admin(`update games.target set starts_at = now() - interval '8 days', ends_at = now() - interval '1 day'`);
+    expect((await target('hod2@x.in'))?.mine).toBe(0);
+    // a date of their own, and taking it away
+    const end = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    expect((await set('hod@x.in', 'questions', 20, 'date', end, true)).error).toBeUndefined();
+    expect(new Date((await target('ann@x.in'))!.ends_at).getTime()).toBe(new Date(end).getTime());
+    refused(await as('ann@x.in', 'select games.clear_target()'), /Only HoDs and admins/);
+    expect((await as('mod@x.in', 'select games.clear_target()')).error).toBeUndefined();
+    expect(await target('ann@x.in')).toBeNull();
   });
 });

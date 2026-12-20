@@ -45,7 +45,7 @@ test('the first time: the Details popup opens by itself, nothing is given until 
 
   // dummy mode too: nothing is given until they ask; no name, no email, no count anywhere
   await expect(batches(page)).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Ready to check some questions?' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Nothing to check yet' })).toBeVisible();
   await expect(page.locator('body')).not.toContainText(/@example\.com|Rohan|Priya|Meera/);
 
   // the main button is in the middle of the page
@@ -271,7 +271,7 @@ test('one Undo bar: Undo takes back the latest change, then the one before it, e
   await open(page, '/games');
   await page.getByRole('button', { name: 'Get questions' }).click();
   await expect(batches(page)).toHaveCount(3);
-  const all = Number((await batches(page).first().textContent())!.match(/(\d+) questions ·/)![1]);
+  const all = Number((await batches(page).first().getByRole('button', { name: /^Approve all \d+$/ }).textContent())!.match(/(\d+)/)![1]);
   // one question approved, then the rest of its batch: one bar, the latest on it and the other waiting behind
   await batches(page).first().getByRole('button', { name: 'Approve', exact: true }).first().click();
   const bar = page.locator('[data-undo-bar][data-state="open"]');
@@ -283,13 +283,13 @@ test('one Undo bar: Undo takes back the latest change, then the one before it, e
   // Undo: the rest of the batch comes back, the one approved first stays approved
   await bar.getByRole('button', { name: 'Undo' }).click();
   await expect(batches(page)).toHaveCount(3);
-  await expect(batches(page).filter({ hasText: `${all - 1} questions ·` })).toHaveCount(1);
+  await expect(batches(page).filter({ has: page.getByRole('button', { name: `Approve all ${all - 1}`, exact: true }) })).toHaveCount(1);
   await expect(bar).toContainText('1 question approved.');
   await expect(bar).not.toContainText('more');
   // Undo again: that one comes back too, and the bar goes
   await bar.getByRole('button', { name: 'Undo' }).click();
-  await expect(batches(page).filter({ hasText: `${all - 1} questions ·` })).toHaveCount(0);
-  await expect(batches(page).filter({ hasText: `${all} questions ·` })).toHaveCount(3);
+  await expect(batches(page).filter({ has: page.getByRole('button', { name: `Approve all ${all - 1}`, exact: true }) })).toHaveCount(0);
+  await expect(batches(page).filter({ has: page.getByRole('button', { name: `Approve all ${all}`, exact: true }) })).toHaveCount(3);
   await expect(bar).toHaveCount(0);
 });
 
@@ -358,10 +358,10 @@ test('a quick double click on Approve decides the question once, with one Undo',
   await open(page, '/games');
   await page.getByRole('button', { name: 'Get questions' }).click();
   await expect(batches(page)).toHaveCount(3);
-  const all = Number((await batches(page).first().textContent())!.match(/(\d+) questions ·/)![1]);
+  const all = Number((await batches(page).first().getByRole('button', { name: /^Approve all \d+$/ }).textContent())!.match(/(\d+)/)![1]);
   await batches(page).first().getByRole('button', { name: 'Approve', exact: true }).first().dblclick();
   const bar = page.locator('[data-undo-bar][data-state="open"]');
   await expect(bar).toContainText('1 question approved.');
   await expect(bar).not.toContainText('more');
-  await expect(batches(page).first()).toContainText(`${all - 1} questions ·`);
+  await expect(batches(page).first().getByRole('button', { name: `Approve all ${all - 1}`, exact: true })).toBeVisible();
 });

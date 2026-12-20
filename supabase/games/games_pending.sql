@@ -1,4 +1,4 @@
--- Games: Edit on Approve questions, and each chapter's question count. Backup first, paste all, Run. Both rows should say ok.
+-- Games: Edit on Approve questions, each chapter's question count, and the team's target. Backup first, paste all, Run. All three rows should say ok.
 begin;
 alter table games.questions add column if not exists edited boolean not null default false;
 create table if not exists games.question_edits (
@@ -66,6 +66,79 @@ begin
     from games.chapters c
   ), '[]');
 end $$;
+create table if not exists games.target (
+  only_row boolean primary key default true check (only_row),
+  unit text not null check (unit in ('batches', 'questions')),
+  amount int not null check (amount between 1 and 10000),
+  period text not null check (period in ('week', 'month', 'date')),
+  starts_at timestamptz not null default now(),
+  ends_at timestamptz not null check (ends_at > starts_at),
+  set_by text,
+  set_at timestamptz not null default now()
+);
+alter table games.target enable row level security;
+revoke all on games.target from public, anon, authenticated;
+create or replace function games.target_done(p_email text, t games.target) returns int language sql stable set search_path = ''
+as $$
+  select case when t.unit = 'questions' then
+    (select count(*)::int from games.questions q
+     where q.reviewed_by = p_email and q.status in ('approved', 'rejected') and q.reviewed_at >= t.starts_at and q.reviewed_at < t.ends_at)
+  else
+    (select count(distinct q.batch_id)::int from games.questions q
+     where q.reviewed_by = p_email and q.status in ('approved', 'rejected') and q.reviewed_at >= t.starts_at and q.reviewed_at < t.ends_at
+       and (not exists (select 1 from games.questions w where w.batch_id = q.batch_id and w.status = 'pending')
+            or not exists (select 1 from games.claims c where c.batch_id = q.batch_id and c.reviewer = p_email)))
+  end
+$$;
+create or replace function games.target() returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  t games.target%rowtype;
+  me text := games.proven_email();
+  boss boolean := coalesce(games.team_role() in ('admin', 'hod'), false);
+begin
+  if games.team_role() is null then raise exception 'Only people on the games team can see this.'; end if;
+  select * into t from games.target;
+  if not found then return null; end if;
+  return jsonb_build_object('unit', t.unit, 'amount', t.amount, 'period', t.period, 'starts_at', t.starts_at, 'ends_at', t.ends_at,
+    'set_by', (select coalesce(m.name, 'An HoD') from games.team m where m.email = t.set_by), 'mine', games.target_done(me, t),
+    'people', case when boss then coalesce((
+      select jsonb_agg(jsonb_build_object('email', m.email, 'name', m.name, 'role', m.role, 'done', games.target_done(m.email, t))
+             order by case m.role when 'member' then 0 when 'hod' then 1 else 2 end, coalesce(m.name, m.email))
+      from games.team m where not m.moderator), '[]') end);
+end $$;
+create or replace function games.set_target(p_unit text, p_amount int, p_period text, p_ends_at timestamptz default null, p_reset boolean default false) returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  t games.target%rowtype;
+  start timestamptz;
+  fin timestamptz;
+begin
+  if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can set the team''s target.'; end if;
+  if p_unit is null or p_unit not in ('batches', 'questions') then raise exception 'Choose batches or questions.'; end if;
+  if p_amount is null or p_amount not between 1 and 10000 then raise exception 'The target needs a number from 1 to 10000.'; end if;
+  if p_period is null or p_period not in ('week', 'month', 'date') then raise exception 'Choose when the target ends.'; end if;
+  if p_period = 'date' and p_ends_at is null then raise exception 'Type the date the target ends.'; end if;
+  select * into t from games.target;
+  start := case when p_reset or not found then now() else t.starts_at end;
+  fin := case p_period when 'week' then start + interval '7 days' when 'month' then start + interval '1 month' else p_ends_at end;
+  if fin <= now() then raise exception 'That end date has already passed. Choose a later one, or reset the progress to start again.'; end if;
+  if fin > now() + interval '1 year' then raise exception 'The end date can be at most a year away.'; end if;
+  insert into games.target (unit, amount, period, starts_at, ends_at, set_by, set_at)
+  values (p_unit, p_amount, p_period, start, fin, games.proven_email(), now())
+  on conflict (only_row) do update set unit = excluded.unit, amount = excluded.amount, period = excluded.period, starts_at = excluded.starts_at,
+    ends_at = excluded.ends_at, set_by = excluded.set_by, set_at = excluded.set_at;
+  return games.target();
+end $$;
+create or replace function games.clear_target() returns void language plpgsql security definer set search_path = ''
+as $$
+begin
+  if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can set the team''s target.'; end if;
+  delete from games.target where only_row;
+end $$;
+revoke execute on function games.target_done(text, games.target), games.target(), games.set_target(text, int, text, timestamptz, boolean), games.clear_target() from public, anon, authenticated;
+grant execute on function games.target(), games.set_target(text, int, text, timestamptz, boolean), games.clear_target() to authenticated;
 commit;
 select 'edit' as what, case when to_regprocedure('games.edit_question(text,text,text,text[],text,text[])') is not null
   and has_function_privilege('authenticated', 'games.edit_question(text,text,text,text[],text,text[])', 'EXECUTE')
@@ -73,4 +146,10 @@ select 'edit' as what, case when to_regprocedure('games.edit_question(text,text,
   and exists (select 1 from information_schema.columns where table_schema = 'games' and table_name = 'questions' and column_name = 'edited')
   and not exists (select 1 from pg_proc where pronamespace = 'games'::regnamespace and has_function_privilege('anon', oid, 'EXECUTE'))
   then 'ok' else 'NOT OK' end as result
-union all select 'chapter counts', case when pg_get_functiondef('games.catalog()'::regprocedure) like '%q.status <> ''rejected''%' then 'ok' else 'NOT OK' end;
+union all select 'chapter counts', case when pg_get_functiondef('games.catalog()'::regprocedure) like '%q.status <> ''rejected''%' then 'ok' else 'NOT OK' end
+union all select 'target', case when to_regclass('games.target') is not null
+  and has_function_privilege('authenticated', 'games.set_target(text,int,text,timestamptz,boolean)', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'games.target_done(text,games.target)', 'EXECUTE')
+  and not has_table_privilege('authenticated', 'games.target', 'SELECT')
+  and not exists (select 1 from pg_proc where pronamespace = 'games'::regnamespace and has_function_privilege('anon', oid, 'EXECUTE'))
+  then 'ok' else 'NOT OK' end;
