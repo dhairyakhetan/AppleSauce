@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react';
-import type { Target, TargetUnit } from '@/lib/games/rows';
+import type { Checked, Target, TargetUnit } from '@/lib/games/rows';
 import { amountOf, share, shortDay, timeLeft } from '@/lib/games/target';
+import { plural } from './helpers';
 import { cn } from '@/lib/utils';
 
 /** How far one person is: a thin bar that fills in the brand colour (green once reached) and "2 of 6 batches". */
@@ -21,9 +22,27 @@ export function TargetBar({ done, amount, unit, className }: { done: number; amo
   );
 }
 
-/** Approve questions: the person's own target, one quiet line. Nothing when no target is set, or for an HoD or admin (only members work towards it). */
-export function TargetLine({ target }: { target: Target | null | undefined }) {
-  if (!target || target.mine === null) return null;
+/** Approve questions: what the person has checked, always (20 December 2026, owner): a member with a target sees it against
+ * the target; everyone else (no target yet, or an HoD or admin, who don't work towards it) sees their own counts. */
+export function TargetLine({ target, checked }: { target: Target | null | undefined; checked?: Checked }) {
+  if (!target || target.mine === null) {
+    if (!checked) return null;
+    return (
+      <p className="px-1 text-[13px] text-warm-secondary" data-testid="my-checked">
+        {checked.batchesAll
+          ? <>You've checked <b className="font-semibold text-foreground">{plural(checked.batchesWeek, 'batch', 'batches')}</b> in the last 7 days · {checked.batchesAll} all time</>
+          : 'You haven\'t checked a batch yet.'}
+      </p>
+    );
+  }
+  const later = new Date(target.startsAt).getTime() > Date.now();
+  if (later) {
+    return (
+      <p className="px-1 text-[13px] font-semibold text-foreground" data-testid="my-target">
+        Your target <span className="font-normal text-warm-meta">· {amountOf(target.amount, target.unit)}, starts {shortDay(target.startsAt)}</span>
+      </p>
+    );
+  }
   const ended = new Date(target.endsAt).getTime() <= Date.now();
   const reached = target.mine >= target.amount;
   return (

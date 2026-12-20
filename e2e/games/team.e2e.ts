@@ -102,3 +102,26 @@ test("Set target for team: a button opens it; an HoD sets questions or batches, 
   await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Approve questions' }).click();
   await expect(mine).toHaveCount(0, { timeout: 5_000 });
 });
+
+test('everyone sees what they have checked on Approve, and Starts on moves a weekly target to one of the next 3 days', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'ISC', grade: 12, subjects: [] })));
+  await open(page, '/games/approve');
+  // an admin works towards no target, but still sees their own count
+  await expect(page.getByTestId('my-checked')).toContainText(/You've checked \d+ batch(es)? in the last 7 days · \d+ all time/);
+  await page.getByRole('button', { name: 'HoD', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Team' }).click();
+  const box = page.getByRole('region', { name: 'Set target for team' });
+  await box.getByRole('button', { name: 'Change target' }).click();
+  const form = page.getByRole('dialog', { name: 'Change the team’s target' });
+  await form.getByRole('button', { name: /^Starts on: Keep: / }).click();
+  const options = page.getByRole('option');
+  await expect(options).toHaveCount(5); // keep, today and the next 3 days
+  await options.nth(4).click();
+  await expect(form.getByText('A new start day counts everyone from 0 from then.')).toBeVisible();
+  await form.getByRole('button', { name: 'Save target' }).click();
+  await expect(box.getByTestId('target-now')).toContainText('every week');
+  await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: /Approve/ }).click();
+  await page.getByRole('button', { name: 'Member', exact: true }).click(); // (a member has no Team page, so switch on Approve)
+  await expect(page.getByTestId('my-target')).toContainText(/starts (Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d+/);
+});

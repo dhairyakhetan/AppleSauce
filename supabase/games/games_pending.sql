@@ -124,7 +124,7 @@ begin
              order by coalesce(m.name, m.email))
       from games.team m where m.role = 'member' and not m.moderator), '[]') end);
 end $$;
-create or replace function games.set_target(p_unit text, p_amount int, p_period text, p_ends_at timestamptz default null, p_reset boolean default false) returns jsonb
+create or replace function games.set_target(p_unit text, p_amount int, p_period text, p_ends_at timestamptz default null, p_reset boolean default false, p_starts_at timestamptz default null) returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -137,10 +137,13 @@ begin
   if p_amount is null or p_amount not between 1 and 10000 then raise exception 'The target needs a number from 1 to 10000.'; end if;
   if p_period is null or p_period not in ('week', 'month', 'date') then raise exception 'Choose when the target ends.'; end if;
   if p_period = 'date' and p_ends_at is null then raise exception 'Type the date the target ends.'; end if;
+  if p_starts_at is not null and p_starts_at not between now() - interval '1 minute' and now() + interval '8 days' then
+    raise exception 'The target can start today or in the next few days.'; end if;
   select * into t from games.target;
-  start := case when p_reset or not found then now() else t.starts_at end;
+  -- a start day picked (Starts on) moves the start; else Reset starts now, and Save keeps it
+  start := case when p_starts_at is not null then p_starts_at when p_reset or not found then now() else t.starts_at end;
   fin := case p_period when 'week' then start + interval '7 days' when 'month' then start + interval '1 month' else p_ends_at end;
-  if p_period = 'date' and fin <= now() then raise exception 'That end date has already passed. Choose a later one.'; end if;
+  if p_period = 'date' and fin <= greatest(now(), start) then raise exception 'That end date has already passed. Choose a later one.'; end if;
   if p_period = 'date' and fin > now() + interval '1 year' then raise exception 'The end date can be at most a year away.'; end if;
   insert into games.target (unit, amount, period, starts_at, ends_at, set_by, set_at)
   values (p_unit, p_amount, p_period, start, fin, games.proven_email(), now())
@@ -148,14 +151,25 @@ begin
     ends_at = excluded.ends_at, set_by = excluded.set_by, set_at = excluded.set_at;
   return games.target();
 end $$;
+create or replace function games.my_checked() returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare me text := games.proven_email();
+begin
+  if games.team_role() is null then raise exception 'Only people on the games team can see this.'; end if;
+  return jsonb_build_object(
+    'batches_week', games.target_done(me, row(true, 'batches', 1, 'date', now() - interval '7 days', 'infinity', null, now())::games.target),
+    'questions_week', games.target_done(me, row(true, 'questions', 1, 'date', now() - interval '7 days', 'infinity', null, now())::games.target),
+    'batches_all', games.target_done(me, row(true, 'batches', 1, 'date', '-infinity', 'infinity', null, now())::games.target),
+    'questions_all', games.target_done(me, row(true, 'questions', 1, 'date', '-infinity', 'infinity', null, now())::games.target));
+end $$;
 create or replace function games.clear_target() returns void language plpgsql security definer set search_path = ''
 as $$
 begin
   if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can set the team''s target.'; end if;
   delete from games.target where only_row;
 end $$;
-revoke execute on function games.target_done(text, games.target), games.target_round(games.target), games.target(), games.set_target(text, int, text, timestamptz, boolean), games.clear_target() from public, anon, authenticated;
-grant execute on function games.target(), games.set_target(text, int, text, timestamptz, boolean), games.clear_target() to authenticated;
+revoke execute on function games.target_done(text, games.target), games.target_round(games.target), games.target(), games.set_target(text, int, text, timestamptz, boolean, timestamptz), games.clear_target(), games.my_checked() from public, anon, authenticated;
+grant execute on function games.target(), games.set_target(text, int, text, timestamptz, boolean, timestamptz), games.clear_target(), games.my_checked() to authenticated;
 commit;
 select 'edit' as what, case when to_regprocedure('games.edit_question(text,text,text,text[],text,text[])') is not null
   and has_function_privilege('authenticated', 'games.edit_question(text,text,text,text[],text,text[])', 'EXECUTE')
@@ -165,7 +179,8 @@ select 'edit' as what, case when to_regprocedure('games.edit_question(text,text,
   then 'ok' else 'NOT OK' end as result
 union all select 'chapter counts', case when pg_get_functiondef('games.catalog()'::regprocedure) like '%q.status <> ''rejected''%' then 'ok' else 'NOT OK' end
 union all select 'target', case when to_regclass('games.target') is not null
-  and has_function_privilege('authenticated', 'games.set_target(text,int,text,timestamptz,boolean)', 'EXECUTE')
+  and has_function_privilege('authenticated', 'games.set_target(text,int,text,timestamptz,boolean,timestamptz)', 'EXECUTE')
+  and has_function_privilege('authenticated', 'games.my_checked()', 'EXECUTE')
   and not has_function_privilege('authenticated', 'games.target_done(text,games.target)', 'EXECUTE')
   and not has_function_privilege('authenticated', 'games.target_round(games.target)', 'EXECUTE')
   and not has_table_privilege('authenticated', 'games.target', 'SELECT')

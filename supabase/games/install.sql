@@ -1423,7 +1423,7 @@ begin
              order by coalesce(m.name, m.email))
       from games.team m where m.role = 'member' and not m.moderator), '[]') end);
 end $$;
-create function games.set_target(p_unit text, p_amount int, p_period text, p_ends_at timestamptz default null, p_reset boolean default false) returns jsonb
+create function games.set_target(p_unit text, p_amount int, p_period text, p_ends_at timestamptz default null, p_reset boolean default false, p_starts_at timestamptz default null) returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -1436,16 +1436,30 @@ begin
   if p_amount is null or p_amount not between 1 and 10000 then raise exception 'The target needs a number from 1 to 10000.'; end if;
   if p_period is null or p_period not in ('week', 'month', 'date') then raise exception 'Choose when the target ends.'; end if;
   if p_period = 'date' and p_ends_at is null then raise exception 'Type the date the target ends.'; end if;
+  if p_starts_at is not null and p_starts_at not between now() - interval '1 minute' and now() + interval '8 days' then
+    raise exception 'The target can start today or in the next few days.'; end if;
   select * into t from games.target;
-  start := case when p_reset or not found then now() else t.starts_at end;
+  -- a start day picked (Starts on) moves the start; else Reset starts now, and Save keeps it
+  start := case when p_starts_at is not null then p_starts_at when p_reset or not found then now() else t.starts_at end;
   fin := case p_period when 'week' then start + interval '7 days' when 'month' then start + interval '1 month' else p_ends_at end;
-  if p_period = 'date' and fin <= now() then raise exception 'That end date has already passed. Choose a later one.'; end if;
+  if p_period = 'date' and fin <= greatest(now(), start) then raise exception 'That end date has already passed. Choose a later one.'; end if;
   if p_period = 'date' and fin > now() + interval '1 year' then raise exception 'The end date can be at most a year away.'; end if;
   insert into games.target (unit, amount, period, starts_at, ends_at, set_by, set_at)
   values (p_unit, p_amount, p_period, start, fin, games.proven_email(), now())
   on conflict (only_row) do update set unit = excluded.unit, amount = excluded.amount, period = excluded.period, starts_at = excluded.starts_at,
     ends_at = excluded.ends_at, set_by = excluded.set_by, set_at = excluded.set_at;
   return games.target();
+end $$;
+create function games.my_checked() returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare me text := games.proven_email();
+begin
+  if games.team_role() is null then raise exception 'Only people on the games team can see this.'; end if;
+  return jsonb_build_object(
+    'batches_week', games.target_done(me, row(true, 'batches', 1, 'date', now() - interval '7 days', 'infinity', null, now())::games.target),
+    'questions_week', games.target_done(me, row(true, 'questions', 1, 'date', now() - interval '7 days', 'infinity', null, now())::games.target),
+    'batches_all', games.target_done(me, row(true, 'batches', 1, 'date', '-infinity', 'infinity', null, now())::games.target),
+    'questions_all', games.target_done(me, row(true, 'questions', 1, 'date', '-infinity', 'infinity', null, now())::games.target));
 end $$;
 create function games.clear_target() returns void language plpgsql security definer set search_path = ''
 as $$
@@ -1474,7 +1488,7 @@ grant execute on function games.my_role(), games.catalog(), games.submit_batch(j
   games.hod_set_status(text[], text, text), games.admin_people(), games.admin_set_role(text, text), games.admin_remove(text),
   games.admin_list(), games.admin_save_chapters(jsonb), games.admin_topic_questions(text, int),
   games.claim_batches(text, int, text[], int, boolean, text[]), games.release_batch(text), games.edit_question(text, text, text, text[], text, text[]), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity(),
-  games.target(), games.set_target(text, int, text, timestamptz, boolean), games.clear_target() to authenticated;
+  games.target(), games.set_target(text, int, text, timestamptz, boolean, timestamptz), games.clear_target(), games.my_checked() to authenticated;
 
 -- ---------------------------------------------------------------- the moderator
 
@@ -2106,7 +2120,7 @@ begin
   where p.pronamespace = 'games'::regnamespace and has_function_privilege('authenticated', p.oid, 'EXECUTE')
     and p.proname not in ('my_role', 'catalog', 'submit_batch', 'bank', 'my_waiting', 'my_decided', 'hod_set_status', 'admin_people', 'admin_set_role', 'admin_remove',
                           'admin_list', 'admin_save_chapters', 'admin_topic_questions', 'claim_batches', 'claim_stats', 'claims_keepalive', 'release_claims', 'release_batch', 'edit_question', 'team_activity',
-                          'target', 'set_target', 'clear_target');
+                          'target', 'set_target', 'clear_target', 'my_checked');
   if bad is not null then raise exception 'Stopped: signed-in people could call %. Nothing was kept.', bad; end if;
   select string_agg(c.oid::regclass::text, ', ') into bad from pg_class c
   where c.relnamespace = 'games'::regnamespace and c.relkind = 'r'

@@ -1520,21 +1520,32 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
       return targetNow();
     },
 
-    async setTarget(unit, amount, period, endsAt, reset) {
+    async setTarget(unit, amount, period, endsAt, reset, startsAt = null) {
       await wait();
       need('team');
       if (roleOf() === 'member') throw new Error("Only HoDs and admins can set the team's target.");
       if (!Number.isInteger(amount) || amount < 1 || amount > 10_000) throw new Error('The target needs a number from 1 to 10000.');
       if (period === 'date' && !endsAt) throw new Error('Type the date the target ends.');
-      const start = reset || !s.target ? new Date() : new Date(s.target.startsAt);
+      if (startsAt && (new Date(startsAt).getTime() < Date.now() - 60_000 || new Date(startsAt).getTime() > Date.now() + 8 * 86_400_000))
+        throw new Error('The target can start today or in the next few days.');
+      const start = startsAt ? new Date(startsAt) : reset || !s.target ? new Date() : new Date(s.target.startsAt);
       // a 7 day or 1 month target keeps its first end here and starts again by itself (roundOf), as in the database
       const fin = period === 'date' ? new Date(endsAt!) : new Date(endFor(period, start.getTime(), '', start.getTime())!);
-      if (period === 'date' && fin.getTime() <= Date.now()) throw new Error('That end date has already passed. Choose a later one.');
+      if (period === 'date' && fin.getTime() <= Math.max(Date.now(), start.getTime())) throw new Error('That end date has already passed. Choose a later one.');
       if (period === 'date' && fin.getTime() > Date.now() + 366 * 86_400_000) throw new Error('The end date can be at most a year away.');
       s.target = { unit, amount, period, startsAt: start.toISOString(), endsAt: fin.toISOString(), setBy: DUMMY_ME.email };
       return targetNow()!;
     },
 
+    async loadChecked() {
+      await wait();
+      need('team');
+      // the same counting as the target (games.my_checked): the last 7 days and all time
+      const week = new Date(Date.now() - 7 * 86_400_000).toISOString();
+      const far = new Date(8.64e15).toISOString();
+      const of = (unit: TargetUnit, from: string) => targetDone(DUMMY_ME.email, { unit, amount: 1, period: 'date', startsAt: from, endsAt: far, setBy: '' });
+      return { batchesWeek: of('batches', week), questionsWeek: of('questions', week), batchesAll: of('batches', new Date(-8.64e15).toISOString()), questionsAll: of('questions', new Date(-8.64e15).toISOString()) };
+    },
     async clearTarget() {
       await wait();
       need('team');

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Reac
 import { Check, ChevronDown, Copy, Download, Gamepad2, Inbox, Loader2, MoreHorizontal, Pencil, Search, SkipForward, SlidersHorizontal, Undo2, X } from 'lucide-react';
 import { nextTabKey } from '@/components/admin/AdminTabs';
 import { APPROVED_PAGE, type GamesApi } from '@/lib/games/api';
-import { matchesSearch, searchParts, setStatus, toCSV, toJSON, type QuestionEdit, type Bank, type BankQuestion, type Batch, type ListChapter, type ReviewerDetails, type Status, type Target } from '@/lib/games/rows';
+import { matchesSearch, searchParts, setStatus, toCSV, toJSON, type QuestionEdit, type Bank, type BankQuestion, type Batch, type ListChapter, type ReviewerDetails, type Status, type Target, type Checked } from '@/lib/games/rows';
 import { boardsOf, gradesOf, readDetails, saveDetails, subjectsOf } from '@/lib/games/reviewer-details';
 import { SKIP_DAYS, skipBatchHere, skippedBatches } from '@/lib/games/skipped';
 import { DetailsPanel } from './GetQuestions';
@@ -75,8 +75,12 @@ const IDLE_MS = 5 * 60_000;
 const TOUR_SEEN = 'games.approveTourSeen';
 const SKIPPED_QS = 'games.skippedQuestions';
 /** Small text buttons for the lesser actions (Copy batch, Skip batch, Skip on a question): no fill until pointed at. */
-/** The team's target as last read, with this person's own count (`localStorage`). */
+/** The team's target as last read, with this person's own count, and what they have checked (`localStorage`), so the line
+ * shows at once on the next visit while the new numbers load. */
 const TARGET_KEY = 'games.myTarget';
+const CHECKED_KEY = 'games.myChecked';
+const cached = <T,>(key: string): T | undefined => { try { return (JSON.parse(localStorage.getItem(key) ?? 'null') as T | null) ?? undefined; } catch { return undefined; } };
+const keep = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v ?? null)); } catch { /* full or blocked: it just loads */ } };
 
 const GHOST = 'tap-44 inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] font-semibold text-warm-secondary transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus [&_svg]:size-3.5 [&_svg]:shrink-0';
 const DETAILS_ASKED = 'games.detailsAsked';
@@ -143,9 +147,9 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
   const [didSome, setDidSome] = useState(false);
   /** The team's target with the person's own count (a quiet line at the top of Waiting); read again a moment after each change. */
   // the last count read is kept in this browser, so the line shows at once on the next visit while the new one loads
-  const [target, setTarget] = useState<Target | null | undefined>(() => {
-    try { return (JSON.parse(localStorage.getItem(TARGET_KEY) ?? 'null') as Target | null) ?? undefined; } catch { return undefined; }
-  });
+  const [target, setTarget] = useState<Target | null | undefined>(() => cached<Target>(TARGET_KEY));
+  /** What this person has checked (always shown, target or not); kept in the browser the same way. */
+  const [checked, setChecked] = useState<Checked | undefined>(() => cached<Checked>(CHECKED_KEY));
   /** Each batch's size when it was first shown, so its line can say how many of its questions are done. */
   const sizes = useRef(new Map<string, number>());
   const sizeOf = (id: string, now: number) => {
@@ -206,7 +210,8 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
   useEffect(() => {
     if (!active) return;
     let live = true;
-    const t = setTimeout(() => { api.loadTarget().then((x) => { if (!live) return; setTarget(x); try { localStorage.setItem(TARGET_KEY, JSON.stringify(x ?? null)); } catch { /* full or blocked: it just loads */ } }, () => { /* no line: the rest of the page still works */ }); }, decidedNow < 1 ? 0 : 900);
+    const t = setTimeout(() => { api.loadTarget().then((x) => { if (live) { setTarget(x); keep(TARGET_KEY, x); } }, () => { /* no line: the rest of the page still works */ });
+      api.loadChecked().then((x) => { if (live) { setChecked(x); keep(CHECKED_KEY, x); } }, () => { /* the same */ }); }, decidedNow < 1 ? 0 : 900);
     return () => { live = false; clearTimeout(t); };
   }, [api, decidedNow, active]);
 
@@ -653,7 +658,7 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
       <div ref={panel} role="tabpanel" id="games-approve-panel" aria-labelledby={`games-tab-${tab}`} className="flex flex-col gap-4">
         {tab === 'pending' && (
           <>
-            <TargetLine target={target} />
+            <TargetLine target={target} checked={checked} />
             {/* what they hold, in one line; or, with nothing to check, the main event: Get questions */}
             {working > 0 ? (
               <div data-tour="get" className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1">

@@ -349,8 +349,13 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   nothing is stored or deleted when a week ends; `games.target_round` (not callable; `roundOf` in `lib/games/target.ts` and the dummy
   do the same) works out the week or month from the first start that holds now, so every count starts again from 0 each week, and
   the end shown is this week's; the choices read "Every week" and "Every month". A date target just ends. Reset moves the first
-  start to now and deletes nothing. Approve keeps the person's last target and count in `localStorage` (`games.myTarget`), so
-  their line shows at once while the new one loads. Reset and Remove ask first inside the popup (a step that changes in place, `Morph`: "Yes, reset" / "Yes, remove it" /
+  start to now and deletes nothing. **Starts on** (owner, 20 December 2026), for a week or month: a dropdown of today and the next 3 days, each with its day
+  ("Mon 21 Dec"), and "Keep: Fri 18 Dec" for a target already set; a day picked moves the start (`set_target`'s `p_starts_at`, today
+  to 8 days on), so counts start from 0 then, and until then the line says "starts Mon 21 Dec". **Everyone sees what they have
+  checked (owner: "didn't you add anything for the user to see?"):** on Approve's Waiting tab, a member with a target sees it against the
+  target; anyone else (no target, or an HoD or admin) sees "You've checked 2 batches in the last 7 days · 3 all time" (`games.my_checked()`,
+  the same counting as the target through `target_done`; `loadChecked`). Approve keeps the last target and count in `localStorage`
+  (`games.myTarget`, `games.myChecked`), so the line shows at once while the new one loads. Reset and Remove ask first inside the popup (a step that changes in place, `Morph`: "Yes, reset" / "Yes, remove it" /
   "Keep it"). Dates are written the British way with the day of the week (`shortDay`, `longDay`, `en-GB`). **Only members work towards
   it (owner, 20 December 2026: "HoDs are excluded, and admins also"):** every member gets the same target; under it each member's bar
   (`TargetBar`, no HoD, admin or moderator; `games.target()` lists `role = 'member'` only and gives an HoD or admin `mine` null). On

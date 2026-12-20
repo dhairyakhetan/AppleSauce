@@ -1220,6 +1220,21 @@ describe("The team's target", () => {
     const end = new Date(Date.now() + 3 * 86_400_000).toISOString();
     expect((await set('hod@x.in', 'questions', 20, 'date', end, true)).error).toBeUndefined();
     expect(new Date((await target('ann@x.in'))!.ends_at).getTime()).toBe(new Date(end).getTime());
+    // Starts on (20 December 2026, owner): a week can start on a day in the next few days; until then everyone is at 0
+    const monday = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    expect((await as('hod@x.in', 'select games.set_target($1, $2, $3, null, false, $4::timestamptz) r', ['batches', 6, 'week', monday])).error).toBeUndefined();
+    const later = (await target('tgt@x.in'))!;
+    expect(new Date(later.starts_at).getTime()).toBe(new Date(monday).getTime());
+    expect(new Date(later.ends_at).getTime() - new Date(monday).getTime()).toBe(7 * 86_400_000);
+    expect(later.mine).toBe(0);
+    refused(await as('hod@x.in', 'select games.set_target($1, $2, $3, null, false, $4::timestamptz) r', ['batches', 6, 'week', new Date(Date.now() + 20 * 86_400_000).toISOString()]), /next few days/);
+    refused(await as('hod@x.in', 'select games.set_target($1, $2, $3, null, false, $4::timestamptz) r', ['batches', 6, 'week', new Date(Date.now() - 86_400_000).toISOString()]), /next few days/);
+    // what each person has checked, for anyone on the team: the same counting as the target, the last 7 days and all time
+    const mine = await value('tgt@x.in', 'select games.my_checked()') as { batches_week: number; questions_week: number; batches_all: number; questions_all: number };
+    expect(mine).toEqual({ batches_week: 2, questions_week: 4, batches_all: 2, questions_all: 4 });
+    expect(await value('hod@x.in', 'select games.my_checked()')).toMatchObject({ batches_all: expect.any(Number) });
+    refused(await as('stranger@x.in', 'select games.my_checked()'), /Only people on the games team/);
+    refused(await run(db, 'anon', {}, 'select games.my_checked()'), /permission denied/);
     refused(await as('ann@x.in', 'select games.clear_target()'), /Only HoDs and admins/);
     expect((await as('mod@x.in', 'select games.clear_target()')).error).toBeUndefined();
     expect(await target('ann@x.in')).toBeNull();

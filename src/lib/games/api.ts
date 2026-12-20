@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
-import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type QuestionEdit, type RoleCheck, type ReviewerDetails, type Target, type TargetPeriod, type TargetUnit, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
+import { toRecord, type AdminList, type Checked, type Bank, type BankQuestion, type Batch, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type QuestionEdit, type RoleCheck, type ReviewerDetails, type Target, type TargetPeriod, type TargetUnit, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
 
 /*
  * Everything the games pages ask the database, as one object, so the same pages run against the real database or,
@@ -54,8 +54,11 @@ export interface GamesApi {
   /** The team's target with the person's own count (and, for HoDs and admins, everyone's); null when none is set;
    * undefined when the database doesn't have it yet (games_pending.sql part 3). */
   loadTarget(): Promise<Target | null | undefined>;
-  /** HoDs and admins: sets the target. `endsAt` only for a date of their own; `reset` starts everyone's count again from now. */
-  setTarget(unit: TargetUnit, amount: number, period: TargetPeriod, endsAt: string | null, reset: boolean): Promise<Target>;
+  /** HoDs and admins: sets the target. `endsAt` only for a date of their own; `reset` starts everyone's count again from now;
+   * `startsAt` (Starts on: today or one of the next few days) moves the start there instead. */
+  setTarget(unit: TargetUnit, amount: number, period: TargetPeriod, endsAt: string | null, reset: boolean, startsAt?: string | null): Promise<Target>;
+  /** What the person signed in has checked, the last 7 days and all time; undefined when the database doesn't have it yet. */
+  loadChecked(): Promise<Checked | undefined>;
   /** HoDs and admins: takes the target away. */
   clearTarget(): Promise<void>;
   /** Admins: the team. */
@@ -220,8 +223,14 @@ export const realGamesApi: GamesApi = {
     const t = await ask<DbTarget | null>(Promise.resolve(r));
     return t ? fromDbTarget(t) : null;
   },
-  setTarget: async (unit, amount, period, endsAt, reset) =>
-    fromDbTarget(await ask<DbTarget>(db().rpc('set_target', { p_unit: unit, p_amount: amount, p_period: period, p_ends_at: endsAt, p_reset: reset }))),
+  setTarget: async (unit, amount, period, endsAt, reset, startsAt = null) =>
+    fromDbTarget(await ask<DbTarget>(db().rpc('set_target', { p_unit: unit, p_amount: amount, p_period: period, p_ends_at: endsAt, p_reset: reset, p_starts_at: startsAt }))),
+  loadChecked: async () => {
+    const r = await db().rpc('my_checked');
+    if (r.error && NOT_THERE.test(r.error.message)) return undefined;
+    const c = await ask<{ batches_week: number; questions_week: number; batches_all: number; questions_all: number }>(Promise.resolve(r));
+    return { batchesWeek: c.batches_week, questionsWeek: c.questions_week, batchesAll: c.batches_all, questionsAll: c.questions_all };
+  },
   clearTarget: async () => { await ask<null>(db().rpc('clear_target')); },
   loadPeople: () => ask<Person[]>(db().rpc('admin_people')),
   setPersonRole: async (email, role) => { await ask<null>(db().rpc('admin_set_role', { person: email, new_role: role })); },

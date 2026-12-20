@@ -8,6 +8,7 @@ import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Popup } from './Popup';
 import { btn, CARD, FIELD, useLatch } from './helpers';
 import { FadeAway, Morph } from './shared';
+import { Picker } from './Picker';
 import { TargetBar } from './TargetBar';
 
 /* "Set target for team" on the Team page (19 December 2026, owner): HoDs and admins give every person on the team the same
@@ -34,6 +35,9 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
   const [amount, setAmount] = useState('6');
   const [period, setPeriod] = useState<TargetPeriod>('week');
   const [date, setDate] = useState('');
+  /** Starts on, for a week or month (20 December 2026, owner): 'keep' (an existing target's start), 'today', or one of the
+   * next 3 days (its first moment, YYYY-MM-DD). */
+  const [startDay, setStartDay] = useState('today');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
@@ -48,6 +52,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
     setAmount(String(target?.amount ?? 6));
     setPeriod(target?.period ?? 'week');
     setDate(target?.period === 'date' ? dayOf(target.endsAt) : '');
+    setStartDay(target ? 'keep' : 'today');
     setError('');
     setAsking(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on opening, not when the target is read again meanwhile
@@ -62,7 +67,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
     if (period === 'date' && !ends) { setError('Type the date the target ends.'); return; }
     setBusy(true);
     try {
-      const t = await api.setTarget(unit, n, period, ends, reset || !target);
+      const t = await api.setTarget(unit, n, period, ends, reset || !target, startIso);
       onChange(t);
       setNote(reset ? `Everyone starts again from 0: ${amountOf(t.amount, t.unit)} each member by ${shortDay(t.endsAt)}.` : `Target set: ${amountOf(t.amount, t.unit)} each member by ${shortDay(t.endsAt)}.`);
       setOpen(false);
@@ -90,10 +95,18 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
   };
 
   const today = dayOf(new Date().toISOString());
+  // Starts on: today, or the first moment of one of the next 3 days, each with its day of the week
+  const startOptions = [
+    ...(target ? [{ value: 'keep', label: `Keep: ${shortDay(target.startsAt)}` }] : []),
+    { value: 'today', label: `Today, ${shortDay(new Date().toISOString())}` },
+    ...[1, 2, 3].map((k) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + k); return { value: dayOf(d.toISOString()), label: shortDay(d.toISOString()) }; }),
+  ];
+  const repeats = period !== 'date';
+  const startIso = !repeats || startDay === 'keep' ? null : startDay === 'today' ? new Date().toISOString() : new Date(`${startDay}T00:00:00`).toISOString();
   const yearOn = dayOf(new Date(Date.now() + 365 * 86_400_000).toISOString());
   // when it would end: Save keeps the start (so the count), a new target or a reset starts now
-  const savedEnd = endFor(period, target ? target.startsAt : Date.now(), date);
-  const resetEnd = endFor(period, Date.now(), date);
+  const savedEnd = endFor(period, startIso ?? (target ? target.startsAt : Date.now()), date);
+  const resetEnd = endFor(period, startIso ?? Date.now(), date);
   const passed = !!savedEnd && new Date(savedEnd).getTime() <= Date.now();
 
   return (
@@ -158,6 +171,13 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
                     {o.label}
                   </label>
                 ))}
+                {repeats && (
+                  <span className="flex items-center gap-2">
+                    <label htmlFor="target-starts" className="whitespace-nowrap text-[13px] font-semibold text-warm-secondary">Starts on:</label>
+                    <Picker id="target-starts" look="field" label="Starts on" value={startDay} options={startOptions}
+                      onPick={(v) => { setStartDay(v); setError(''); setAsking(null); }} />
+                  </span>
+                )}
                 {period === 'date' && (
                   <input type="date" aria-label="End date" value={date} min={today} max={yearOn} onChange={(e) => { setDate(e.target.value); setError(''); setAsking(null); }}
                     className={cn(FIELD, 'h-10 w-auto tabular-nums')} />
@@ -205,7 +225,9 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
                       </>
                     )}
                   </div>
-                  {had && <p className="text-[13px] text-warm-meta">Saving keeps everyone's count as it is. Only Reset progress starts it again from 0.</p>}
+                  {had && <p className="text-[13px] text-warm-meta">{startIso
+                    ? 'A new start day counts everyone from 0 from then.'
+                    : 'Saving keeps everyone\'s count as it is. Only Reset progress starts it again from 0.'}</p>}
                 </div>
               )}
             </Morph>
