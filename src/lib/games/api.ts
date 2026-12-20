@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
-import { toRecord, type AdminList, type Checked, type Bank, type BankQuestion, type Batch, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type QuestionEdit, type RoleCheck, type ReviewerDetails, type Target, type TargetPeriod, type TargetUnit, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
+import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type QuestionEdit, type RoleCheck, type ReviewerDetails, type Target, type TargetPeriod, type TargetUnit, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
 
 /*
  * Everything the games pages ask the database, as one object, so the same pages run against the real database or,
@@ -58,7 +58,8 @@ export interface GamesApi {
    * `startsAt` (Starts on: today or one of the next few days) moves the start there instead. */
   setTarget(unit: TargetUnit, amount: number, period: TargetPeriod, endsAt: string | null, reset: boolean, startsAt?: string | null): Promise<Target>;
   /** What the person signed in has checked, the last 7 days and all time; undefined when the database doesn't have it yet. */
-  loadChecked(): Promise<Checked | undefined>;
+  /** The batches the person signed in has checked in the last 7 days (games.my_checked). */
+  loadChecked(): Promise<number | undefined>;
   /** HoDs and admins: takes the target away. */
   clearTarget(): Promise<void>;
   /** Admins: the team. */
@@ -228,8 +229,7 @@ export const realGamesApi: GamesApi = {
   loadChecked: async () => {
     const r = await db().rpc('my_checked');
     if (r.error && NOT_THERE.test(r.error.message)) return undefined;
-    const c = await ask<{ batches_week: number; questions_week: number; batches_all: number; questions_all: number }>(Promise.resolve(r));
-    return { batchesWeek: c.batches_week, questionsWeek: c.questions_week, batchesAll: c.batches_all, questionsAll: c.questions_all };
+    return ask<number>(Promise.resolve(r));
   },
   clearTarget: async () => { await ask<null>(db().rpc('clear_target')); },
   loadPeople: () => ask<Person[]>(db().rpc('admin_people')),

@@ -1229,10 +1229,9 @@ describe("The team's target", () => {
     expect(later.mine).toBe(0);
     refused(await as('hod@x.in', 'select games.set_target($1, $2, $3, null, false, $4::timestamptz) r', ['batches', 6, 'week', new Date(Date.now() + 20 * 86_400_000).toISOString()]), /next few days/);
     refused(await as('hod@x.in', 'select games.set_target($1, $2, $3, null, false, $4::timestamptz) r', ['batches', 6, 'week', new Date(Date.now() - 86_400_000).toISOString()]), /next few days/);
-    // what each person has checked, for anyone on the team: the same counting as the target, the last 7 days and all time
-    const mine = await value('tgt@x.in', 'select games.my_checked()') as { batches_week: number; questions_week: number; batches_all: number; questions_all: number };
-    expect(mine).toEqual({ batches_week: 2, questions_week: 4, batches_all: 2, questions_all: 4 });
-    expect(await value('hod@x.in', 'select games.my_checked()')).toMatchObject({ batches_all: expect.any(Number) });
+    // the batches each person has checked in the last 7 days, for anyone on the team: the same counting as the target
+    expect(await value('tgt@x.in', 'select games.my_checked()')).toBe(2);
+    expect(await value('hod@x.in', 'select games.my_checked()')).toEqual(expect.any(Number));
     refused(await as('stranger@x.in', 'select games.my_checked()'), /Only people on the games team/);
     refused(await run(db, 'anon', {}, 'select games.my_checked()'), /permission denied/);
     refused(await as('ann@x.in', 'select games.clear_target()'), /Only HoDs and admins/);

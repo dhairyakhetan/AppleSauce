@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Reac
 import { Check, ChevronDown, Copy, Download, Gamepad2, Inbox, Loader2, MoreHorizontal, Pencil, Search, SkipForward, SlidersHorizontal, Undo2, X } from 'lucide-react';
 import { nextTabKey } from '@/components/admin/AdminTabs';
 import { APPROVED_PAGE, type GamesApi } from '@/lib/games/api';
-import { matchesSearch, searchParts, setStatus, toCSV, toJSON, type QuestionEdit, type Bank, type BankQuestion, type Batch, type ListChapter, type ReviewerDetails, type Status, type Target, type Checked } from '@/lib/games/rows';
+import { matchesSearch, searchParts, setStatus, toCSV, toJSON, type QuestionEdit, type Bank, type BankQuestion, type Batch, type ListChapter, type ReviewerDetails, type Status, type Target } from '@/lib/games/rows';
 import { boardsOf, gradesOf, readDetails, saveDetails, subjectsOf } from '@/lib/games/reviewer-details';
 import { SKIP_DAYS, skipBatchHere, skippedBatches } from '@/lib/games/skipped';
 import { DetailsPanel } from './GetQuestions';
@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 import { btn, chip, copyText, download, FIELD, lessMotion, LINKISH, plural, useEnter, useLatch, when } from './helpers';
 import { keepUndo, offerUndo } from './Undo';
 import { Empty, FadeAway, Loading, LoadFailed, Morph, Reveal, RowsTable, SlidingPill } from './shared';
-import { TargetLine } from './TargetBar';
+import { MyProgress } from './TargetBar';
 import { asText, doubts } from '@/lib/games/format';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Popup } from './Popup';
@@ -78,7 +78,7 @@ const SKIPPED_QS = 'games.skippedQuestions';
 /** The team's target as last read, with this person's own count, and what they have checked (`localStorage`), so the line
  * shows at once on the next visit while the new numbers load. */
 const TARGET_KEY = 'games.myTarget';
-const CHECKED_KEY = 'games.myChecked';
+const CHECKED_KEY = 'games.myBatchesWeek';
 const cached = <T,>(key: string): T | undefined => { try { return (JSON.parse(localStorage.getItem(key) ?? 'null') as T | null) ?? undefined; } catch { return undefined; } };
 const keep = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v ?? null)); } catch { /* full or blocked: it just loads */ } };
 
@@ -149,7 +149,7 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
   // the last count read is kept in this browser, so the line shows at once on the next visit while the new one loads
   const [target, setTarget] = useState<Target | null | undefined>(() => cached<Target>(TARGET_KEY));
   /** What this person has checked (always shown, target or not); kept in the browser the same way. */
-  const [checked, setChecked] = useState<Checked | undefined>(() => cached<Checked>(CHECKED_KEY));
+  const [checked, setChecked] = useState<number | undefined>(() => { const n = cached<number>(CHECKED_KEY); return typeof n === 'number' ? n : undefined; });
   /** Each batch's size when it was first shown, so its line can say how many of its questions are done. */
   const sizes = useRef(new Map<string, number>());
   const sizeOf = (id: string, now: number) => {
@@ -607,9 +607,12 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
             </button>
           ))}
         </div>
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+        <MyProgress target={target} checked={checked} />
         <button type="button" data-tour="details" aria-label="Details" title="Your details" className={cn(chip('card'), 'min-h-11 shrink-0 px-3 text-[14px] sm:px-4')} aria-haspopup="dialog" onClick={() => { setDetailsAuto(false); setDetailsOpen(true); }}>
           <SlidersHorizontal aria-hidden /> <span className="hidden sm:inline">Details</span>
         </button>
+        </div>
       </div>
 
       {gotNote && <FadeAway key={gotNote} onGone={() => setGotNote('')}><p className="rounded-2xl bg-card px-4 py-3 text-center text-[14px] text-foreground ring-1 ring-border" role="status" aria-live="polite">{gotNote}</p></FadeAway>}
@@ -658,7 +661,6 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
       <div ref={panel} role="tabpanel" id="games-approve-panel" aria-labelledby={`games-tab-${tab}`} className="flex flex-col gap-4">
         {tab === 'pending' && (
           <>
-            <TargetLine target={target} checked={checked} />
             {/* what they hold, in one line; or, with nothing to check, the main event: Get questions */}
             {working > 0 ? (
               <div data-tour="get" className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1">

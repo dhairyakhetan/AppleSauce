@@ -1450,16 +1450,11 @@ begin
     ends_at = excluded.ends_at, set_by = excluded.set_by, set_at = excluded.set_at;
   return games.target();
 end $$;
-create function games.my_checked() returns jsonb language plpgsql stable security definer set search_path = ''
+create function games.my_checked() returns int language plpgsql stable security definer set search_path = ''
 as $$
-declare me text := games.proven_email();
 begin
   if games.team_role() is null then raise exception 'Only people on the games team can see this.'; end if;
-  return jsonb_build_object(
-    'batches_week', games.target_done(me, row(true, 'batches', 1, 'date', now() - interval '7 days', 'infinity', null, now())::games.target),
-    'questions_week', games.target_done(me, row(true, 'questions', 1, 'date', now() - interval '7 days', 'infinity', null, now())::games.target),
-    'batches_all', games.target_done(me, row(true, 'batches', 1, 'date', '-infinity', 'infinity', null, now())::games.target),
-    'questions_all', games.target_done(me, row(true, 'questions', 1, 'date', '-infinity', 'infinity', null, now())::games.target));
+  return games.target_done(games.proven_email(), row(true, 'batches', 1, 'date', now() - interval '7 days', 'infinity', null, now())::games.target);
 end $$;
 create function games.clear_target() returns void language plpgsql security definer set search_path = ''
 as $$

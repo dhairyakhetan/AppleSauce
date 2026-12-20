@@ -352,14 +352,16 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   start to now and deletes nothing. **Starts on** (owner, 20 December 2026), for a week or month: a dropdown of today and the next 3 days, each with its day
   ("Mon 21 Dec"), and "Keep: Fri 18 Dec" for a target already set; a day picked moves the start (`set_target`'s `p_starts_at`, today
   to 8 days on), so counts start from 0 then, and until then the line says "starts Mon 21 Dec". **Everyone sees what they have
-  checked (owner: "didn't you add anything for the user to see?"):** on Approve's Waiting tab, a member with a target sees it against the
-  target; anyone else (no target, or an HoD or admin) sees "You've checked 2 batches in the last 7 days · 3 all time" (`games.my_checked()`,
-  the same counting as the target through `target_done`; `loadChecked`). Approve keeps the last target and count in `localStorage`
-  (`games.myTarget`, `games.myChecked`), so the line shows at once while the new one loads. Reset and Remove ask first inside the popup (a step that changes in place, `Morph`: "Yes, reset" / "Yes, remove it" /
+  checked, beside Details (owner, 20 December 2026: "just have a x/X batches completed beside Details", no all time):** a member
+  with a target sees "2/6 batches completed" (green with a tick once reached; "starts Mon 21 Dec" added while it is still to come);
+  anyone else (no target, or an HoD or admin) sees "2 batches completed", the last 7 days (`games.my_checked()`, one number, the same
+  counting as the target through `target_done`; `loadChecked`; `MyProgress` in `TargetBar.tsx`). The end and days left are in its hover
+  title, and a phone shows the numbers only. Approve keeps the last target and count in `localStorage` (`games.myTarget`,
+  `games.myBatchesWeek`), so it shows at once while the new one loads. Reset and Remove ask first inside the popup (a step that changes in place, `Morph`: "Yes, reset" / "Yes, remove it" /
   "Keep it"). Dates are written the British way with the day of the week (`shortDay`, `longDay`, `en-GB`). **Only members work towards
   it (owner, 20 December 2026: "HoDs are excluded, and admins also"):** every member gets the same target; under it each member's bar
   (`TargetBar`, no HoD, admin or moderator; `games.target()` lists `role = 'member'` only and gives an HoD or admin `mine` null). On
-  Approve's Waiting tab each member sees their own line (an HoD or admin sees none), "Your target · ends Sat 27 Dec · 5 days left" and "2 of 6 batches", read again a moment after each
+  Approve each member sees their own "2/6 batches completed" beside Details, read again a moment after each
   decision and each time Approve comes back on screen (`active`). A question counts once approved or rejected after the start
   and before the end; a batch once a question in it was decided then and nothing of it is left waiting, or it went back (Skip
   batch, Return all, the 5 minute hold). One row, `games.target`; `games.target()` (anyone on the team: their own count, and

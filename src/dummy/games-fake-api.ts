@@ -1540,11 +1540,8 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
     async loadChecked() {
       await wait();
       need('team');
-      // the same counting as the target (games.my_checked): the last 7 days and all time
-      const week = new Date(Date.now() - 7 * 86_400_000).toISOString();
-      const far = new Date(8.64e15).toISOString();
-      const of = (unit: TargetUnit, from: string) => targetDone(DUMMY_ME.email, { unit, amount: 1, period: 'date', startsAt: from, endsAt: far, setBy: '' });
-      return { batchesWeek: of('batches', week), questionsWeek: of('questions', week), batchesAll: of('batches', new Date(-8.64e15).toISOString()), questionsAll: of('questions', new Date(-8.64e15).toISOString()) };
+      // the same counting as the target (games.my_checked): batches, the last 7 days
+      return targetDone(DUMMY_ME.email, { unit: 'batches', amount: 1, period: 'date', startsAt: new Date(Date.now() - 7 * 86_400_000).toISOString(), endsAt: new Date(8.64e15).toISOString(), setBy: '' });
     },
     async clearTarget() {
       await wait();

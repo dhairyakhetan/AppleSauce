@@ -61,24 +61,23 @@ test("Set target for team: a button opens it; an HoD sets questions or batches, 
   await expect(box.getByRole('status')).toContainText('Everyone starts again from 0');
   await expect(box.getByRole('list', { name: 'How far each person is' }).getByText('0 of 2 questions')).toHaveCount(4); // the four members; the dummy page's past batches count no more either
 
-  // an HoD has no line of their own on Approve questions
+  // an HoD works towards no target: beside Details they see only what they checked in the last 7 days
   await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Approve questions' }).click();
   const mine = page.getByTestId('my-target');
   await expect(page.getByRole('button', { name: 'Get questions' })).toBeVisible();
   await expect(mine).toHaveCount(0);
+  await expect(page.getByTestId('my-checked')).toContainText(/^\d+ batch(es)? completed$/);
 
   // a member does: with its end day, filling as they decide and counting on past the target
   await page.getByRole('button', { name: 'Member', exact: true }).click();
-  await expect(mine).toContainText('Your target');
-  await expect(mine).toContainText(/ends (Mon|Tue|Wed|Thu|Fri|Sat|Sun) /);
-  await expect(mine).toContainText('0 of 2 questions');
+  await expect(mine).toHaveText('0/2 questions completed');
+  await expect(mine).toHaveAttribute('title', /^Your target · ends (Mon|Tue|Wed|Thu|Fri|Sat|Sun) /);
   await page.getByRole('button', { name: 'Get questions' }).click();
   const batch = page.locator('section[aria-label^="Batch:"]').first();
   await expect(batch.getByTestId('batch-progress')).toContainText(/^0 of \d+ done$/);
   for (let i = 0; i < 3; i++) await batch.getByRole('button', { name: 'Approve', exact: true }).first().click();
   await expect(batch.getByTestId('batch-progress')).toContainText(/^3 of \d+ done$/);
-  await expect(mine).toContainText('Target reached', { timeout: 5_000 });
-  await expect(mine).toContainText('3 of 2 questions');
+  await expect(mine).toHaveText('3/2 questions completed', { timeout: 5_000 });
 
   // a new number, saved without Reset, leaves the count as it is
   await page.getByRole('button', { name: 'HoD', exact: true }).click();
@@ -89,7 +88,7 @@ test("Set target for team: a button opens it; an HoD sets questions or batches, 
   await expect(box.getByTestId('target-now')).toContainText('5 questions each member');
   await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Approve questions' }).click();
   await page.getByRole('button', { name: 'Member', exact: true }).click(); // a member has no Team page, so from Approve
-  await expect(mine).toContainText('3 of 5 questions');
+  await expect(mine).toHaveText('3/5 questions completed');
   await page.getByRole('button', { name: 'HoD', exact: true }).click();
   await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Team' }).click();
 
@@ -108,7 +107,8 @@ test('everyone sees what they have checked on Approve, and Starts on moves a wee
   await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'ISC', grade: 12, subjects: [] })));
   await open(page, '/games/approve');
   // an admin works towards no target, but still sees their own count
-  await expect(page.getByTestId('my-checked')).toContainText(/You've checked \d+ batch(es)? in the last 7 days · \d+ all time/);
+  await expect(page.getByTestId('my-checked')).toHaveText(/^\d+ batch(es)? completed$/);
+  await expect(page.getByTestId('my-checked')).not.toContainText('all time');
   await page.getByRole('button', { name: 'HoD', exact: true }).click();
   await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Team' }).click();
   const box = page.getByRole('region', { name: 'Set target for team' });

@@ -1,7 +1,6 @@
 import { Check } from 'lucide-react';
-import type { Checked, Target, TargetUnit } from '@/lib/games/rows';
+import type { Target, TargetUnit } from '@/lib/games/rows';
 import { amountOf, share, shortDay, timeLeft } from '@/lib/games/target';
-import { plural } from './helpers';
 import { cn } from '@/lib/utils';
 
 /** How far one person is: a thin bar that fills in the brand colour (green once reached) and "2 of 6 batches". */
@@ -22,36 +21,28 @@ export function TargetBar({ done, amount, unit, className }: { done: number; amo
   );
 }
 
-/** Approve questions: what the person has checked, always (20 December 2026, owner): a member with a target sees it against
- * the target; everyone else (no target yet, or an HoD or admin, who don't work towards it) sees their own counts. */
-export function TargetLine({ target, checked }: { target: Target | null | undefined; checked?: Checked }) {
-  if (!target || target.mine === null) {
-    if (!checked) return null;
-    return (
-      <p className="px-1 text-[13px] text-warm-secondary" data-testid="my-checked">
-        {checked.batchesAll
-          ? <>You've checked <b className="font-semibold text-foreground">{plural(checked.batchesWeek, 'batch', 'batches')}</b> in the last 7 days · {checked.batchesAll} all time</>
-          : 'You haven\'t checked a batch yet.'}
-      </p>
-    );
-  }
-  const later = new Date(target.startsAt).getTime() > Date.now();
-  if (later) {
-    return (
-      <p className="px-1 text-[13px] font-semibold text-foreground" data-testid="my-target">
-        Your target <span className="font-normal text-warm-meta">· {amountOf(target.amount, target.unit)}, starts {shortDay(target.startsAt)}</span>
-      </p>
-    );
-  }
-  const ended = new Date(target.endsAt).getTime() <= Date.now();
-  const reached = target.mine >= target.amount;
+/** Approve questions, beside Details (20 December 2026, owner: "just have a x/X batches completed beside Details"): a member
+ * with a target sees "2/6 batches completed"; anyone else (no target, or an HoD or admin) "2 batches completed", the last
+ * 7 days. No all time. The end and the days left are in the hover title; a phone shows the numbers only. */
+export function MyProgress({ target, checked }: { target: Target | null | undefined; checked?: number }) {
+  const member = !!target && target.mine !== null;
+  if (!member && checked === undefined) return null;
+  const later = member && new Date(target.startsAt).getTime() > Date.now();
+  const ended = member && !later && new Date(target.endsAt).getTime() <= Date.now();
+  const reached = member && !later && target.mine! >= target.amount;
+  const unit = member ? target.unit : 'batches';
+  const many = member ? target.amount : checked!;
+  const word = many === 1 ? (unit === 'batches' ? 'batch' : 'question') : unit;
+  const title = !member ? 'In the last 7 days'
+    : later ? `Your target starts ${shortDay(target.startsAt)}`
+    : ended ? `Your last target · ${timeLeft(target)}`
+    : `Your target · ends ${shortDay(target.endsAt)} · ${timeLeft(target)}`;
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1" data-testid="my-target">
-      <p className="text-[13px] font-semibold text-foreground">
-        {reached ? 'Target reached' : ended ? 'Last target' : 'Your target'}{' '}
-        <span className="font-normal text-warm-meta">· {ended ? timeLeft(target) : `ends ${shortDay(target.endsAt)} · ${timeLeft(target)}`}</span>
-      </p>
-      <TargetBar done={target.mine} amount={target.amount} unit={target.unit} className="min-w-[12rem] flex-1 sm:max-w-md" />
-    </div>
+    <p data-testid={member ? 'my-target' : 'my-checked'} title={title}
+      className={cn('flex shrink-0 items-center gap-1 whitespace-nowrap text-[13px] tabular-nums', reached ? 'text-success-subtle-text' : 'text-warm-secondary')}>
+      {reached && <Check aria-hidden className="size-3.5" />}
+      <b className={cn('font-semibold', reached ? '' : 'text-foreground')}>{member ? `${target.mine}/${target.amount}` : checked!}</b>{' '}
+      <span className="sr-only sm:not-sr-only">{word} completed{later ? `, starts ${shortDay(target.startsAt)}` : ''}</span>
+    </p>
   );
 }
