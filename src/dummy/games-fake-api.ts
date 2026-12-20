@@ -1125,11 +1125,11 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
     const t = s.target;
     if (!t) return null;
     const boss = roleOf() === 'admin' || roleOf() === 'hod';
-    const rank = { member: 0, hod: 1, admin: 2 };
+    // only members work towards it (owner, 20 December 2026): an HoD or admin has no count of their own and isn't in the list
     return {
       unit: t.unit, amount: t.amount, period: t.period, startsAt: t.startsAt, endsAt: t.endsAt, setBy: s.team.find((p) => p.email === t.setBy)?.name ?? 'An HoD',
-      mine: targetDone(DUMMY_ME.email, t),
-      people: boss ? s.team.filter((p) => !p.moderator).sort((a, b) => rank[a.role] - rank[b.role] || (a.name ?? a.email).localeCompare(b.name ?? b.email))
+      mine: roleOf() === 'member' ? targetDone(DUMMY_ME.email, t) : null,
+      people: boss ? s.team.filter((p) => p.role === 'member' && !p.moderator).sort((a, b) => (a.name ?? a.email).localeCompare(b.name ?? b.email))
         .map((p) => ({ email: p.email, name: p.name, role: p.role, done: targetDone(p.email, t) })) : null,
     };
   };

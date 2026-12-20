@@ -134,7 +134,7 @@ export type RoleCheck = GamesRole | 'reauth' | null;
 export type TargetUnit = 'batches' | 'questions';
 export type TargetPeriod = 'week' | 'month' | 'date';
 export interface Target {
-  unit: TargetUnit; amount: number; period: TargetPeriod; startsAt: string; endsAt: string; setBy: string | null; mine: number;
+  unit: TargetUnit; amount: number; period: TargetPeriod; startsAt: string; endsAt: string; setBy: string | null; mine: number | null;
   people: { email: string; name: string | null; role: GamesRole; done: number }[] | null;
 }
 export interface TeamActivity { email: string; name: string | null; role: GamesRole; moderator: boolean; approvedWeek: number; rejectedWeek: number; approvedAll: number; rejectedAll: number }

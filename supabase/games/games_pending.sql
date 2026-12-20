@@ -101,11 +101,12 @@ begin
   select * into t from games.target;
   if not found then return null; end if;
   return jsonb_build_object('unit', t.unit, 'amount', t.amount, 'period', t.period, 'starts_at', t.starts_at, 'ends_at', t.ends_at,
-    'set_by', (select coalesce(m.name, 'An HoD') from games.team m where m.email = t.set_by), 'mine', games.target_done(me, t),
+    'set_by', (select coalesce(m.name, 'An HoD') from games.team m where m.email = t.set_by),
+    'mine', case when games.team_role() = 'member' then games.target_done(me, t) end,
     'people', case when boss then coalesce((
       select jsonb_agg(jsonb_build_object('email', m.email, 'name', m.name, 'role', m.role, 'done', games.target_done(m.email, t))
-             order by case m.role when 'member' then 0 when 'hod' then 1 else 2 end, coalesce(m.name, m.email))
-      from games.team m where not m.moderator), '[]') end);
+             order by coalesce(m.name, m.email))
+      from games.team m where m.role = 'member' and not m.moderator), '[]') end);
 end $$;
 create or replace function games.set_target(p_unit text, p_amount int, p_period text, p_ends_at timestamptz default null, p_reset boolean default false) returns jsonb
 language plpgsql security definer set search_path = ''

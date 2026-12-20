@@ -21,9 +21,9 @@ export function TargetBar({ done, amount, unit, className }: { done: number; amo
   );
 }
 
-/** Approve questions: the person's own target, one quiet line. Nothing when no target is set. */
+/** Approve questions: the person's own target, one quiet line. Nothing when no target is set, or for an HoD or admin (only members work towards it). */
 export function TargetLine({ target }: { target: Target | null | undefined }) {
-  if (!target) return null;
+  if (!target || target.mine === null) return null;
   const ended = new Date(target.endsAt).getTime() <= Date.now();
   const reached = target.mine >= target.amount;
   return (

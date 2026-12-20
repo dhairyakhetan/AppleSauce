@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeftRight, RotateCcw, Target as TargetIcon } from 'lucide-react';
 import type { GamesApi } from '@/lib/games/api';
-import { ROLE_NAMES, type Target, type TargetPeriod, type TargetUnit } from '@/lib/games/rows';
+import { type Target, type TargetPeriod, type TargetUnit } from '@/lib/games/rows';
 import { amountOf, dayOf, endFor, endOfDay, longDay, shortDay, timeLeft } from '@/lib/games/target';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -61,7 +61,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
     try {
       const t = await api.setTarget(unit, n, period, ends, reset || !target);
       onChange(t);
-      setNote(reset ? `Everyone starts again from 0: ${amountOf(t.amount, t.unit)} each by ${shortDay(t.endsAt)}.` : `Target set: ${amountOf(t.amount, t.unit)} each by ${shortDay(t.endsAt)}.`);
+      setNote(reset ? `Everyone starts again from 0: ${amountOf(t.amount, t.unit)} each member by ${shortDay(t.endsAt)}.` : `Target set: ${amountOf(t.amount, t.unit)} each member by ${shortDay(t.endsAt)}.`);
       setOpen(false);
     } catch (e) {
       setError((e as Error).message);
@@ -102,8 +102,8 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
           </h2>
           <p className="text-[14px] text-warm-secondary" data-testid="target-now">
             {target
-              ? <><b className="font-semibold text-foreground">{amountOf(target.amount, target.unit)}</b> each · ends {longDay(target.endsAt)} · {timeLeft(target)}{target.setBy ? ` · set by ${target.setBy}` : ''}</>
-              : 'No target yet. Everyone on the team gets the same one, and sees how far they are on Approve questions.'}
+              ? <><b className="font-semibold text-foreground">{amountOf(target.amount, target.unit)}</b> each member · ends {longDay(target.endsAt)} · {timeLeft(target)}{target.setBy ? ` · set by ${target.setBy}` : ''}</>
+              : 'No target yet. Every member gets the same one, and sees how far they are on Approve questions. HoDs and admins aren\'t counted.'}
           </p>
         </div>
         <button type="button" className={btn(target ? 'card' : 'brand', 'shrink-0')} onClick={() => { setNote(''); setOpen(true); }}>
@@ -117,10 +117,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
         <ul className="-mx-1 flex flex-col divide-y divide-border border-t border-border" aria-label="How far each person is">
           {target.people.map((p) => (
             <li key={p.email} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-1 py-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
-              <div className="min-w-0">
-                <p className="truncate text-[14px] font-semibold text-foreground">{p.name ?? p.email}</p>
-                <p className="text-[12px] text-warm-meta">{ROLE_NAMES[p.role]}</p>
-              </div>
+              <p className="min-w-0 truncate text-[14px] font-semibold text-foreground">{p.name ?? p.email}</p>
               <TargetBar done={p.done} amount={target.amount} unit={target.unit} className="col-span-2 sm:col-span-1" />
             </li>
           ))}
@@ -130,7 +127,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
       <Dialog open={open} onOpenChange={(o) => { if (!busy) setOpen(o); }}>
         <Popup className="max-w-md rounded-2xl bg-card">
           <DialogTitle className="pr-8">{had ? 'Change the team’s target' : 'Set a target for the team'}</DialogTitle>
-          <DialogDescription>Everyone on the team gets the same target and sees how far they are on Approve questions.</DialogDescription>
+          <DialogDescription>Every member gets the same target and sees how far they are on Approve questions. HoDs and admins aren’t counted.</DialogDescription>
 
           <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void save(false); }}>
             <div className="flex flex-wrap items-end gap-3">

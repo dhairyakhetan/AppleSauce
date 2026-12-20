@@ -25,13 +25,15 @@ test('admins see the numbers and the controls; HoDs see only the numbers; member
   await expect(nav.getByRole('link', { name: 'Team' })).toHaveCount(0);
 });
 
-test("Set target for team: a button opens it; an HoD sets questions or batches, ending in 7 days, a month or a typed date; everyone sees their own on Approve; Save keeps the count, Reset progress starts again", async ({ page }) => {
+test("Set target for team: a button opens it; an HoD sets questions or batches, ending in 7 days, a month or a typed date; members only, each sees their own on Approve; Save keeps the count, Reset progress starts again", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'ISC', grade: 12, subjects: [] })));
   await open(page, '/games/team');
   await page.getByRole('button', { name: 'HoD', exact: true }).click();
   const box = page.getByRole('region', { name: 'Set target for team' });
-  await expect(box.getByTestId('target-now')).toContainText('6 batches each');
+  await expect(box.getByTestId('target-now')).toContainText('6 batches each member');
+  // only members are counted: no HoD or admin in the list
+  await expect(box.getByRole('list', { name: 'How far each person is' })).not.toContainText('Vikram Singh');
   // the end is named with its day of the week
   await expect(box.getByTestId('target-now')).toContainText(/ends (Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day \d+ /);
   await expect(box.getByRole('list', { name: 'How far each person is' })).toContainText('Meera Iyer');
@@ -48,7 +50,7 @@ test("Set target for team: a button opens it; an HoD sets questions or batches, 
   await form.getByLabel('End date').fill(`${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`);
   await form.getByRole('button', { name: 'Save target' }).click();
   await expect(form).toHaveCount(0);
-  await expect(box.getByRole('status')).toContainText('Target set: 2 questions each');
+  await expect(box.getByRole('status')).toContainText('Target set: 2 questions each member');
   await expect(box.getByTestId('target-now')).toContainText(/1[01] days left/);
 
   // Reset progress asks first, in the popup, then everyone starts again from 0 (the date stays)
@@ -57,11 +59,16 @@ test("Set target for team: a button opens it; an HoD sets questions or batches, 
   await form.getByRole('group', { name: 'Start everyone again from 0?' }).getByRole('button', { name: 'Yes, reset' }).click();
   await expect(form).toHaveCount(0);
   await expect(box.getByRole('status')).toContainText('Everyone starts again from 0');
-  await expect(box.getByRole('list', { name: 'How far each person is' }).getByText('0 of 2 questions')).toHaveCount(6); // the dummy page's past batches count no more either
+  await expect(box.getByRole('list', { name: 'How far each person is' }).getByText('0 of 2 questions')).toHaveCount(4); // the four members; the dummy page's past batches count no more either
 
-  // on Approve questions: the person's own line, with its end day, which fills as they decide and keeps counting past the target
+  // an HoD has no line of their own on Approve questions
   await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Approve questions' }).click();
   const mine = page.getByTestId('my-target');
+  await expect(page.getByRole('button', { name: 'Get questions' })).toBeVisible();
+  await expect(mine).toHaveCount(0);
+
+  // a member does: with its end day, filling as they decide and counting on past the target
+  await page.getByRole('button', { name: 'Member', exact: true }).click();
   await expect(mine).toContainText('Your target');
   await expect(mine).toContainText(/ends (Mon|Tue|Wed|Thu|Fri|Sat|Sun) /);
   await expect(mine).toContainText('0 of 2 questions');
@@ -74,11 +81,17 @@ test("Set target for team: a button opens it; an HoD sets questions or batches, 
   await expect(mine).toContainText('3 of 2 questions');
 
   // a new number, saved without Reset, leaves the count as it is
+  await page.getByRole('button', { name: 'HoD', exact: true }).click();
   await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Team' }).click();
   await box.getByRole('button', { name: 'Change target' }).click();
   await form.getByRole('spinbutton', { name: 'How many' }).fill('5');
   await form.getByRole('button', { name: 'Save target' }).click();
-  await expect(box.getByRole('list', { name: 'How far each person is' }).getByText('3 of 5 questions')).toHaveCount(1);
+  await expect(box.getByTestId('target-now')).toContainText('5 questions each member');
+  await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Approve questions' }).click();
+  await page.getByRole('button', { name: 'Member', exact: true }).click(); // a member has no Team page, so from Approve
+  await expect(mine).toContainText('3 of 5 questions');
+  await page.getByRole('button', { name: 'HoD', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Games team' }).getByRole('link', { name: 'Team' }).click();
 
   // Remove target asks first and takes it away for everyone
   await box.getByRole('button', { name: 'Change target' }).click();

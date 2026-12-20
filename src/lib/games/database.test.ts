@@ -1142,6 +1142,7 @@ describe("The team's target", () => {
   const target = async (who: string) => await value(who, 'select games.target()') as Target;
   const set = (who: string, unit: string, amount: number, period: string, ends: string | null = null, reset = false) =>
     as(who, 'select games.set_target($1, $2, $3, $4::timestamptz, $5) r', [unit, amount, period, ends, reset]);
+  beforeAll(async () => { await admin(`insert into games.team (email, role) values ('tgt@x.in', 'member') on conflict (email) do nothing`); });
   afterAll(async () => { await admin('delete from games.target'); });
 
   it('only HoDs and admins set it; everyone on the team reads it, with their own progress, and only HoDs and admins see everyone\'s', async () => {
@@ -1158,7 +1159,12 @@ describe("The team's target", () => {
     refused(await set('hod@x.in', 'batches', 6, 'date', new Date(Date.now() + 400 * 86_400_000).toISOString()), /at most a year/);
     expect((await set('hod@x.in', 'batches', 6, 'week')).error).toBeUndefined();
     const t = (await target('hod@x.in'))!;
-    expect(t).toMatchObject({ unit: 'batches', amount: 6, period: 'week', mine: 0 });
+    // only members work towards it: an HoD or admin has no count of their own and is not in the list (owner, 20 December 2026)
+    expect(t).toMatchObject({ unit: 'batches', amount: 6, period: 'week', mine: null });
+    expect((await target('ann@x.in'))?.mine).toBe(0);
+    expect(t.people?.length).toBeGreaterThan(0);
+    expect(t.people?.every((p) => (p as { role?: string }).role === 'member')).toBe(true);
+    expect(t.people?.some((p) => p.email === 'hod@x.in')).toBe(false);
     expect(new Date(t.ends_at).getTime() - new Date(t.starts_at).getTime()).toBe(7 * 86_400_000);
     expect(t.people?.some((p) => p.email === 'ann@x.in')).toBe(true);
     expect(t.people?.some((p) => p.email === 'mod@x.in')).toBe(false);
@@ -1171,31 +1177,31 @@ describe("The team's target", () => {
     await set('hod@x.in', 'questions', 10, 'month', null, true);
     const qs = await sent('ann@x.in', ['Target one', 'Target two', 'Target three'].map((t) => Q(t, 'Fine'))) as { batch_id: string; question_ids: string[] };
     const ids = qs.question_ids;
-    await admin(`insert into games.claims (batch_id, reviewer) values ($1, 'hod2@x.in') on conflict (batch_id) do update set reviewer = 'hod2@x.in', seen_at = now()`, [qs.batch_id]);
-    await decide('hod2@x.in', [ids[0], ids[1]], 'approved');
-    expect((await target('hod2@x.in'))?.mine).toBe(2);
+    await admin(`insert into games.claims (batch_id, reviewer) values ($1, 'tgt@x.in') on conflict (batch_id) do update set reviewer = 'tgt@x.in', seen_at = now()`, [qs.batch_id]);
+    await decide('tgt@x.in', [ids[0], ids[1]], 'approved');
+    expect((await target('tgt@x.in'))?.mine).toBe(2);
     // batches: one still waiting in a held batch doesn't count it yet; the last one decided does
     await set('hod@x.in', 'batches', 6, 'week', null, true); // starts now: the two decided before don't count, the batch does once it is finished
-    expect((await target('hod2@x.in'))?.mine).toBe(0);
-    await decide('hod2@x.in', [ids[2]], 'rejected', 'Not needed.');
-    expect((await target('hod2@x.in'))?.mine).toBe(1);
-    expect((await target('hod@x.in'))?.people?.find((p) => p.email === 'hod2@x.in')?.done).toBe(1);
+    expect((await target('tgt@x.in'))?.mine).toBe(0);
+    await decide('tgt@x.in', [ids[2]], 'rejected', 'Not needed.');
+    expect((await target('tgt@x.in'))?.mine).toBe(1);
+    expect((await target('hod@x.in'))?.people?.find((p) => p.email === 'tgt@x.in')?.done).toBe(1);
     // a batch given back with a question still waiting counts too
     const more = await sent('ben@x.in', ['Target four', 'Target five'].map((t) => Q(t, 'Fine'))) as { batch_id: string; question_ids: string[] };
-    await admin(`insert into games.claims (batch_id, reviewer) values ($1, 'hod2@x.in')`, [more.batch_id]);
-    await decide('hod2@x.in', [more.question_ids[0]], 'approved');
-    expect((await target('hod2@x.in'))?.mine).toBe(1);
-    await as('hod2@x.in', 'select games.release_batch($1)', [more.batch_id]);
-    expect((await target('hod2@x.in'))?.mine).toBe(2);
+    await admin(`insert into games.claims (batch_id, reviewer) values ($1, 'tgt@x.in')`, [more.batch_id]);
+    await decide('tgt@x.in', [more.question_ids[0]], 'approved');
+    expect((await target('tgt@x.in'))?.mine).toBe(1);
+    await as('tgt@x.in', 'select games.release_batch($1)', [more.batch_id]);
+    expect((await target('tgt@x.in'))?.mine).toBe(2);
     // changing the number keeps the count; reset starts it again from now; a week target ends a week after the start
     const before = (await target('hod@x.in'))!;
     await set('hod@x.in', 'batches', 8, 'week');
-    expect(await target('hod2@x.in')).toMatchObject({ amount: 8, mine: 2, starts_at: before.starts_at });
+    expect(await target('tgt@x.in')).toMatchObject({ amount: 8, mine: 2, starts_at: before.starts_at });
     await set('hod@x.in', 'batches', 8, 'week', null, true);
-    expect((await target('hod2@x.in'))?.mine).toBe(0);
+    expect((await target('tgt@x.in'))?.mine).toBe(0);
     // what is decided after the end doesn't count
     await admin(`update games.target set starts_at = now() - interval '8 days', ends_at = now() - interval '1 day'`);
-    expect((await target('hod2@x.in'))?.mine).toBe(0);
+    expect((await target('tgt@x.in'))?.mine).toBe(0);
     // a date of their own, and taking it away
     const end = new Date(Date.now() + 3 * 86_400_000).toISOString();
     expect((await set('hod@x.in', 'questions', 20, 'date', end, true)).error).toBeUndefined();

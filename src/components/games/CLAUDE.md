@@ -346,9 +346,10 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   everyone's count** whatever the new number (so a count can pass the target: "8 of 6 batches", never capped); **Reset progress**
   starts every count again from now, and a 7 day or 1 month target runs again from today (the weekly reset); Remove target takes
   it away. Reset and Remove ask first inside the popup (a step that changes in place, `Morph`: "Yes, reset" / "Yes, remove it" /
-  "Keep it"). Dates are written the British way with the day of the week (`shortDay`, `longDay`, `en-GB`). Everyone on the team
-  gets the same target; under it each person's bar (`TargetBar`), the moderator left out. On Approve's Waiting tab each person
-  sees their own line, "Your target · ends Sat 27 Dec · 5 days left" and "2 of 6 batches", read again a moment after each
+  "Keep it"). Dates are written the British way with the day of the week (`shortDay`, `longDay`, `en-GB`). **Only members work towards
+  it (owner, 20 December 2026: "HoDs are excluded, and admins also"):** every member gets the same target; under it each member's bar
+  (`TargetBar`, no HoD, admin or moderator; `games.target()` lists `role = 'member'` only and gives an HoD or admin `mine` null). On
+  Approve's Waiting tab each member sees their own line (an HoD or admin sees none), "Your target · ends Sat 27 Dec · 5 days left" and "2 of 6 batches", read again a moment after each
   decision and each time Approve comes back on screen (`active`). A question counts once approved or rejected after the start
   and before the end; a batch once a question in it was decided then and nothing of it is left waiting, or it went back (Skip
   batch, Return all, the 5 minute hold). One row, `games.target`; `games.target()` (anyone on the team: their own count, and
