@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Shuffle } from 'lucide-react';
+import { Check, Shuffle } from 'lucide-react';
 import { GAME_TYPES, makeGame, poolFor, seedOf, type Game, type GameType, type Item } from '@/lib/games/engine';
 import { CHOICE } from '@/lib/games/engine/choice';
 import { CROSSWORD } from '@/lib/games/engine/crossword';
@@ -11,7 +11,7 @@ import type { BankQuestion } from '@/lib/games/rows';
 import { bySubject } from '@/lib/games/details';
 import { cn } from '@/lib/utils';
 import { GameView } from './GameView';
-import { CARD, chip, GAME_NAMES, plural, useEnter, whyNot } from './helpers';
+import { CARD, chip, GAME_NAMES, plural, useEdgeFade, useEnter, whyNot } from './helpers';
 import { Picker } from './Picker';
 import { SlidingPill } from './shared';
 
@@ -145,6 +145,7 @@ export function Revise({ questions, compact = false, written = false, heading, e
   const gameBox = useRef<HTMLDivElement>(null);
   useEnter(gameBox, `${type}|${seed}`);
 
+  const tabsFade = useEdgeFade<HTMLDivElement>();
   const toggle = (k: string) => {
     const out = pick.chapter === chapter!.id ? pick.out.filter((t) => known.includes(t)) : [];
     if (chosen.includes(k)) { if (chosen.length > 1) setPick({ chapter: chapter!.id, out: [...out, k] }); }
@@ -238,8 +239,9 @@ export function Revise({ questions, compact = false, written = false, heading, e
             {chapter.topics.map((t) => (
               <label key={t.key} className={cn('flex cursor-pointer items-center gap-1.5 rounded-full font-semibold transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand',
                 compact ? 'min-h-9 px-3 text-[12px]' : 'min-h-11 md:min-h-10 px-3.5 text-[13px]',
-                chosen.includes(t.key) ? 'bg-brand-blue-subtle text-brand-blue-deep' : cn(inner, 'text-warm-secondary'))}>
+                chosen.includes(t.key) ? 'bg-success-subtle-bg text-success-subtle-text' : cn(inner, 'text-warm-secondary'))}>
                 <input type="checkbox" className="sr-only" checked={chosen.includes(t.key)} onChange={() => toggle(t.key)} />
+                {chosen.includes(t.key) && <Check className="size-3.5 shrink-0" strokeWidth={2.5} aria-hidden />}
                 {t.no !== null && <b>{t.no}</b>} {t.name} <span className="font-normal opacity-90">({t.count})</span>
               </label>
             ))}
@@ -251,7 +253,7 @@ export function Revise({ questions, compact = false, written = false, heading, e
       <section aria-label="Puzzle" className={box}>
         {/* one row: the games (scrolling sideways when they don't fit, on a phone) and New puzzle beside them */}
         <div className="flex items-center justify-between gap-2">
-          <div role="tablist" aria-label="Game" className={cn('relative flex min-w-0 shrink items-center gap-1 overflow-x-auto overscroll-x-contain rounded-full p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', inner)}>
+          <div ref={tabsFade.ref} style={tabsFade.style} role="tablist" aria-label="Game" className={cn('relative flex min-w-0 shrink items-center gap-1 overflow-x-auto overscroll-x-contain rounded-full p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', inner)}>
             {type && <SlidingPill active={type} className={compact ? 'bg-muted' : 'bg-card ring-1 ring-border'} />}
             {GAME_TYPES.map((t) => (
               <button key={t} type="button" role="tab" data-pill={t} aria-selected={t === type} aria-disabled={!games[t] || undefined} onClick={() => { if (games[t]) { setWant(t); setAsked(null); } else setAsked(t); }}

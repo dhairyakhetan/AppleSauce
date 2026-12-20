@@ -31,7 +31,7 @@ function Options({ label, items, mark }: { label: string; items: string[]; mark:
 }
 
 /** The rows as they will be stored, grouped under a heading for each chapter and topic. */
-export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, side, rowClass, games, problem, doubts, doubtsLabel = 'Please check', onClearDoubts, oneChapter = false, numberAll = false, mark = (t: string) => t }: {
+export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, side, rowClass, games, problem, doubts, doubtsLabel = 'Please check', onClearDoubts, oneChapter = false, numberAll = false, stack = false, mark = (t: string) => t }: {
   rows: R[];
   /** A stable key per row, so rows that leave or arrive don't disturb the others. */
   keyOf?: (r: R, i: number) => string | number;
@@ -55,6 +55,8 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, si
   mark?: (text: string) => ReactNode;
   /** Number the rows 1, 2, 3... through the whole list (a batch on Approve questions), not from 1 in each topic. */
   numberAll?: boolean;
+  /** A narrow column (Write questions' Check): the answer and its options go under the question, across the row, at every width. */
+  stack?: boolean;
 }) {
   // rows rise in as they are added: on the first render one after another, briefly; later only a new row
   const first = useRef(true);
@@ -107,7 +109,7 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, si
     );
     out.push(
       <div
-        className={cn('animate-fade-slide-up grid grid-cols-[1.75rem_1fr] gap-x-2 gap-y-1 border-b border-border/70 py-2 transition-opacity duration-200 sm:grid-cols-[1.75rem_minmax(0,3fr)_minmax(0,2fr)_auto]', side && 'lg:grid-cols-[1.75rem_minmax(0,1fr)_minmax(0,16rem)_4.5rem_13rem]',
+        className={cn('animate-fade-slide-up grid grid-cols-[1.75rem_1fr] gap-x-2 gap-y-1 border-b border-border/70 py-2 transition-opacity duration-200', !stack && 'sm:grid-cols-[1.75rem_minmax(0,3fr)_minmax(0,2fr)_auto]', side && 'lg:grid-cols-[1.75rem_minmax(0,1fr)_minmax(0,16rem)_4.5rem_13rem]',
           bad && 'border-l-4 pl-1', bad === 'error' && 'border-l-destructive', bad === 'warn' && 'border-l-brand', rowClass?.(r))}
         style={delay(shown++)}
         key={keyOf(r, i)}
@@ -118,18 +120,18 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, si
           {mark(r.question)}
           {r.fill && <span className="block text-[12px] text-warm-meta">Fill: {mark(r.fill)}</span>}
         </span>
-        <span className="col-start-2 min-w-0 break-words text-[14px] font-semibold text-foreground sm:col-start-auto">
+        <span className={cn('col-start-2 min-w-0 break-words text-[14px] font-semibold text-foreground', !stack && 'sm:col-start-auto')}>
           {mark(r.answer)}
-          {/* the level: beside the answer on a phone, in its own column wider */}
-          {r.difficulty && <span className="ml-2 text-[12px] font-normal text-warm-meta sm:hidden">{LEVEL_NAMES[r.difficulty] ?? r.difficulty}</span>}
+          {/* the level: beside the answer on a phone (or in a narrow column), in its own column wider */}
+          {r.difficulty && <span className={cn('ml-2 text-[12px] font-normal text-warm-meta', !stack && 'sm:hidden')}>{LEVEL_NAMES[r.difficulty] ?? r.difficulty}</span>}
           {r.also?.length > 0 && <Options label="Also" items={r.also} mark={mark} />}
           {r.wrong_options?.length > 0 && <Options label="Wrong" items={r.wrong_options} mark={mark} />}
         </span>
-        {r.difficulty
+        {!stack && (r.difficulty
           ? <span className="hidden pt-0.5 text-[12px] text-warm-meta sm:block">{LEVEL_NAMES[r.difficulty] ?? r.difficulty}</span>
-          : <span className="hidden sm:block" />}
+          : <span className="hidden sm:block" />)}
         {(bad || (notIn && notIn.length > 0)) && (
-          <p className="col-span-full pl-9 text-[12px] text-warm-meta sm:col-start-2">
+          <p className="col-span-full pl-9 text-[12px] text-warm-meta sm:col-start-2 sm:pl-0">
             {bad ? <span className={bad === 'error' ? 'font-semibold text-destructive' : 'font-semibold text-brand-deep'}>Needs fixing: not sent as it is</span>
               : plays!.length ? <>Not in: {notIn!.join(' · ')}</> : 'Plays in no game'}
           </p>

@@ -568,7 +568,7 @@ function CrosswordGame({ g, onNext, compact }: { g: Crossword } & Required<Props
             </span>
           </p>
           <div className="relative max-w-full overflow-x-auto">
-            <div className="games-cw-grid" style={{ ['--cols' as string]: g.cols }} onClick={() => { setActive(true); input.current?.focus({ preventScroll: true }); }}>
+            <div className="games-cw-grid" style={{ ['--cols' as string]: g.cols, ['--rows' as string]: g.grid.length }} onClick={() => { setActive(true); input.current?.focus({ preventScroll: true }); }}>
               {g.grid.map((row, r) => [...row].map((ch, c) => {
                 const k = `${r},${c}`;
                 if (ch === '#') return <span key={k} className="games-cw-cell is-block" />;

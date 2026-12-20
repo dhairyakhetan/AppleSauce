@@ -95,7 +95,7 @@
 
 /* Word search: one square per letter, as big as fits (smaller in the preview). */
 .games-ws-grid {
-  --cell: min(36px, calc((100cqw - 2px) / var(--n)));
+  --cell: min(36px, calc((100cqw - 2px) / var(--n)), max(24px, calc((100dvh - 300px) / var(--n))));
   display: grid;
   grid-template-columns: repeat(var(--n), var(--cell));
   width: max-content;
@@ -149,7 +149,8 @@
 
 /* Crossword: squares share their borders. */
 .games-cw-grid {
-  --cell: min(38px, calc((100cqw - 2px) / var(--cols)));
+  /* Also as tall as fits a laptop screen with the clue line and buttons above it (owner, 20 December 2026). */
+  --cell: min(38px, calc((100cqw - 2px) / var(--cols)), max(24px, calc((100dvh - 300px) / var(--rows, var(--cols)))));
   display: grid;
   grid-template-columns: repeat(var(--cols), var(--cell));
   width: max-content;

@@ -64,8 +64,9 @@ export function BulkAdd({ api, list, blocked, onSaved }: {
     <section aria-labelledby="bulk-h" className={cn(CARD, 'mt-4 flex flex-col gap-3 p-4 sm:p-6')}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="bulk-h" className="text-[15px] font-semibold text-foreground">Bulk add</h2>
-        <button type="button" className={btn('card', 'text-destructive ring-1 ring-destructive/40 hover:bg-destructive hover:text-destructive-foreground')} onClick={() => switchTo('remove')}>
-          <Trash2 aria-hidden />Switch to Bulk remove
+        {/* a quiet link, so deleting never looks like the main thing here (owner, 20 December 2026) */}
+        <button type="button" className="inline-flex items-center gap-1.5 rounded-md px-1 text-[13px] font-semibold text-warm-secondary underline-offset-4 transition-colors hover:text-destructive hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus" onClick={() => switchTo('remove')}>
+          <Trash2 aria-hidden className="size-3.5" />Switch to Bulk remove
         </button>
       </div>
       <ul id="bulk-how" className="flex list-disc flex-col gap-0.5 pl-5 text-[13px] text-warm-secondary marker:text-warm-meta">

@@ -250,17 +250,25 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
     [all, typingLine, typingBox, raw, rows]);
   const errors = issues.filter((x) => x.level === 'error').length;
   const toFix = issues.length;
-  /** The problems to fix, one entry per message: the same problem on several lines is listed once, with every line it
-   * is on (in order of the first one). */
+  /** The problems to fix, one entry per line with everything wrong on it (red first), and lines with exactly the same
+   * problems listed once together, with every line (20 December 2026: a line with a red and an amber problem used to be
+   * listed twice). Red when any of its problems is. In order of the first line. */
   const byProblem = useMemo(() => {
-    const m = new Map<string, { level: Issue['level']; text: string; lines: number[] }>();
+    const perLine = new Map<number, { level: Issue['level']; text: string }[]>();
     for (const x of issues) {
-      const k = `${x.level}\u0000${x.text}`;
-      const g = m.get(k) ?? { level: x.level, text: x.text, lines: [] };
-      if (!g.lines.includes(x.line)) g.lines.push(x.line);
+      const xs = perLine.get(x.line) ?? [];
+      if (!xs.some((y) => y.level === x.level && y.text === x.text)) xs.push({ level: x.level, text: x.text });
+      perLine.set(x.line, xs);
+    }
+    const m = new Map<string, { level: Issue['level']; msgs: { level: Issue['level']; text: string }[]; lines: number[] }>();
+    for (const [line, xs] of [...perLine].sort((a, b) => a[0] - b[0])) {
+      const msgs = [...xs].sort((a, b) => (a.level === 'error' ? 0 : 1) - (b.level === 'error' ? 0 : 1));
+      const k = msgs.map((y) => `${y.level}\u0000${y.text}`).join('\u0001');
+      const g = m.get(k) ?? { level: msgs.some((y) => y.level === 'error') ? 'error' : msgs[0].level, msgs, lines: [] };
+      g.lines.push(line);
       m.set(k, g);
     }
-    return [...m.values()].map((g) => ({ ...g, lines: g.lines.sort((a, b) => a - b) })).sort((a, b) => a.lines[0] - b.lines[0] || (a.level === 'error' ? 0 : 1) - (b.level === 'error' ? 0 : 1));
+    return [...m.values()];
   }, [issues]);
 
   /**
@@ -353,6 +361,9 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
   };
   /** After dropped files were sent: how many questions with a problem were left out (they stay in the files on the person's computer). */
   const [leftOut, setLeftOut] = useState(0);
+  /** Steps 3 and 4 (the preview and Send) show once there are questions, or a send's result to read. */
+  const showRest = rows.length > 0 || !!sent || !!sendError || leftOut > 0;
+
   /** Files turned away, each with its reason; they fade out by themselves (`Rejected`). */
   const [refused, setRefused] = useState<{ id: number; text: string }[]>([]);
   const refusals = useRef(0);
@@ -776,7 +787,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
               </p>
               <ul className="mt-2 flex flex-col gap-2">
                 {byProblem.slice(0, 50).map((g) => (
-                  <li key={`${g.level}|${g.text}`} className="flex flex-col gap-1">
+                  <li key={g.lines.join(',')} className="flex flex-col gap-1">
                     <div className="flex flex-wrap gap-1">
                       {g.lines.slice(0, LINE_CHIPS).map((line) => (
                         <button key={line} type="button" onClick={() => goTo(line)} aria-label={`Line ${line}: go to it`}
@@ -787,7 +798,12 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
                       ))}
                       {g.lines.length > LINE_CHIPS && <span className="px-1 py-0.5 text-[12px] font-semibold text-warm-secondary">and {g.lines.length - LINE_CHIPS} more</span>}
                     </div>
-                    <p className="text-foreground">{g.text}</p>
+                    {g.msgs.map((x) => (
+                      <p key={`${x.level}|${x.text}`} className="flex gap-2 text-foreground">
+                        {g.msgs.length > 1 && <span aria-label={x.level === 'error' ? 'Red' : 'Amber'} className={cn('mt-[7px] size-2 shrink-0 rounded-full', x.level === 'error' ? 'bg-destructive' : 'bg-brand')} />}
+                        <span>{x.text}</span>
+                      </p>
+                    ))}
                   </li>
                 ))}
                 {byProblem.length > 50 && <li className="text-warm-secondary">and {plural(byProblem.length - 50, 'more problem')}</li>}
@@ -798,14 +814,16 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
 
           <div ref={tableBox} className={cn('lg:max-h-[640px] lg:overflow-y-auto lg:overscroll-contain', !rows.length && 'rounded-2xl bg-muted')}>
             {rows.length ? (
-              <RowsTable key={batch} rows={rows} problem={status} doubts={(r) => [...(r.forced ? [`Sent with --force. The checker said: ${r.forced.join(' ')}`] : []), ...doubts(r, rows)]} doubtsLabel="Sent with a note for the HoD"
+              <RowsTable key={batch} rows={rows} problem={status} doubts={(r) => [...(r.forced ? [`Sent with --force. The checker said: ${r.forced.join(' ')}`] : []), ...doubts(r, rows)]} doubtsLabel="Sent with a note for the HoD" stack
                 games={(r) => usableIn({ id: String(r.line), question: r.question, answer: r.answer, also: r.also, fill: r.fill, wrong: r.wrong_options }).map((t) => GAME_NAMES[t])} />
-            ) : <p className="py-6 text-center text-[14px] text-warm-secondary">Your questions will appear here.</p>}
+            ) : <p className="px-4 py-6 text-center text-[14px] text-warm-secondary">Write or paste questions in step 1, or press Try an example, and they're checked here as you type.</p>}
           </div>
         </section>
       </div>
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        {/* the preview and Send come once there is something to show or send (20 December 2026, owner) */}
+        {showRest && <>
         <div className={SECTION}>
           <GamePreview rows={playable} />
         </div>
@@ -835,6 +853,7 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
           )}
           {sendError && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">Couldn't send: {sendError}</p>}
         </form>
+        </>}
         <Dialog open={!!askChange} onOpenChange={(o) => { if (!o) setAskChange(null); }}>
           <Popup from="slide" className="max-w-md rounded-2xl bg-card">
             <DialogTitle>Clear your questions for the new {shownChange ? LABEL[shownChange.k].toLowerCase() : 'chapter'}?</DialogTitle>
@@ -1169,9 +1188,7 @@ function Editor({ value, readOnly, onChange, onPaste, onTyping, issues, boxRef, 
         className={cn('min-h-[1.5em] text-[14px]', here.length ? (here.some((x) => x.level === 'error') ? 'text-destructive' : 'text-brand-deep') : 'text-warm-secondary')}>
         {here.length
           ? <span key={`l${caret}`}><b>Line {caret}:</b> {here.map((x) => x.text).join(' ')}</span>
-          : issues.length
-            ? <span key="hint"><span className="games-mark error">Red</span> and <span className="games-mark warn">amber</span> lines need fixing before their questions can be sent. Put the cursor on one to see why.</span>
-            : ' '}
+          : ' '}
       </p>
     </>
   );

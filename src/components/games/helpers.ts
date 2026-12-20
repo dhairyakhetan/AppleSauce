@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { usableIn, type GameType, type Item } from '@/lib/games/engine';
 import { CROSSWORD } from '@/lib/games/engine/crossword';
 import { MATCHING } from '@/lib/games/engine/matching';
@@ -12,7 +12,8 @@ import { cn } from '@/lib/utils';
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** "9 Oct, 4:05 pm". */
-export const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+/** "20 Nov, 03:27": the British way, as every games page writes dates (owner, 20 December 2026). */
+export const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 /** "9 Oct 2026". */
 export const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -20,10 +21,12 @@ export const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, 
 const BTN =
   'tap-44 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-4 text-[14px] font-semibold transition-transform duration-150 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-disabled disabled:active:scale-100 [&_svg]:size-4 [&_svg]:shrink-0';
 const TONES = {
-  brand: 'bg-brand text-brand-foreground',
+  /** Can't be pressed yet: grey, not a faded orange that looks broken (20 December 2026). */
+  brand: 'bg-brand text-brand-foreground disabled:bg-muted disabled:text-warm-meta disabled:opacity-100',
   dark: 'bg-panel text-background',
-  /** On a card. */
-  quiet: 'bg-muted text-warm-prose hover:text-foreground',
+  /** The second choice: white with a hairline like `card`, its words a step quieter (a beige fill on a white card looked
+   * pressed or switched off, 20 December 2026). */
+  quiet: 'bg-card text-warm-prose ring-1 ring-border hover:text-foreground',
   /** A white button with a hairline, on a card or a muted surface. */
   card: 'bg-card text-foreground ring-1 ring-border',
   danger: 'bg-destructive text-destructive-foreground',
@@ -222,4 +225,33 @@ export function useSmoothLayout(root: HTMLElement | null) {
       removeEventListener('pointerdown', beforeInput, true); removeEventListener('keydown', beforeInput, true);
     };
   }, [root]);
+}
+
+/**
+ * A row or table that scrolls sideways (the game tabs, Team's table on a phone) fades out at an edge that has more
+ * beyond it, so it is plain there is more to see (owner, 20 December 2026). Put the ref on the scrolling element and
+ * the returned style on it too.
+ */
+export function useEdgeFade<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [edge, setEdge] = useState({ left: false, right: false });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const left = el.scrollLeft > 2;
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+      setEdge((e) => (e.left === left && e.right === right ? e : { left, right }));
+    };
+    measure();
+    el.addEventListener('scroll', measure, { passive: true });
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => { el.removeEventListener('scroll', measure); ro.disconnect(); };
+  }, []);
+  const mask = edge.left || edge.right
+    ? `linear-gradient(to right, ${edge.left ? 'transparent, #000 28px' : '#000, #000'}, ${edge.right ? '#000 calc(100% - 28px), transparent' : '#000'})`
+    : undefined;
+  return { ref, style: mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined, edge };
 }

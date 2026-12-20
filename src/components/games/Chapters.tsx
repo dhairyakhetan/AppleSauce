@@ -88,10 +88,18 @@ export function Chapters({ api, onChanged }: { api: GamesApi; onChanged: () => v
         Questions can only be written for a chapter on this list. Changes stay marked here until you save them.
       </p>
 
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Which chapters">
-        <Picker label="Board" value={group.board} options={boardOptions} onPick={(v) => choose('board', v)} searchable />
-        <Picker label="Class" value={String(group.class)} options={classOptions} onPick={(v) => choose('class', v)} />
-        <Picker label="Subject" value={group.subject} options={subjectOptions} onPick={(v) => choose('subject', v)} searchable />
+      {/* labelled boxes, like Write questions and Try the games (owner, 20 December 2026) */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)]" role="group" aria-label="Which chapters">
+        {([
+          ['Board', group.board, boardOptions, (v: string) => choose('board', v), true],
+          ['Class', String(group.class), classOptions, (v: string) => choose('class', v), false],
+          ['Subject', group.subject, subjectOptions, (v: string) => choose('subject', v), true],
+        ] as const).map(([name, value, options, onPick, searchable]) => (
+          <div key={name} className={cn('flex min-w-0 flex-col gap-1', name === 'Subject' && 'col-span-2 sm:col-span-1')}>
+            <label htmlFor={`chapters-${name}`} className="text-[12px] font-semibold text-warm-secondary">{name}</label>
+            <Picker id={`chapters-${name}`} look="field" label={name} value={value} options={options} onPick={onPick} searchable={searchable} />
+          </div>
+        ))}
       </div>
 
       {error && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">{error}</p>}
@@ -307,8 +315,10 @@ function GroupEditor({ api, group, loaded, keepOpen, onDirty, onSaved }: {
                       <span className={cn('block text-[15px] font-semibold text-foreground', c.deleted && 'text-warm-meta line-through')}>
                         <span className="tabular-nums">{c.chapter_no}.</span> {c.name}
                       </span>
-                      <span className="mt-0.5 block text-[12px] text-warm-meta tabular-nums">
-                        {plural(live.length, 'topic')} · {c.questions ? plural(c.questions, 'question') : 'no questions yet'}{c.was ? ` · ${c.was}` : ''}
+                      {/* only counts that aren't 0, then the code, lighter (owner, 20 December 2026) */}
+                      <span className="mt-0.5 block text-[12px] text-warm-secondary tabular-nums">
+                        {[live.length ? plural(live.length, 'topic') : '', c.questions ? plural(c.questions, 'question') : ''].filter(Boolean).join(' · ')}
+                        {c.was && <span className={cn('text-warm-label', (live.length > 0 || c.questions > 0) && 'ml-1.5')}>{c.was}</span>}
                       </span>
                       <Tags>
                         {ch.added && <Tag tone="new">New</Tag>}

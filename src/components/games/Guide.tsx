@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { MAX_ALSO, MAX_ANSWER_WORDS, MAX_OPTIONS, MAX_PER_CHAPTER, MAX_PER_TOPIC, MIN_OPTIONS } from '@/lib/games/format';
 import { cn } from '@/lib/utils';
 import { lineKind } from './helpers';
-import { Coloured } from './shared';
+import { Coloured, Reveal } from './shared';
 import './games.css';
 
 /* "How to write your questions": the guide for people, at the bottom of Write questions. The same rules the checker
@@ -52,11 +53,20 @@ const C = ({ children }: { children: ReactNode }) => {
   return <code className={cn(CODE, kind ? `gl-${kind}` : 'text-foreground')}>{children}</code>;
 };
 
+/** Closed until it is asked for (20 December 2026, owner): one button, and the three cards open under it. */
 export function Guide() {
+  const [open, setOpen] = useState(false);
   return (
     <section id="guide" tabIndex={-1} aria-labelledby="guide-h" className="scroll-mt-24 outline-none">
-      <h2 id="guide-h" className="mb-4 text-lg font-semibold text-foreground">How to write your questions</h2>
-      <div className="grid grid-cols-1 gap-3 text-[14px] leading-relaxed text-warm-prose lg:grid-cols-3">
+      <h2 id="guide-h">
+        <button type="button" aria-expanded={open} aria-controls="guide-body" onClick={() => setOpen((o) => !o)}
+          className="tap-44 inline-flex min-h-11 items-center gap-2 rounded-full bg-card px-4 text-[14px] font-semibold text-foreground ring-1 ring-border transition-transform duration-150 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+          How to write your questions
+          <ChevronDown aria-hidden className={cn('size-4 text-warm-meta transition-transform duration-200 motion-reduce:transition-none', open && 'rotate-180')} />
+        </button>
+      </h2>
+      <Reveal open={open}>
+      <div id="guide-body" className="grid grid-cols-1 gap-3 pt-4 text-[14px] leading-relaxed text-warm-prose lg:grid-cols-3">
         <Card title="The format" span={2}>
           <ol className="flex list-decimal flex-col gap-1.5 pl-5">
             <li><B>Choose Board, Class, Subject and Chapter</B> in the boxes above the Questions box (they go in as its first lines), then put a <C>Topic</C> line above each part's questions: press one of the chapter's topic buttons, or, when the list leaves the topics open, write your own, numbered from 1.</li>
@@ -100,6 +110,7 @@ export function Guide() {
           </ul>
         </Card>
       </div>
+      </Reveal>
     </section>
   );
 }

@@ -376,6 +376,18 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   a changed or new chapter's row tinted), Add a chapter and Bulk add. What sits inside a card is plain or a muted step (`bg-muted`):
   Starting from notes?, the files panel's counts and files, a chapter's topics. The small preview on Write is a muted box inside
   the white step card, its own boxes white. `btn('card')` and `chip('card')` carry a hairline, so they show on white and on muted.
+- **The other games pages, the simplicity pass (20 December 2026, owner: all but the footer on Write):** Write questions shows
+  only steps 1 and 2 until there are questions (step 2 says how), then the preview and Send; the guide is closed behind a "How
+  to write your questions" button (`Guide.tsx`, `Reveal`); the check list puts the answer and options under the question
+  (`RowsTable stack`); the problem list has one entry per line however many problems it has, red first (`byProblem`); the hint
+  under the Questions box is gone. The crossword's and word search's squares also fit the screen's height (`100dvh` in
+  `--cell`, at least 24px). Try the games' chosen topics are green with a tick. A row that scrolls sideways fades at the edge
+  with more beyond it (`useEdgeFade` in `helpers.ts`: the game tabs, Team's table, which also says "Swipe the table sideways
+  for All time" on a phone). Team: "On the games team" is a button that opens the list (closed at first; "use the list below"
+  opens it), the roles' explanation sits in Add someone, and Add is always pressable ("Type their Google email first.").
+  Chapters: labelled Board, Class and Subject boxes like Write's; a row shows only counts that aren't 0, then its code lighter;
+  dates the British way (`when`: "20 Nov, 03:27"); "Switch to Bulk remove" is a quiet text link. Buttons: `btn('quiet')` is white
+  with a hairline (it looked disabled), and a disabled `btn('brand')` is grey, not pale orange.
 - **Messages in cards go by themselves (20 December 2026, owner: "the green popups that come in cards should fade out"):**
   `FadeAway` in `shared.tsx` holds a message 6 seconds (8 for Sent N questions and a finished game, 10 for "Your batches went
   back"; longer while the pointer is on it), then it fades while what is below slides up, and is gone. It takes the gap of the row or column it sits in away with it as it closes (a negative margin the size of the gap, 20 December 2026, owner: "the cards fading shouldn't leave the gap"), so nothing jumps when it is removed. Used by Team's and the
