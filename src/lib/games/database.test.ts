@@ -239,7 +239,7 @@ describe('installing it', () => {
     const callable = async (role: string) => (await admin(`select p.proname from pg_proc p where p.pronamespace = 'games'::regnamespace and has_function_privilege('${role}', p.oid, 'EXECUTE') order by 1`)).map((r) => r.proname);
     expect(await callable('anon')).toEqual([]);
     expect(await callable('authenticated')).toEqual(['admin_list', 'admin_people', 'admin_remove', 'admin_save_chapters', 'admin_set_role',
-      'admin_topic_questions', 'bank', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'clear_target', 'edit_question', 'hod_set_status', 'my_decided', 'my_role', 'my_waiting',
+      'admin_topic_questions', 'bank', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'clear_target', 'edit_question', 'hod_set_status', 'my_checked', 'my_decided', 'my_role', 'my_waiting',
       'release_batch', 'release_claims', 'set_target', 'submit_batch', 'target', 'team_activity']);
   });
 });
