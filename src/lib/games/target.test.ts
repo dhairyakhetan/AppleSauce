@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountOf, dayOf, daysLeft, endFor, endOfDay, share, timeLeft } from './target';
+import { amountOf, dayOf, daysLeft, endFor, endOfDay, roundOf, share, timeLeft } from './target';
 
 describe("the team's target in words", () => {
   it('names the amount', () => {
@@ -22,10 +22,21 @@ describe("the team's target in words", () => {
     expect([share(0, 6), share(3, 6), share(9, 6), share(1, 0)]).toEqual([0, 0.5, 1, 0]);
   });
   it('works out the end as the database does: 7 days or a month on, the last day of a short month, or the day typed', () => {
-    expect(endFor('week', '2026-12-20T10:00:00.000Z')).toBe('2026-12-27T10:00:00.000Z');
-    expect(endFor('month', '2026-12-20T10:00:00.000Z')).toBe('2027-01-20T10:00:00.000Z');
-    expect(endFor('month', '2027-01-31T10:00:00.000Z')).toBe('2027-02-28T10:00:00.000Z');
+    const at = (iso: string) => new Date(iso).getTime();
+    expect(endFor('week', '2026-12-20T10:00:00.000Z', '', at('2026-12-20T10:00:00.000Z'))).toBe('2026-12-27T10:00:00.000Z');
+    expect(endFor('month', '2026-12-20T10:00:00.000Z', '', at('2026-12-20T10:00:00.000Z'))).toBe('2027-01-20T10:00:00.000Z');
+    expect(endFor('month', '2027-01-31T10:00:00.000Z', '', at('2027-01-31T10:00:00.000Z'))).toBe('2027-02-28T10:00:00.000Z');
     expect(endFor('date', 0, '2026-12-31')).toBe(endOfDay('2026-12-31'));
     expect(endFor('date', 0, '')).toBeNull();
+  });
+  it('starts a 7 day or 1 month target again by itself, from its first start, as the database does; a date target just ends', () => {
+    const at = (iso: string) => new Date(iso).getTime();
+    expect(roundOf('week', '2026-12-01T10:00:00.000Z', '2026-12-08T10:00:00.000Z', at('2026-12-20T09:00:00.000Z')))
+      .toEqual({ startsAt: '2026-12-15T10:00:00.000Z', endsAt: '2026-12-22T10:00:00.000Z' });
+    expect(roundOf('week', '2026-12-01T10:00:00.000Z', '2026-12-08T10:00:00.000Z', at('2026-12-05T09:00:00.000Z')).startsAt).toBe('2026-12-01T10:00:00.000Z');
+    expect(roundOf('month', '2027-01-31T10:00:00.000Z', '2027-02-28T10:00:00.000Z', at('2027-03-05T00:00:00.000Z')))
+      .toEqual({ startsAt: '2027-02-28T10:00:00.000Z', endsAt: '2027-03-31T10:00:00.000Z' });
+    expect(roundOf('date', '2026-12-01T10:00:00.000Z', '2026-12-08T10:00:00.000Z', at('2026-12-20T09:00:00.000Z')).endsAt).toBe('2026-12-08T10:00:00.000Z');
+    expect(endFor('week', '2026-12-01T10:00:00.000Z', '', at('2026-12-20T09:00:00.000Z'))).toBe('2026-12-22T10:00:00.000Z');
   });
 });

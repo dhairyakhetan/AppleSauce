@@ -3,6 +3,7 @@ import { ALL_BOARDS, chapterId, checkBoard, checkSubject, pad2, SUBJECTS, topicI
 import { sameName } from '@/lib/games/catalog';
 import { format } from '@/lib/games/format';
 import SAMPLE_JSON from './games-sample-chapters.json?raw';
+import { endFor, roundOf } from '@/lib/games/target';
 import { TOPIC_QUESTIONS_MAX, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type ListChange, type ListChapter, type ListSave, type Person, type QuestionEdit, type RoleCheck, type ReviewerDetails, type Target, type TargetPeriod, type TargetUnit, type TeamActivity, type Row, type SavedChapter, type Status } from '@/lib/games/rows';
 
 /* The games pages in dummy mode (D75): an in-memory stand-in for the `games` schema, with no sign-in. It keeps the
@@ -1122,8 +1123,9 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
   const nameOf = (email: string | null) => s.team.find((p) => p.email === email)?.name ?? 'Your HoD';
   /** The target as games.target() gives it. */
   const targetNow = (): Target | null => {
-    const t = s.target;
-    if (!t) return null;
+    if (!s.target) return null;
+    // the week or month it is in now (games.target_round)
+    const t = { ...s.target, ...roundOf(s.target.period, s.target.startsAt, s.target.endsAt) };
     const boss = roleOf() === 'admin' || roleOf() === 'hod';
     // only members work towards it (owner, 20 December 2026): an HoD or admin has no count of their own and isn't in the list
     return {
@@ -1525,10 +1527,10 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
       if (!Number.isInteger(amount) || amount < 1 || amount > 10_000) throw new Error('The target needs a number from 1 to 10000.');
       if (period === 'date' && !endsAt) throw new Error('Type the date the target ends.');
       const start = reset || !s.target ? new Date() : new Date(s.target.startsAt);
-      const fin = period === 'week' ? new Date(start.getTime() + 7 * 86_400_000)
-        : period === 'month' ? new Date(new Date(start).setMonth(start.getMonth() + 1)) : new Date(endsAt!);
-      if (fin.getTime() <= Date.now()) throw new Error('That end date has already passed. Choose a later one, or reset the progress to start again.');
-      if (fin.getTime() > Date.now() + 366 * 86_400_000) throw new Error('The end date can be at most a year away.');
+      // a 7 day or 1 month target keeps its first end here and starts again by itself (roundOf), as in the database
+      const fin = period === 'date' ? new Date(endsAt!) : new Date(endFor(period, start.getTime(), '', start.getTime())!);
+      if (period === 'date' && fin.getTime() <= Date.now()) throw new Error('That end date has already passed. Choose a later one.');
+      if (period === 'date' && fin.getTime() > Date.now() + 366 * 86_400_000) throw new Error('The end date can be at most a year away.');
       s.target = { unit, amount, period, startsAt: start.toISOString(), endsAt: fin.toISOString(), setBy: DUMMY_ME.email };
       return targetNow()!;
     },

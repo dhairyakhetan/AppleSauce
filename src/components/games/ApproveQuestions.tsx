@@ -75,6 +75,9 @@ const IDLE_MS = 5 * 60_000;
 const TOUR_SEEN = 'games.approveTourSeen';
 const SKIPPED_QS = 'games.skippedQuestions';
 /** Small text buttons for the lesser actions (Copy batch, Skip batch, Skip on a question): no fill until pointed at. */
+/** The team's target as last read, with this person's own count (`localStorage`). */
+const TARGET_KEY = 'games.myTarget';
+
 const GHOST = 'tap-44 inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] font-semibold text-warm-secondary transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus [&_svg]:size-3.5 [&_svg]:shrink-0';
 const DETAILS_ASKED = 'games.detailsAsked';
 const flag = (key: string) => { try { return !!localStorage.getItem(key); } catch { return false; } };
@@ -139,7 +142,10 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
   /** The person has decided something this visit: the empty page then says they are done, not that nothing is there. */
   const [didSome, setDidSome] = useState(false);
   /** The team's target with the person's own count (a quiet line at the top of Waiting); read again a moment after each change. */
-  const [target, setTarget] = useState<Target | null | undefined>(undefined);
+  // the last count read is kept in this browser, so the line shows at once on the next visit while the new one loads
+  const [target, setTarget] = useState<Target | null | undefined>(() => {
+    try { return (JSON.parse(localStorage.getItem(TARGET_KEY) ?? 'null') as Target | null) ?? undefined; } catch { return undefined; }
+  });
   /** Each batch's size when it was first shown, so its line can say how many of its questions are done. */
   const sizes = useRef(new Map<string, number>());
   const sizeOf = (id: string, now: number) => {
@@ -200,7 +206,7 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
   useEffect(() => {
     if (!active) return;
     let live = true;
-    const t = setTimeout(() => { api.loadTarget().then((x) => { if (live) setTarget(x); }, () => { /* no line: the rest of the page still works */ }); }, decidedNow < 1 ? 0 : 900);
+    const t = setTimeout(() => { api.loadTarget().then((x) => { if (!live) return; setTarget(x); try { localStorage.setItem(TARGET_KEY, JSON.stringify(x ?? null)); } catch { /* full or blocked: it just loads */ } }, () => { /* no line: the rest of the page still works */ }); }, decidedNow < 1 ? 0 : 900);
     return () => { live = false; clearTimeout(t); };
   }, [api, decidedNow, active]);
 

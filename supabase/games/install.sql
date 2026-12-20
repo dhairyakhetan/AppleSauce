@@ -1362,9 +1362,10 @@ begin
     left join games.team t on t.email = s.reviewer), '[]');
 end $$;
 
--- The team's target (19 December 2026, owner): every person on the team checks this many batches or questions between
+-- The team's target (19 December 2026, owner): every member checks this many batches or questions between
 -- starts_at and ends_at. One row; HoDs and admins set it on the Team page (set_target), and "reset progress" starts the count
--- again from now. A question counts once it is approved or rejected; a batch once a question in it was decided and nothing of
+-- again from now (nothing is deleted: only the start moves). A 7 day or 1 month target starts again by itself when it ends
+-- (target_round works out the current week or month from the first start, 20 December 2026, owner); a date target ends. A question counts once it is approved or rejected; a batch once a question in it was decided and nothing of
 -- it is left waiting, or it went back (Skip batch, Return all). Decisions after the end date don't count.
 create table games.target (
   only_row boolean primary key default true check (only_row),
@@ -1388,6 +1389,21 @@ as $$
             or not exists (select 1 from games.claims c where c.batch_id = q.batch_id and c.reviewer = p_email)))
   end
 $$;
+create function games.target_round(t games.target) returns games.target language plpgsql stable set search_path = ''
+as $$
+declare k int;
+begin
+  if t.period = 'week' and now() >= t.ends_at then
+    k := floor(extract(epoch from now() - t.starts_at) / 604800)::int;
+    t.ends_at := t.starts_at + (k + 1) * interval '7 days';
+    t.starts_at := t.starts_at + k * interval '7 days';
+  elsif t.period = 'month' and now() >= t.ends_at then
+    k := (extract(year from age(now(), t.starts_at)) * 12 + extract(month from age(now(), t.starts_at)))::int;
+    t.ends_at := t.starts_at + (k + 1) * interval '1 month';
+    t.starts_at := t.starts_at + k * interval '1 month';
+  end if;
+  return t;
+end $$;
 create function games.target() returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
 declare
@@ -1398,6 +1414,7 @@ begin
   if games.team_role() is null then raise exception 'Only people on the games team can see this.'; end if;
   select * into t from games.target;
   if not found then return null; end if;
+  t := games.target_round(t);
   return jsonb_build_object('unit', t.unit, 'amount', t.amount, 'period', t.period, 'starts_at', t.starts_at, 'ends_at', t.ends_at,
     'set_by', (select coalesce(m.name, 'An HoD') from games.team m where m.email = t.set_by),
     'mine', case when games.team_role() = 'member' then games.target_done(me, t) end,
@@ -1422,8 +1439,8 @@ begin
   select * into t from games.target;
   start := case when p_reset or not found then now() else t.starts_at end;
   fin := case p_period when 'week' then start + interval '7 days' when 'month' then start + interval '1 month' else p_ends_at end;
-  if fin <= now() then raise exception 'That end date has already passed. Choose a later one, or reset the progress to start again.'; end if;
-  if fin > now() + interval '1 year' then raise exception 'The end date can be at most a year away.'; end if;
+  if p_period = 'date' and fin <= now() then raise exception 'That end date has already passed. Choose a later one.'; end if;
+  if p_period = 'date' and fin > now() + interval '1 year' then raise exception 'The end date can be at most a year away.'; end if;
   insert into games.target (unit, amount, period, starts_at, ends_at, set_by, set_at)
   values (p_unit, p_amount, p_period, start, fin, games.proven_email(), now())
   on conflict (only_row) do update set unit = excluded.unit, amount = excluded.amount, period = excluded.period, starts_at = excluded.starts_at,

@@ -345,7 +345,12 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   under it ("Ends Saturday 27 December", `endFor` in `lib/games/target.ts`, worked out as the database does). **Save target keeps
   everyone's count** whatever the new number (so a count can pass the target: "8 of 6 batches", never capped); **Reset progress**
   starts every count again from now, and a 7 day or 1 month target runs again from today (the weekly reset); Remove target takes
-  it away. Reset and Remove ask first inside the popup (a step that changes in place, `Morph`: "Yes, reset" / "Yes, remove it" /
+  it away. **A 7 day or 1 month target starts again by itself (20 December 2026, owner: "progress shouldn't need resetting"):**
+  nothing is stored or deleted when a week ends; `games.target_round` (not callable; `roundOf` in `lib/games/target.ts` and the dummy
+  do the same) works out the week or month from the first start that holds now, so every count starts again from 0 each week, and
+  the end shown is this week's; the choices read "Every week" and "Every month". A date target just ends. Reset moves the first
+  start to now and deletes nothing. Approve keeps the person's last target and count in `localStorage` (`games.myTarget`), so
+  their line shows at once while the new one loads. Reset and Remove ask first inside the popup (a step that changes in place, `Morph`: "Yes, reset" / "Yes, remove it" /
   "Keep it"). Dates are written the British way with the day of the week (`shortDay`, `longDay`, `en-GB`). **Only members work towards
   it (owner, 20 December 2026: "HoDs are excluded, and admins also"):** every member gets the same target; under it each member's bar
   (`TargetBar`, no HoD, admin or moderator; `games.target()` lists `role = 'member'` only and gives an HoD or admin `mine` null). On

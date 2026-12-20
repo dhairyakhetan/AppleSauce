@@ -18,10 +18,13 @@ import { TargetBar } from './TargetBar';
    (games.set_target) checks all of it. */
 
 const ENDS: { value: TargetPeriod; label: string }[] = [
-  { value: 'week', label: '7 days' },
-  { value: 'month', label: '1 month' },
+  { value: 'week', label: 'Every week' },
+  { value: 'month', label: 'Every month' },
   { value: 'date', label: 'Pick a date' },
 ];
+
+/** A 7 day or 1 month target starts again by itself when it ends (games.target_round), so no reset is needed each week. */
+const AGAIN: Record<TargetPeriod, string> = { week: ' · every week', month: ' · every month', date: '' };
 
 type Asking = 'reset' | 'remove' | null;
 
@@ -102,7 +105,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
           </h2>
           <p className="text-[14px] text-warm-secondary" data-testid="target-now">
             {target
-              ? <><b className="font-semibold text-foreground">{amountOf(target.amount, target.unit)}</b> each member · ends {longDay(target.endsAt)} · {timeLeft(target)}{target.setBy ? ` · set by ${target.setBy}` : ''}</>
+              ? <><b className="font-semibold text-foreground">{amountOf(target.amount, target.unit)}</b> each member{AGAIN[target.period]} · ends {longDay(target.endsAt)} · {timeLeft(target)}{target.setBy ? ` · set by ${target.setBy}` : ''}</>
               : 'No target yet. Every member gets the same one, and sees how far they are on Approve questions. HoDs and admins aren\'t counted.'}
           </p>
         </div>
@@ -162,7 +165,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
               </div>
               <p className={cn('text-[13px]', passed ? 'text-destructive' : 'text-warm-secondary')} data-testid="target-ends" aria-live="polite">
                 {savedEnd
-                  ? passed ? `That would end ${longDay(savedEnd)}, which has passed. Reset progress to start again from today.` : `Ends ${longDay(savedEnd)}`
+                  ? passed ? `That would end ${longDay(savedEnd)}, which has passed.` : `Ends ${longDay(savedEnd)}${period === 'date' ? '' : ', then starts again from 0 by itself'}`
                   : 'Type the day it ends.'}
               </p>
             </fieldset>

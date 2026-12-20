@@ -1199,8 +1199,22 @@ describe("The team's target", () => {
     expect(await target('tgt@x.in')).toMatchObject({ amount: 8, mine: 2, starts_at: before.starts_at });
     await set('hod@x.in', 'batches', 8, 'week', null, true);
     expect((await target('tgt@x.in'))?.mine).toBe(0);
-    // what is decided after the end doesn't count
+    // a week target starts again by itself: 8 days on from its start it is the second week, from 1 day ago (owner, 20 December 2026);
+    // the anchor stays, so Save keeps the week, and nothing in the table changed
     await admin(`update games.target set starts_at = now() - interval '8 days', ends_at = now() - interval '1 day'`);
+    const week2 = (await target('hod@x.in'))!;
+    expect(Math.round((Date.now() - new Date(week2.starts_at).getTime()) / 3_600_000)).toBe(24);
+    expect(new Date(week2.ends_at).getTime() - new Date(week2.starts_at).getTime()).toBe(7 * 86_400_000);
+    expect((await admin(`select ends_at < now() as ok from games.target`))[0]).toMatchObject({ ok: true });
+    await set('hod@x.in', 'batches', 9, 'week');
+    expect((await target('hod@x.in'))!.starts_at).toBe(week2.starts_at);
+    // a month target too: 40 days on from its start, the second month
+    await admin(`update games.target set period = 'month', starts_at = now() - interval '40 days', ends_at = now() - interval '40 days' + interval '1 month'`);
+    const month2 = (await target('hod@x.in'))!;
+    expect((await admin(`select abs(extract(epoch from (now() - interval '40 days' + interval '1 month') - $1::timestamptz)) < 60 as ok`, [month2.starts_at]))[0]).toMatchObject({ ok: true });
+    expect(new Date(month2.ends_at).getTime()).toBeGreaterThan(Date.now());
+    // a date target ends, and what is decided after it doesn't count
+    await admin(`update games.target set period = 'date', starts_at = now() - interval '8 days', ends_at = now() - interval '1 day'`);
     expect((await target('tgt@x.in'))?.mine).toBe(0);
     // a date of their own, and taking it away
     const end = new Date(Date.now() + 3 * 86_400_000).toISOString();

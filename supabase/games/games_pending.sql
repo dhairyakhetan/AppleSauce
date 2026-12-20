@@ -90,6 +90,21 @@ as $$
             or not exists (select 1 from games.claims c where c.batch_id = q.batch_id and c.reviewer = p_email)))
   end
 $$;
+create or replace function games.target_round(t games.target) returns games.target language plpgsql stable set search_path = ''
+as $$
+declare k int;
+begin
+  if t.period = 'week' and now() >= t.ends_at then
+    k := floor(extract(epoch from now() - t.starts_at) / 604800)::int;
+    t.ends_at := t.starts_at + (k + 1) * interval '7 days';
+    t.starts_at := t.starts_at + k * interval '7 days';
+  elsif t.period = 'month' and now() >= t.ends_at then
+    k := (extract(year from age(now(), t.starts_at)) * 12 + extract(month from age(now(), t.starts_at)))::int;
+    t.ends_at := t.starts_at + (k + 1) * interval '1 month';
+    t.starts_at := t.starts_at + k * interval '1 month';
+  end if;
+  return t;
+end $$;
 create or replace function games.target() returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
 declare
@@ -100,6 +115,7 @@ begin
   if games.team_role() is null then raise exception 'Only people on the games team can see this.'; end if;
   select * into t from games.target;
   if not found then return null; end if;
+  t := games.target_round(t);
   return jsonb_build_object('unit', t.unit, 'amount', t.amount, 'period', t.period, 'starts_at', t.starts_at, 'ends_at', t.ends_at,
     'set_by', (select coalesce(m.name, 'An HoD') from games.team m where m.email = t.set_by),
     'mine', case when games.team_role() = 'member' then games.target_done(me, t) end,
@@ -124,8 +140,8 @@ begin
   select * into t from games.target;
   start := case when p_reset or not found then now() else t.starts_at end;
   fin := case p_period when 'week' then start + interval '7 days' when 'month' then start + interval '1 month' else p_ends_at end;
-  if fin <= now() then raise exception 'That end date has already passed. Choose a later one, or reset the progress to start again.'; end if;
-  if fin > now() + interval '1 year' then raise exception 'The end date can be at most a year away.'; end if;
+  if p_period = 'date' and fin <= now() then raise exception 'That end date has already passed. Choose a later one.'; end if;
+  if p_period = 'date' and fin > now() + interval '1 year' then raise exception 'The end date can be at most a year away.'; end if;
   insert into games.target (unit, amount, period, starts_at, ends_at, set_by, set_at)
   values (p_unit, p_amount, p_period, start, fin, games.proven_email(), now())
   on conflict (only_row) do update set unit = excluded.unit, amount = excluded.amount, period = excluded.period, starts_at = excluded.starts_at,
@@ -138,7 +154,7 @@ begin
   if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can set the team''s target.'; end if;
   delete from games.target where only_row;
 end $$;
-revoke execute on function games.target_done(text, games.target), games.target(), games.set_target(text, int, text, timestamptz, boolean), games.clear_target() from public, anon, authenticated;
+revoke execute on function games.target_done(text, games.target), games.target_round(games.target), games.target(), games.set_target(text, int, text, timestamptz, boolean), games.clear_target() from public, anon, authenticated;
 grant execute on function games.target(), games.set_target(text, int, text, timestamptz, boolean), games.clear_target() to authenticated;
 commit;
 select 'edit' as what, case when to_regprocedure('games.edit_question(text,text,text,text[],text,text[])') is not null
@@ -151,6 +167,7 @@ union all select 'chapter counts', case when pg_get_functiondef('games.catalog()
 union all select 'target', case when to_regclass('games.target') is not null
   and has_function_privilege('authenticated', 'games.set_target(text,int,text,timestamptz,boolean)', 'EXECUTE')
   and not has_function_privilege('authenticated', 'games.target_done(text,games.target)', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'games.target_round(games.target)', 'EXECUTE')
   and not has_table_privilege('authenticated', 'games.target', 'SELECT')
   and not exists (select 1 from pg_proc where pronamespace = 'games'::regnamespace and has_function_privilege('anon', oid, 'EXECUTE'))
   then 'ok' else 'NOT OK' end;
