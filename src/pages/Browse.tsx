@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo, useCallback, useRef, Fragment, type CSSProperties } from 'react';
-import { useSearchParams, Link, useNavigate, useLocation } from 'react-router-dom';
+import { useSearchParams, Link, useLocation } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
-import { useAuth } from '@/lib/auth-context';
+import { useRequireRole } from '@/hooks/use-require-role';
 import { SearchControl } from '@/components/SearchControl';
 import { recordSignal } from '@/lib/intent/signals';
 import { useIntent } from '@/lib/intent-context';
@@ -270,24 +270,12 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
   // Retrying just bumps this counter, which the fetch effect below depends on.
   const [fetchError, setFetchError] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
-  const { user, loading: authLoading, profile: userProfile, profileLoading } = useAuth();
-  const navigate = useNavigate();
   const location = useLocation();
   const returnToBrowseUrl = location.pathname + location.search;
 
-  // Redirect using centralized profile from auth context instead of an extra fetch
-  useEffect(() => {
-    if (authLoading || profileLoading) return;
-    if (!user) return;
-
-    if (!userProfile || !userProfile.role) {
-      navigate('/select-role', { replace: true });
-      return;
-    }
-    if (userProfile.role === 'teacher' && userProfile.terms_agreement !== true) {
-      navigate('/teacher-terms-agreement', { replace: true });
-    }
-  }, [user, authLoading, userProfile, profileLoading, navigate]);
+  // The shared guard. This page used to carry its own copy, which had missed the
+  // "could not read the account" fix and sent a teacher on a bad connection to the role picker.
+  useRequireRole();
   
   // Helper function to parse array from URL params
   const parseArrayParam = (param: string | null): string[] => {

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/auth-context';
+import { hasSkippedRole, roleGate } from '@/lib/role-gate';
 
 /**
  * Hook to ensure user has selected a role and agreed to terms.
@@ -9,6 +10,8 @@ import { useAuth } from '@/lib/auth-context';
 export function useRequireRole() {
   const { user, loading: authLoading, profile, profileLoading, profileFailed, retryProfile } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const from = location.pathname + location.search;
 
   useEffect(() => {
     if (authLoading || profileLoading) return;
@@ -17,16 +20,9 @@ export function useRequireRole() {
     // chooser here lets them answer it and lose the teacher role (site-wide audit B1). The caller shows a retry.
     if (profileFailed) return;
 
-    if (!profile || !profile.role) {
-      navigate('/select-role', { replace: true });
-      return;
-    }
-
-    if (profile.role === 'teacher' && profile.terms_agreement !== true) {
-      navigate('/teacher-terms-agreement', { replace: true });
-      return;
-    }
-  }, [user, authLoading, profile, profileLoading, profileFailed, navigate]);
+    const to = roleGate(profile, { skipped: hasSkippedRole(user.id), from });
+    if (to) navigate(to, { replace: true });
+  }, [user, authLoading, profile, profileLoading, profileFailed, from, navigate]);
 
   return { profileFailed: Boolean(user) && !authLoading && !profileLoading && profileFailed, retryProfile };
 }

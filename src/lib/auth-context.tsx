@@ -25,6 +25,9 @@ interface AuthContextType {
   profileFailed: boolean;
   /** Read the profile again after a failure. */
   retryProfile: () => void;
+  /** Tell the app about a role or terms answer that was JUST SAVED. The profile is read once per
+   *  sign-in, so a screen that saves one and says nothing leaves every guard on the old answer. */
+  applyProfilePatch: (patch: Partial<UserProfile>) => void;
   signInWithGoogle: () => Promise<void>;
   signUpWithEmail: (email: string, password: string, fullName: string) => Promise<{ error: Error | null }>;
   signInWithEmail: (email: string, password: string) => Promise<{ error: Error | null }>;
@@ -493,6 +496,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         profileFetchedForRef.current = null;
         setProfileRetry((n) => n + 1);
       },
+      applyProfilePatch: (patch) =>
+        setProfile((p) => ({ role: null, full_name: null, ...p, ...patch })),
       signInWithGoogle, 
       signUpWithEmail, 
       signInWithEmail,

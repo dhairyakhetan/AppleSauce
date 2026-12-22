@@ -15,6 +15,7 @@ import { GraduationCap, User, BookOpen, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
 import { Logo } from '@/components/Logo';
 import { invalidateUserProfileCache } from '@/utils/cache';
+import { markRoleSkipped } from '@/lib/role-gate';
 import { BentoPanel } from '@/components/layout/PageContainer';
 import { PageLoader } from '@/components/layout/PageLoader';
 import { usePageMeta } from '@/hooks/usePageMeta';
@@ -31,7 +32,7 @@ export default function SelectRole() {
     'Tell us whether you are a student or a guardian, so Shikshaq can show you the right home.',
   );
 
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, applyProfilePatch } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const redirectTo = searchParams.get('redirect');
@@ -159,6 +160,8 @@ export default function SelectRole() {
       if (user) {
         invalidateUserProfileCache(user.id);
       }
+      // The page we go to next asks "has this person got a role?" from memory, not the database.
+      applyProfilePatch({ role, ...(termsAgreed ? { terms_agreement: true } : {}) });
 
       toast.success('Profile created successfully!');
 
@@ -387,7 +390,11 @@ export default function SelectRole() {
                   way out short of picking a role and agreeing to terms. */}
               <button
                 type="button"
-                onClick={() => navigate(isValidRedirect(redirectTo) ? redirectTo : '/')}
+                onClick={() => {
+                  // Without this note, the next page sends them straight back here.
+                  markRoleSkipped(user.id);
+                  navigate(isValidRedirect(redirectTo) ? redirectTo : '/', { replace: true });
+                }}
                 className="mx-auto mt-3 block min-h-11 px-2 text-center text-sm font-semibold text-warm-meta"
               >
                 Skip for now

@@ -3,6 +3,22 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-177",
+    pr: 177,
+    date: "2026-12-22",
+    title: "Signing in for the first time works smoothly",
+    summary: "New people could go round in circles after saying who they are. Now one choice takes them on to the page they wanted.",
+    area: "site",
+    audience: "everyone",
+    features: [],
+    fixes: [
+      "Choosing Student, Guardian or Teacher for the first time used to send people round in circles. Now it takes them straight on.",
+      "The Skip button on that page used to bring people back to the same page. Now it lets them carry on browsing.",
+      "Teachers who agreed to the terms could be asked again and again. Now once is enough.",
+      "Someone who signed in from a teacher's page used to lose their place. Now they come back to that teacher.",
+    ],
+  },
+  {
     id: "pr-175",
     pr: 175,
     date: "2026-12-20",
