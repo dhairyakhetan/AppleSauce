@@ -24,6 +24,9 @@ export interface PaperSheetCardPaper {
   exam_type: string;
   year: number;
   file_url: string | null;
+  /** Told on the card because it is often the only difference: 362 live papers share
+   *  their school, class, subject, board and year with another one (22 Dec 2026). */
+  questionCount?: number;
   /** Bank papers only -- absent/false for the `papers` table, which has no
    *  audit concept. True: still opens (BankPaper.tsx is the real gate), but
    *  this card says so up front rather than looking like any other paper. */
@@ -47,6 +50,9 @@ function PaperSheetCard({ paper, locked = false, className }: PaperSheetCardProp
      It is not a year, so it is not printed. */
   const year = Number.isFinite(paper.year) && paper.year > 0 ? paper.year : null;
   const source = paperSourceName(paper.school);
+  const under = [source, paper.questionCount ? `${paper.questionCount} question${paper.questionCount === 1 ? '' : 's'}` : null]
+    .filter(Boolean)
+    .join(' · ');
 
   /* Reveal-on-open, matching PaperCover: a brief lift before the route
      change fires, short enough (150ms, `duration-tap`) to read as
@@ -157,9 +163,9 @@ function PaperSheetCard({ paper, locked = false, className }: PaperSheetCardProp
         <span className="block break-words text-card-title-lg font-bold" style={{ color: palette.text }}>
           {paper.title}
         </span>
-        {source !== null && (
+        {under !== '' && (
           <span className="mt-1 block break-words text-meta font-medium" style={{ color: palette.meta }}>
-            {source}
+            {under}
           </span>
         )}
 

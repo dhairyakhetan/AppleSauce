@@ -1,11 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, School } from 'lucide-react';
+import { ArrowRight, School, Search } from 'lucide-react';
 
 import { supabase } from '@/integrations/supabase/client';
 import { schoolSlug } from '@/lib/school-slug';
-import { displaySchool, isRealSchoolLabel } from '@/lib/school-display';
+import { displaySchool, isRealSchoolLabel, schoolSearchTerms } from '@/lib/school-display';
 import { ROUTE_META } from '@/content/route-meta';
 import { loadPaperIndex, schoolsOfPapers, type BankPaper } from '@/lib/question-bank';
 import { isComingSoon } from '@/lib/readable-papers';
@@ -133,6 +133,11 @@ export default function SchoolsPage() {
   });
 
   const schoolStats = query.data ?? [];
+  const [find, setFind] = useState('');
+  const needle = find.trim().toLowerCase();
+  const shownSchools = needle
+    ? schoolStats.filter((s) => [s.school, ...schoolSearchTerms(s.school)].some((t) => t.toLowerCase().includes(needle)))
+    : schoolStats;
 
   useEffect(() => {
     if (query.isLoading) return;
@@ -167,12 +172,30 @@ export default function SchoolsPage() {
               shadow-border. */}
           <BentoPanel fill="card" className="p-[22px]">
             {query.isLoading ? (
-              <ListLoading count={6} media={0} lines={2} className="grid-cols-1 gap-2 lg:grid-cols-2 lg:gap-[10px]" />
+              <ListLoading count={24} media={0} lines={2} className="grid-cols-1 gap-2 lg:grid-cols-2 lg:gap-[10px]" />
             ) : query.isError ? (
               <ListError onRetry={() => query.refetch()} />
             ) : schoolStats.length > 0 ? (
+              <>
+              {/* About 140 schools, one under another on a phone. */}
+              <div className="relative mb-3 lg:max-w-md">
+                <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-warm-label" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={find}
+                  onChange={(e) => setFind(e.target.value)}
+                  placeholder={`Search ${schoolStats.length} schools`}
+                  aria-label="Search schools"
+                  className="h-12 w-full rounded-full bg-muted pl-11 pr-4 text-base text-foreground placeholder:text-warm-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
+                />
+              </div>
+              <p role="status" className={shownSchools.length === 0 ? 'py-6 text-[15px] text-warm-prose' : 'sr-only'}>
+                {shownSchools.length === 0
+                  ? `No school matches "${find.trim()}". Try a shorter part of its name.`
+                  : needle ? `${shownSchools.length} schools match` : ''}
+              </p>
               <div className="stagger-children grid grid-cols-1 gap-2 lg:grid-cols-2 lg:gap-[10px]">
-                {schoolStats.map(({ slug, school, board, count, otherBoardCount, comingSoon }) => {
+                {shownSchools.map(({ slug, school, board, count, otherBoardCount, comingSoon }) => {
                   // `school` is already the merged display label -- schoolStats
                   // is built (above) keyed by displaySchool(), not by raw name.
                   const label = school;
@@ -209,6 +232,7 @@ export default function SchoolsPage() {
                   );
                 })}
               </div>
+              </>
             ) : (
               <EmptyResults
                 tone="papers"

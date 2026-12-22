@@ -84,19 +84,20 @@
        reverses the old "do not darken" ruling. Measured on the page ground:
            --text-prose       #4A443E   8.9:1    passes AA
            --text-secondary   #6F675F   5.12:1   passes AA (4.65:1 on --muted)
-           --text-tertiary    #776F67   4.55:1   passes AA on the page ground
-                                                 (4.13:1 on --muted: under the
-                                                 bar there, kept a small step)
-           --text-quaternary  #8A8279   3.49:1   still under 4.5:1; a small step
-                                                 only, so the ramp keeps its look
+           --text-tertiary    #706860   5.04:1   passes AA on the page, on a card
+           --text-quaternary  #706860   5.04:1   and on a grey panel (4.59:1).
+       Changed 22 Dec 2026: they were #776F67 (4.13:1 on a grey panel) and #8A8279
+       (3.49:1 on the page). About 110 lines of small text use them, form labels
+       and card facts among them. The step between levels is carried by size and
+       weight now; there is no lighter grey that small text can use.
        DESIGN_SYSTEM.md §1.5 sets the 4.5:1 floor.
 
        --text-secondary is also wired into --muted-foreground above, so
        `text-muted-foreground` and `text-warm-secondary` are the same colour. */
     --text-prose: #4A443E;         /* long-form body copy */
     --text-secondary: #6F675F;     /* secondary text */
-    --text-tertiary: #776F67;      /* card meta */
-    --text-quaternary: #8A8279;    /* uppercase labels */
+    --text-tertiary: #706860;      /* card meta */
+    --text-quaternary: #706860;    /* uppercase labels */
     --mint: #E3F7EC;               /* subject-Science tint, reused by §8 */
     --mint-solid: #34B268;         /* AU-004a variant E's hero fill — the
                                       saturated partner to --mint, which is a

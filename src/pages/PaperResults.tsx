@@ -38,6 +38,7 @@ interface Paper {
   exam_type: string;
   year: number;
   file_url: string | null;
+  questionCount?: number;
   needsReview?: boolean;
 }
 
@@ -94,6 +95,7 @@ export default function PaperResults() {
           exam_type: b.exam,
           year: hasYear(b.year) ? Number(String(b.year).slice(0, 4)) : 0,
           file_url: null,
+          questionCount: b.questionCount,
           needsReview: b.needsReview,
         };
       }) as Paper[],
@@ -308,7 +310,11 @@ export default function PaperResults() {
   // without a full page reload -- CRAFT.md §4 wants an actual retry, not
   // window.location.reload().
   const [retryTick, setRetryTick] = useState(0);
-  const retry = useCallback(() => setRetryTick((t) => t + 1), []);
+  const { isError: bankFailed, refetch: refetchBank } = bankQuery;
+  const retry = useCallback(() => {
+    setRetryTick((t) => t + 1);
+    if (bankFailed) void refetchBank();
+  }, [bankFailed, refetchBank]);
 
   useEffect(() => {
     let cancelled = false;
@@ -532,7 +538,8 @@ export default function PaperResults() {
      arrived, then swapped to the real rows a moment later. A failed bank load
      settles (isPending is false on error), so this can never hang. */
   const listLoading = loading || bankQuery.isPending;
-  const isDeadEnd = !listLoading && !loadError && shownPapers.length === 0;
+  const listFailed = loadError || bankFailed;
+  const isDeadEnd = !listLoading && !listFailed && shownPapers.length === 0;
 
   // EmptyResults relax options: for each active filter chip, a head-only count
   // (bank rows filtered locally + a Supabase count query) of what the result
@@ -647,7 +654,7 @@ export default function PaperResults() {
         <BentoPanel fill="papers" edge="top" className="px-[22px] pt-[14px] pb-[22px]">
           <Link
             to="/past-papers"
-            className={`-m-1 mb-3 flex h-11 w-fit items-center gap-1.5 p-1 text-[13px] font-semibold text-white/75 transition-colors duration-tap ease-tap hover:text-white ${FOCUS}`}
+            className={`-m-1 mb-3 flex h-11 w-fit items-center gap-1.5 p-1 text-[13px] font-semibold text-white transition-colors duration-tap ease-tap hover:text-white ${FOCUS}`}
           >
             <ArrowLeft className="h-4 w-4" strokeWidth={2.25} aria-hidden />
             Past Papers
@@ -671,7 +678,7 @@ export default function PaperResults() {
                  color invented, and nothing fires without a real settled
                  count. Re-keyed only on revealKey (search settling), so
                  clicking through filters or scrolling never repeats it. */
-              className={`inline-flex h-8 flex-none items-center whitespace-nowrap rounded-full bg-white/15 px-[14px] text-[13px] font-bold text-white ${
+              className={`inline-flex h-8 flex-none items-center whitespace-nowrap rounded-full bg-white/10 px-[14px] text-[13px] font-bold text-white ${
                 listLoading && shownTotal === 0 && shownPapers.length === 0 ? '' : 'animate-card-reveal animate-count-glow motion-reduce:animate-none'
               }`}
               style={
@@ -756,7 +763,7 @@ export default function PaperResults() {
                 <div key={i} className={`h-48 rounded-2xl ${SKELETON}`} />
               ))}
             </div>
-          ) : loadError ? (
+          ) : listFailed ? (
             <EmptyResults
               tone="papers"
               heading="Unable to load papers right now"
@@ -870,7 +877,7 @@ export default function PaperResults() {
           type="button"
           onClick={scrollToTop}
           aria-label="Back to top"
-          className={`animate-card-reveal fixed bottom-24 right-4 z-30 flex h-12 w-12 items-center justify-center rounded-full bg-foreground text-background shadow-border transition-transform duration-tap ease-tap active:scale-press motion-reduce:animate-none lg:bottom-8 lg:right-8 ${FOCUS}`}
+          className={`animate-card-reveal fixed bottom-[calc(96px+env(safe-area-inset-bottom))] right-4 z-30 flex h-12 w-12 items-center justify-center rounded-full bg-foreground text-background shadow-border transition-transform duration-tap ease-tap active:scale-press motion-reduce:animate-none lg:bottom-8 lg:right-8 ${FOCUS}`}
         >
           <ArrowUp className="h-6 w-6" strokeWidth={2.25} aria-hidden="true" />
         </button>

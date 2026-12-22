@@ -87,10 +87,11 @@ export default function Join() {
         <BentoStack>
           {/* Handoff JN-002: pitch panel. */}
           <BentoPanel fill="card" edge="top" className="px-[22px] pt-[14px] pb-[26px]">
-            <h1 className="mt-5 text-balance font-display text-[38px] font-normal leading-[.98] tracking-[-0.04em] text-foreground lg:text-[44px] lg:leading-[1.02] lg:tracking-[-0.04em]">
+            <h1 className="mt-5 text-balance font-display text-[clamp(32px,9.6vw,38px)] font-normal leading-[.98] tracking-[-0.04em] text-foreground lg:text-[44px] lg:leading-[1.02] lg:tracking-[-0.04em]">
               Teach on Shikshaq.{' '}
               <AnnotatedHighlight tone="block-brand" weight={800} tilt={-1.5}>
-                Keep every rupee.
+                {/* One line at every width: broken in two, the orange block read as a mistake. */}
+                <span className="whitespace-nowrap">Keep every rupee.</span>
               </AnnotatedHighlight>
             </h1>
             <p className="mt-4 text-[16px] leading-[1.6] text-warm-secondary">

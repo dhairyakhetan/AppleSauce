@@ -33,7 +33,7 @@ import { LegacyAdminRedirect, LegacyPaperApprovalRedirect } from "@/pages/admin/
 const Chatbot = lazy(() => import("@/components/Chatbot").then((m) => ({ default: m.Chatbot })));
 const ProductTourHost = lazy(() => import("@/components/ProductTour").then((m) => ({ default: m.ProductTourHost })));
 const PapersLiveAnnouncement = lazy(() => import("@/components/papers/papers-live-announcement"));
-const WhatsNewPopup = lazy(() => import("@/components/updates/WhatsNewPopup"));
+const WhatsNewHost = lazy(() => import("@/components/updates/WhatsNewHost"));
 /* Index stays EAGER: it is the landing route, so code-splitting it would only
    add a round trip before first paint. Everything else is lazy - an /impeccable
    audit flagged a 474KB main chunk with 10 pages bundled in eagerly. */
@@ -268,7 +268,7 @@ const App = () => (
                   tour, so a first visit is never two announcements deep. */}
               <PapersLiveAnnouncement />
               {/* "What's new" walk-through for HODs and admins, once per update (src/content/site-updates.ts). */}
-              <WhatsNewPopup />
+              <WhatsNewHost />
             </Suspense>
             <AppShell>
             <RouteTransition>

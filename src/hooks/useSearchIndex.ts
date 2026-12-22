@@ -105,6 +105,8 @@ async function loadIndex(): Promise<void> {
     loadPaperIndex().catch(() => []),
   ]);
 
+  // One failed request used to be kept as "there are no teachers" for the rest of the visit.
+  if (teachersRes.error) throw teachersRes.error;
   let teachersData = teachersRes.data ?? [];
 
   // Exclude paused listings (Shikshaqmine.is_paused — the self-service pause toggle teachers

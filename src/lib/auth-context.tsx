@@ -317,9 +317,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { error: null };
     }
     
+    // Said only when the password was right, so it tells a stranger nothing. The sign-in
+    // page has a "resend the email" panel for it, which never opened: this used to come
+    // back as "Invalid email or password".
+    if (/not confirmed/i.test(signInError.message)) return { error: new Error('Email not confirmed') };
+
     // Sign-in failed - check the error type
     if (signInError.message.includes('Invalid login credentials') || 
-        signInError.message.includes('Email not confirmed') ||
         signInError.message.includes('Invalid login')) {
       // User exists but password is wrong OR user exists but no password (Google Auth)
       // First check if user exists

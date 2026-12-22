@@ -95,8 +95,10 @@ export function InlinePapersNudge({
   const eq = (want: string[], value: string | null) =>
     want.length === 0 || want.some((w) => w.toLowerCase() === (value ?? '').toLowerCase());
 
+  // Only papers that open: every other count on the site leaves "coming soon" out, and 687 here beside 681 there read as a mistake.
   const bankMatches = (bankRows ?? []).filter(
     (p) =>
+      !p.needsReview &&
       (effSubjects.length === 0 || effSubjects.some((s) => bankSubjectMatches(s, p.subject))) &&
       eq(effClasses, p.cls) &&
       eq(effBoards, p.board),
@@ -203,10 +205,10 @@ export function InlinePapersNudge({
         {/* Only past two subjects: one alone just repeats the headline in
             smaller type, which is noise rather than a breakdown. */}
         {subjectBreakdown.length > 1 && (
-          <span className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[12px] tabular-nums text-brand-blue-deep/80">
+          <span className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[12px] tabular-nums text-brand-blue-deep">
             {subjectBreakdown.map(([subject, count]) => (
               <span key={subject} className="font-semibold">
-                {count} <span className="font-normal opacity-80">{subject}</span>
+                {count} <span className="font-normal">{subject}</span>
               </span>
             ))}
           </span>

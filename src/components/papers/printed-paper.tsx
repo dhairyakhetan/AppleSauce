@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { MathText } from '@/components/papers/math-text';
+import { MathText, OPTION_MATHS } from '@/components/papers/math-text';
 import { optionHasOwnLabel, partIndent, showIncompleteNote } from '@/lib/bank-paper-display';
 
 /* The public paper page, drawn the way the paper is printed: a centred header
@@ -196,7 +196,7 @@ export function OptionList({ keyPrefix, options }: { keyPrefix: string; options:
       {options.map((opt, i) => (
         <li key={`${keyPrefix}-opt-${i}`} className="flex gap-2">
           {optionHasOwnLabel(opt) ? null : <span aria-hidden="true" className="mt-[11px] h-1 w-1 flex-none rounded-full bg-warm-label" />}
-          <MathText text={opt} className="text-[15px] leading-[1.6] text-foreground" />
+          <MathText text={opt} className={`${OPTION_MATHS} text-[15px] leading-[1.6] text-foreground`} />
         </li>
       ))}
     </ul>

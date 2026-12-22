@@ -498,6 +498,13 @@ function Block({ block }: { block: string }) {
 
 type RenderPiece = { kind: 'text'; block: string } | Exclude<TablePiece, { kind: 'text' }>;
 
+/* For an answer option. An option that is only maths ("$$50^\circ$$") counts as
+   "alone on its line", so it was laid out as a displayed equation: centred, with
+   about 60px of air, and its dot left behind on another row (345 live questions,
+   22 Dec 2026). Same KaTeX output, laid out as a list item. */
+export const OPTION_MATHS =
+  'min-w-0 [&>div>div]:!-my-1 [&_.katex-display]:!my-0 [&_.katex-display>.katex]:text-left';
+
 export function MathText({ text, className = '' }: { text: string; className?: string }) {
   /* Blank lines are the source's own paragraph breaks. Splitting on them and
      spacing the blocks beats `whitespace-pre-wrap` over the whole string,

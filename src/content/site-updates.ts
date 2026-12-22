@@ -3,6 +3,41 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-178",
+    pr: 178,
+    date: "2026-12-22",
+    title: "Steadier pages, and a contact button that is always there",
+    summary: "Pages hold still while they load, the WhatsApp button is on the first screen of every teacher's page on a phone, and small text is easier to read.",
+    area: "site",
+    audience: "everyone",
+    features: [
+      {
+        title: "Find a school by typing its name",
+        body: "The Schools page has a search box, so there is no need to scroll through every school.",
+        steps: [
+          "Open the Schools page.",
+          "Type part of the name, for example Don Bosco.",
+          "Tap the school to see its papers.",
+        ],
+        where: "Schools page, at the top of the list",
+        cta: { label: "Open the Schools page", to: "/schools" },
+        mockup: { kind: "phone", title: "Search schools", lines: ["Don Bosco School, Bandel", "Don Bosco School, Liluah", "Don Bosco School, Park Circus"] },
+      },
+    ],
+    fixes: [
+      "On a phone, the WhatsApp button on a teacher's page used to hide behind the bottom bar. Now it is always in reach.",
+      "Many pages used to jump while loading. Now they hold still.",
+      "The papers list inside Teachers used to stop at 24. Now it goes on to the last paper.",
+      "When the connection dropped, pages used to say there was nothing there. Now they say they could not load, with a button to try again.",
+      "Maths answer choices used to be spread out with stray dots. Now they are a tidy list.",
+      "Papers from the same school, class and year used to look identical in a list. Now each one shows how many questions it has.",
+      "Reviews left without a name used to be missing on some teachers' pages. Now they show.",
+      "Signing in before confirming your email used to say the password was wrong. Now it offers to send the email again.",
+      "For teachers: Undo after pausing a listing used to pause it again. Now it brings the listing back.",
+      "For teachers: picking a new photo used to remove the old one before saving. Now the old one stays until you save.",
+    ],
+  },
+  {
     id: "pr-177",
     pr: 177,
     date: "2026-12-22",

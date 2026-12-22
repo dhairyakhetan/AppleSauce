@@ -387,7 +387,7 @@ export default function SubmitPaper() {
                       {...controlProps}
                       name="contact"
                       value={form.contact}
-                      placeholder="Only if you want us to come back to you"
+                      placeholder="Only if you want a reply"
                       onChange={(e) => set('contact')(e.target.value)}
                     />
                   )}

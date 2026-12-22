@@ -133,7 +133,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       ) : null}
 
-      {children}
+      {/* One screen is held above the footer from the first frame. While a page's
+          code was still arriving this space was empty, so the footer was drawn at
+          the top and then thrown down the page: a layout shift of up to 1.95 on
+          subject pages (good is under 0.1), measured 22 Dec 2026. The wrapper is
+          always there, or moving between page types would remount the page. */}
+      <div className={chromeless || footerless ? undefined : 'min-h-screen'}>{children}</div>
 
       {!chromeless && !footerless && (
         <>

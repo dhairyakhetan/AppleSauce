@@ -168,7 +168,8 @@ export function TeacherComments({ teacherId, subject, teacherSlug, teacherName, 
          rows have no profile to look up by design. */
       const userIds = [...new Set(filteredComments.map((c) => c.user_id).filter(Boolean))];
       if (userIds.length === 0) {
-        setComments([]);
+        // Every review here is anonymous: nobody to look up, still reviews to show.
+        setComments(filteredComments.map((comment) => ({ ...comment, profiles: null })));
         return;
       }
 
@@ -491,8 +492,7 @@ export function TeacherComments({ teacherId, subject, teacherSlug, teacherName, 
           {comments.length > visibleCommentsCount && (
             <div className="mt-4 flex justify-center">
               <Button variant="muted" size={44} onClick={() => setVisibleCommentsCount((prev) => prev + 5)}>
-                Load more reviews (
-                <span className="tabular-nums">{comments.length - visibleCommentsCount}</span> remaining)
+                {`Load more reviews (${comments.length - visibleCommentsCount} remaining)`}
               </Button>
             </div>
           )}

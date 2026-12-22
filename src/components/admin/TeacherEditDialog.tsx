@@ -20,7 +20,7 @@ import { CONTACTS_FAILED_WORDS, buildTeacherUpdate, closeWithGuard, contactsFail
    (sticky footer), and closing with unsaved changes asks first. What a save
    writes is built by buildTeacherUpdate, the same fields as before. */
 
-const FIELD = 'h-auto border border-warm-hairline bg-card focus-visible:ring-1 focus-visible:ring-ring';
+const FIELD = 'h-auto border border-warm-hairline bg-card focus-visible:ring-2 focus-visible:ring-ring';
 const OPTION = 'cursor-pointer text-[13px] text-warm-prose';
 
 const norm = (v: string) => v.trim().toLowerCase();

@@ -317,13 +317,13 @@ export default function BankPaper() {
   /* Same subject + class, for the "more papers like this" section — public
      metadata (school/cls/subject/board/year, no question text), so this
      runs for every visitor, not just a signed-in one. */
-  const [siblings, setSiblings] = useState<{ id: string; title: string; year: string | number | null }[]>([]);
+  const [siblings, setSiblings] = useState<{ id: string; title: string; year: string | number | null; questions: number | null }[]>([]);
   useEffect(() => {
     if (!paper) { setSiblings([]); return; }
     let cancelled = false;
     supabase
       .from('bank_papers')
-      .select('id,school,cls,subject,year')
+      .select('id,school,cls,subject,year,question_count')
       .eq('is_published', true).gt('question_count', 0)
       .eq('needs_review', false)
       .eq('subject', paper.subject)
@@ -335,7 +335,7 @@ export default function BankPaper() {
       .limit(50)
       .then(({ data }) => {
         if (cancelled || !data) return;
-        setSiblings(data.map((r) => ({ id: r.id, title: [paperSourceName(r.school), `Class ${r.cls} ${bankSubjectToSite(r.subject)}`].filter(Boolean).join(' '), year: hasYear(r.year) ? r.year : null })));
+        setSiblings(data.map((r) => ({ id: r.id, title: [paperSourceName(r.school), `Class ${r.cls} ${bankSubjectToSite(r.subject)}`].filter(Boolean).join(' '), year: hasYear(r.year) ? r.year : null, questions: r.question_count })));
       });
     return () => { cancelled = true; };
   }, [paper]);
@@ -699,12 +699,12 @@ export default function BankPaper() {
           <button
             type="button"
             onClick={() => { setFailed(false); setLoading(true); setRetryTick((n) => n + 1); }}
-            className="tap-44 mt-3 inline-flex items-center rounded-full bg-brand px-5 text-[15px] font-bold text-brand-foreground"
+            className="mt-3 inline-flex min-h-11 items-center rounded-full bg-brand px-5 text-[15px] font-bold text-brand-foreground"
           >
             Try again
           </button>
           <br />
-          <Link to="/past-papers" className="mt-3 inline-flex min-h-11 items-center font-semibold text-brand-blue">
+          <Link to="/past-papers" className="mt-3 inline-flex min-h-11 items-center font-semibold text-indigo-link-on-dark">
             Back to past papers
           </Link>
         </main>
@@ -754,8 +754,10 @@ export default function BankPaper() {
               </span>
               {paper ? <DebugId label="paper" value={paper.id} /> : null}
             </h1>
-            {facts.length > 0 && (
-              <p className="truncate text-[12px] tabular-nums text-white/60" title={facts.join(' · ')}>
+            {(loading || facts.length > 0) && (
+              /* Held open while loading: this bar grew by a line when the facts
+                 arrived and pushed the whole paper down. */
+              <p className="min-h-[18px] truncate text-[12px] tabular-nums text-white/60" title={facts.join(' · ') || undefined}>
                 {facts.join(' · ')}
               </p>
             )}
@@ -764,7 +766,7 @@ export default function BankPaper() {
       </div>
 
       {/* Outside the sticky block, so these scroll away with the page. */}
-      {(chapters.length > 1 || questions.length > 0) && (
+      {(loading || chapters.length > 1 || questions.length > 0) && (
         <div className="bg-panel">
           <div className={`${CONTAINER} pb-3`}>
             <div className="relative">
@@ -780,6 +782,8 @@ export default function BankPaper() {
                 className="h-10 w-full rounded-full bg-white/10 pl-10 pr-4 text-base text-white placeholder:text-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-panel"
               />
             </div>
+            {/* Held for the chapter buttons, which nearly every Maths paper has and no other subject does yet. */}
+            {loading && (!paper || displaySubject === 'Maths') && <div className="mt-2.5 h-9" aria-hidden="true" />}
             {chapters.length > 1 && (
               /* overscroll-x-contain: this row starts flush with the physical
                  left edge on mobile (-mx-4 cancels the page's own padding), so
@@ -821,6 +825,7 @@ export default function BankPaper() {
             )}
           </div>
         )}
+        {loading && !paper && <div className="h-[113px] sm:h-[59px]" aria-hidden="true" />}
         {paper && !paper.needsReview && (
           <>
             <PaperDisclaimerDialog />
@@ -836,16 +841,13 @@ export default function BankPaper() {
             the paper rather than scrolling inside itself, so the page keeps
             one scrollbar. */}
         <PaperSurface>
-          {loading && (
-            /* The final layout in outline: a header, then rows with a number
-               in the margin, so the sheet settles into place without a jump. */
-            <div className="grid gap-5" aria-busy="true">
-              <p role="status" className="sr-only">Loading the paper</p>
-              <div className="mx-auto h-[88px] w-full max-w-md animate-shimmer rounded-[6px] bg-muted bg-[length:200%_100%]" />
-              {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="h-[72px] animate-shimmer rounded-[6px] bg-muted bg-[length:200%_100%]" />
-              ))}
-            </div>
+          {/* The final layout in outline, one part at a time: the header's outline
+              goes when the header arrives, the rows' when the questions do. They
+              used to be one block above the header, so for a moment the paper's
+              own title was drawn under the grey rows and then thrown to the top. */}
+          {loading && <p role="status" className="sr-only">Loading the paper</p>}
+          {loading && !paper && (
+            <div className="mx-auto h-[118px] w-full max-w-md animate-shimmer rounded-[6px] bg-muted bg-[length:200%_100%]" aria-hidden="true" />
           )}
 
           {/* Coming soon: the paper is listed (is_published stays true — it
@@ -894,6 +896,15 @@ export default function BankPaper() {
               generalInstructions={paper.generalInstructions}
               incompleteNote={paper.incompleteNote}
             />
+          )}
+
+          {loading && !paper?.needsReview && (
+            /* Ten rows, so the footer waits below the screen on a tablet too. */
+            <div className="mt-5 grid gap-5" aria-busy="true">
+              {Array.from({ length: 10 }, (_, i) => (
+                <div key={i} className="h-[72px] animate-shimmer rounded-[6px] bg-muted bg-[length:200%_100%]" />
+              ))}
+            </div>
           )}
 
           {paper && !paper.needsReview && visible.length > 0 && (

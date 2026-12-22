@@ -350,9 +350,10 @@ export async function getTeacherBySlug<T = any>(slug: string): Promise<{ teacher
 
   if (teacherResult) {
     const { data, error } = teacherResult;
-    if (error) {
-      if (import.meta.env.DEV) console.warn('getTeacherBySlug (teachers_list) error:', error);
-    } else if (data) {
+    /* Thrown, not swallowed: returning null told a parent on a bad connection
+       "Teacher not found ... has been removed". The page has a retry for this. */
+    if (error) throw new Error(`teacher ${slug}: ${error.message}`);
+    if (data) {
       teacherData = data as unknown as T;
       setCache(teacherCacheKey, teacherData, CACHE_TTL.TEACHER_PROFILE);
     }

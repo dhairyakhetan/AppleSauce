@@ -62,7 +62,7 @@ export function BottomNav() {
          (see the Navbar.tsx comment for the confirmed repro) — pointer-events
          is the part that actually stops a tap meant for the popup from
          quietly landing on "Past papers" underneath and navigating away. */
-      className={`fixed inset-x-3 bottom-3 pb-[env(safe-area-inset-bottom)] lg:hidden ${
+      className={`fixed inset-x-3 bottom-3 pb-[env(safe-area-inset-bottom)] tiny:hidden lg:hidden ${
         searchExpanded ? 'z-30 pointer-events-none' : 'z-50'
       }`}
     >

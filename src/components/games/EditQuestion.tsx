@@ -53,7 +53,7 @@ export function EditQuestion({ q, others, onSave, onCancel }: {
       <textarea id={`edit-${q.id}`} rows={Math.min(10, text.split('\n').length + 2)} value={text} autoFocus spellCheck={false}
         onChange={(e) => { setText(e.target.value); setError(''); }}
         onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onCancel(); } if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); } }}
-        className={cn(FIELD, 'resize-y py-2 font-mono text-[14px] leading-relaxed')} />
+        className={cn(FIELD, 'resize-y py-2 font-mono leading-relaxed sm:text-[14px]')} />
       {(errors.length > 0 || refused || error) && (
         <ul className="flex flex-col gap-1 rounded-xl bg-destructive/10 px-3 py-2 text-[13px] text-foreground" role="alert">
           {errors.map((t) => <li key={t}>{t}</li>)}

@@ -332,15 +332,18 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
   // In-place Teachers/Past-papers toggle — no navigation, same URL, this
   // page's own filter state reused for both. See handleSearchModeChange.
   const [viewMode, setViewMode] = useState<'teachers' | 'papers'>('teachers');
-  const [papers, setPapers] = useState<PaperSheetCardPaper[]>([]);
-  const [papersTotal, setPapersTotal] = useState(0);
-  const [papersPage, setPapersPage] = useState(0);
+  /* Every match is already in memory (the bank index loads whole), so "more" is
+     a longer slice, not another request. The old next-page request asked only the
+     empty `papers` table, so this list stopped at 24 of 687 with no word why. */
+  const [matchedPapers, setMatchedPapers] = useState<PaperSheetCardPaper[]>([]);
+  const [papersShown, setPapersShown] = useState(0);
   const [papersLoading, setPapersLoading] = useState(false);
-  const [papersLoadingMore, setPapersLoadingMore] = useState(false);
   const [papersLoadError, setPapersLoadError] = useState(false);
   const bankPapersRef = useRef<PaperSheetCardPaper[] | null>(null);
   const [papersRetryToken, setPapersRetryToken] = useState(0);
   const PAPERS_PAGE_SIZE = 24;
+  const papers = useMemo(() => matchedPapers.slice(0, papersShown), [matchedPapers, papersShown]);
+  const papersTotal = matchedPapers.length;
 
   useEffect(() => {
     if (viewMode !== 'papers') return;
@@ -364,6 +367,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
           exam_type: b.exam,
           year: hasYear(b.year) ? Number(String(b.year).slice(0, 4)) : 0,
           file_url: null,
+          questionCount: b.questionCount,
           needsReview: b.needsReview,
         };
       });
@@ -374,7 +378,6 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
     async function fetchPapers() {
       setPapersLoading(true);
       setPapersLoadError(false);
-      setPapersPage(0);
       try {
         const bank = await loadBankOnce();
         const eq = (want: string[], value: string) =>
@@ -403,7 +406,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
 
         let query = supabase
           .from('papers')
-          .select('id,title,school,subject,class,board,exam_type,year', { count: 'exact' })
+          .select('id,title,school,subject,class,board,exam_type,year')
           .eq('is_published', true);
         if (filters.subjects.length > 1) query = query.in('subject', filters.subjects);
         else if (filters.subjects.length === 1) query = query.eq('subject', filters.subjects[0]);
@@ -415,16 +418,14 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
         else if (rawSchoolFilters.length === 1) query = query.eq('school', rawSchoolFilters[0]);
         if (filters.examTypes.length > 1) query = query.in('exam_type', filters.examTypes);
         else if (filters.examTypes.length === 1) query = query.eq('exam_type', filters.examTypes[0]);
-        const { data, error, count } = await query
+        const { data, error } = await query
           .order('year', { ascending: false })
-          .order('school', { ascending: true })
-          .range(0, PAPERS_PAGE_SIZE - 1);
+          .order('school', { ascending: true });
         if (error) throw error;
         if (cancelled) return;
 
-        const merged = [...bankMatches, ...((data as PaperSheetCardPaper[]) ?? [])];
-        setPapers(merged.slice(0, PAPERS_PAGE_SIZE));
-        setPapersTotal((count ?? 0) + bankMatches.length);
+        setMatchedPapers([...bankMatches, ...((data as PaperSheetCardPaper[]) ?? [])]);
+        setPapersShown(PAPERS_PAGE_SIZE);
       } catch {
         if (!cancelled) setPapersLoadError(true);
       } finally {
@@ -437,49 +438,11 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewMode, filters.subjects.join(','), filters.classes.join(','), filters.boards.join(','), filters.schools.join(','), filters.examTypes.join(','), papersRetryToken]);
 
-  // Was inline in the "Load more" button's onClick — pulled out so the
-  // infinite-scroll sentinel below can call the exact same function a click
-  // used to.
-  const loadMorePapers = useCallback(async () => {
-    setPapersLoadingMore(true);
-    try {
-      const nextPage = papersPage + 1;
-      const from = nextPage * PAPERS_PAGE_SIZE;
-      let query = supabase
-        .from('papers')
-        .select('id,title,school,subject,class,board,exam_type,year')
-        .eq('is_published', true);
-      if (filters.subjects.length > 1) query = query.in('subject', filters.subjects);
-      else if (filters.subjects.length === 1) query = query.eq('subject', filters.subjects[0]);
-      if (filters.classes.length > 1) query = query.in('class', filters.classes);
-      else if (filters.classes.length === 1) query = query.eq('class', filters.classes[0]);
-      if (filters.boards.length > 1) query = query.in('board', filters.boards);
-      else if (filters.boards.length === 1) query = query.eq('board', filters.boards[0]);
-      // The same school and exam type filters as page 1 (fetchPapers above), or page 2 onward shows excluded papers.
-      const rawSchoolFilters = filters.schools.flatMap((label) => rawSchoolsFor(label));
-      if (rawSchoolFilters.length > 1) query = query.in('school', rawSchoolFilters);
-      else if (rawSchoolFilters.length === 1) query = query.eq('school', rawSchoolFilters[0]);
-      if (filters.examTypes.length > 1) query = query.in('exam_type', filters.examTypes);
-      else if (filters.examTypes.length === 1) query = query.eq('exam_type', filters.examTypes[0]);
-      const { data, error } = await query
-        .order('year', { ascending: false })
-        .order('school', { ascending: true })
-        .range(from - (bankPapersRef.current?.length ?? 0), from - (bankPapersRef.current?.length ?? 0) + PAPERS_PAGE_SIZE - 1);
-      if (error) throw error;
-      setPapers((prev) => [...prev, ...((data as PaperSheetCardPaper[]) ?? [])]);
-      setPapersPage(nextPage);
-    } catch {
-      // Leave existing results in place; the sentinel fires again on the
-      // next scroll-into-view rather than needing a click to retry.
-    } finally {
-      setPapersLoadingMore(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [papersPage, filters.subjects.join(','), filters.classes.join(','), filters.boards.join(','), filters.schools.join(','), filters.examTypes.join(',')]);
+  const loadMorePapers = useCallback(() => setPapersShown((n) => n + PAPERS_PAGE_SIZE), []);
 
   const papersInfiniteScrollRef = useInfiniteScroll({
     hasMore: papers.length < papersTotal,
-    loading: papersLoadingMore,
+    loading: papersLoading,
     onLoadMore: loadMorePapers,
   });
 
@@ -1264,10 +1227,8 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
             if (isStale()) return;
           }
 
-          const candidateRecords: any[] = shikRes.error ? [] : (shikRes.data || []);
-          if (shikRes.error && import.meta.env.DEV) {
-            console.error('Error fetching Shikshaqmine prefilter:', shikRes.error.message);
-          }
+          if (shikRes.error) throw shikRes.error; // shown as "could not load", never as "no teachers"
+          const candidateRecords: any[] = shikRes.data || [];
           allShikshaqData = candidateRecords;
 
           // Exact-match pass: the server prefilter above is deliberately over-inclusive
@@ -1290,6 +1251,8 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
               chunks.map((chunk) => supabase.from('teachers_list').select(selectCols).in('slug', chunk))
             );
             if (isStale()) return;
+            const failedChunk = results.find((r) => r.error);
+            if (failedChunk?.error) throw failedChunk.error;
             teachersData = results.flatMap((r) => r.data || []);
           }
 
@@ -1322,6 +1285,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
             if (isStale()) return;
 
             if (paged.failed) {
+              setFetchError(true); // or a dropped connection reads as "no teachers match"
               setTeachers([]);
               if (loadingTimeoutRef.current) clearTimeout(loadingTimeoutRef.current);
               setLoading(false);
@@ -2068,7 +2032,9 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
             hasZeroResults ? (
               <>Tuition teachers <span className="font-black">in Kolkata</span></>
             ) : (
-              <>{resultCountLabel} tuition teacher{teachers.length === 1 ? '' : 's'} <span className="font-black">in Kolkata</span></>
+              /* Three digits wide from the start: with a bare … the heading was one line on a phone,
+                 then two when the number came, and pushed the search box down. */
+              <><span className="inline-block min-w-[3ch]">{resultCountLabel}</span> tuition teacher{teachers.length === 1 ? '' : 's'} <span className="font-black">in Kolkata</span></>
             )
           )}
         </h1>
@@ -2258,11 +2224,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
                     ))}
                   </div>
                   {papers.length < papersTotal ? (
-                    <div ref={papersInfiniteScrollRef} className="mt-8 flex justify-center">
-                      {papersLoadingMore && (
-                        <span className="text-meta font-semibold text-muted-foreground">Loading…</span>
-                      )}
-                    </div>
+                    <div ref={papersInfiniteScrollRef} className="mt-8 h-12" aria-hidden="true" />
                   ) : (
                     <ListEnd count={papers.length} what="papers" />
                   )}

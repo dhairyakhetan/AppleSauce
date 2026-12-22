@@ -192,7 +192,7 @@ export default function TeacherProfile() {
   const navigate = useNavigate();
   const location = useLocation();
   const [primaryCtaVisible, setPrimaryCtaVisible] = useState(true);
-  const primaryCtaRef = useRef<HTMLDivElement>(null);
+  const primaryCtaRef = useRef<HTMLButtonElement>(null);
   // M36 — the floating CTA's fade/slide must only ever play in response to a
   // real open/close (IntersectionObserver) state change, never as a side
   // effect of the element simply mounting. The transition classes are held
@@ -373,7 +373,14 @@ export default function TeacherProfile() {
   useEffect(() => {
     const node = primaryCtaRef.current;
     if (!node) return;
-    const observer = new IntersectionObserver(([entry]) => setPrimaryCtaVisible(entry.isIntersecting), { threshold: 0 });
+    /* The BUTTON, and all of it, clear of the bars. This used to watch the whole
+       mint panel for a single pixel, so on a 360x780 phone the panel's top edge,
+       hidden behind the bottom bar, counted as "seen": the floating button stepped
+       aside and the first screen had no way to message the teacher at all. */
+    const observer = new IntersectionObserver(([entry]) => setPrimaryCtaVisible(entry.isIntersecting), {
+      rootMargin: '-64px 0px -96px 0px',
+      threshold: 0.98,
+    });
     observer.observe(node);
     return () => observer.disconnect();
   }, [teacher?.id]);
@@ -1143,11 +1150,12 @@ export default function TeacherProfile() {
             {/* Contact panel — mobile/tablet only; desktop's contact card lives in
                 the sticky right column below. Green WhatsApp CTA (design.md §4).
                 Handoff P-008: bg-muted -> bg-mint, radius 20 -> 30. */}
-            <BentoPanel ref={primaryCtaRef} fill="mint" className="flex flex-col p-4 lg:hidden">
+            <BentoPanel fill="mint" className="flex flex-col p-4 lg:hidden">
               <p className="mb-[12px] text-[14px] leading-[1.55] text-[#3E6F53] dark:text-[#B3CDBD]">
                 Fees and arrangements are settled directly between you and the teacher. Shikshaq takes no commission.
               </p>
               <Button
+                ref={primaryCtaRef}
                 variant="whatsapp"
                 size={52}
                 onClick={handleWhatsAppClick}
@@ -1383,13 +1391,14 @@ export default function TeacherProfile() {
       <div
         aria-hidden={primaryCtaVisible}
         data-state={primaryCtaVisible ? 'closed' : 'open'}
-        className={`fixed inset-x-4 z-50 lg:hidden motion-reduce:transition-none ${
+        className={`fixed inset-x-4 bottom-[calc(84px+env(safe-area-inset-bottom))] z-50 short-landscape:left-auto tiny:bottom-3 lg:hidden motion-reduce:transition-none ${
           ctaMotionReady ? 'transition-[opacity,transform] duration-500 ease-snap' : ''
         } ${
           primaryCtaVisible ? 'pointer-events-none translate-y-2 opacity-0' : 'translate-y-0 opacity-100'
         }`}
-        style={{ bottom: 'calc(84px + env(safe-area-inset-bottom))' }}
       >
+        {/* On a phone held sideways it is a short pill at the right: full width, it
+            lay across the teacher's name. */}
         {/* P-013: radius 999 "to match the two floating pills it sits between",
             and S-007's ⚠ "no shadow on any button". It had `.sticker
             .outline-offset-shadow` — the character-layer treatment, a 4px white

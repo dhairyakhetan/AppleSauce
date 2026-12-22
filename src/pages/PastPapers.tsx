@@ -581,7 +581,7 @@ export default function PastPapers() {
                 or fragile-looking numbers, matching the tone of the B3
                 pre-footer's "Real school papers, shared by students, free to
                 read." headline just below on this same page. */}
-            <p className="mt-3 max-w-[62ch] text-[15px] leading-[1.55] text-white/[.82] sm:mt-4 sm:text-[18px]">
+            <p className="mt-3 max-w-[62ch] text-[15px] leading-[1.55] text-white/90 sm:mt-4 sm:text-[18px]">
               {/* Not "from Kolkata schools" any more: the question bank added
                   193 ICSE and CBSE papers, and while some are Kolkata ones
                   (La Martiniere, Bhavan's, DPS Joka, Don Bosco Park Circus)
@@ -1109,7 +1109,7 @@ export default function PastPapers() {
                   key={`class-${c}`}
                   type="button"
                   onClick={() => navigate(`/past-papers/results?filter_classes=${encodeURIComponent(c)}`)}
-                  className="flex h-12 items-center justify-center rounded-2xl bg-brand-blue-subtle text-[16px] font-extrabold tabular-nums text-brand-blue-deep transition-colors duration-tap hover:bg-brand-blue hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className="flex h-12 items-center justify-center rounded-2xl bg-brand-blue-subtle text-[14px] font-extrabold tabular-nums sm:text-[16px] text-brand-blue-deep transition-colors duration-tap hover:bg-brand-blue hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   Class {c}
                 </button>

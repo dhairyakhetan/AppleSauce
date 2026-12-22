@@ -48,7 +48,7 @@ function Field({ label, error, hint, required, className, children }: FieldProps
       <Eyebrow as="span">
         <label htmlFor={id}>
           {label}
-          {required ? <span className="text-facet-destructive"> *</span> : null}
+          {required ? <span className="text-destructive"> *</span> : null}
         </label>
       </Eyebrow>
 
@@ -66,7 +66,7 @@ function Field({ label, error, hint, required, className, children }: FieldProps
 
       {error ? (
         /* role="alert" so the message is announced when it appears on blur. */
-        <p id={errorId} role="alert" className="text-meta text-facet-destructive">
+        <p id={errorId} role="alert" className="text-meta text-destructive">
           {error}
         </p>
       ) : hint ? (

@@ -11,7 +11,7 @@ import { AdminHeader, buildAdminNav } from '@/pages/admin/shell';
 import { useAdminSectionCounts } from '@/pages/admin/useAdminSectionCounts';
 import { AdminStatusPill } from '@/pages/admin/AdminTable';
 import { BentoPanel, BentoStack } from '@/components/layout/PageContainer';
-import { MathText } from '@/components/papers/math-text';
+import { MathText, OPTION_MATHS } from '@/components/papers/math-text';
 import { cn } from '@/lib/utils';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { displaySchool } from '@/lib/school-display';
@@ -988,7 +988,7 @@ const QuestionEditor = memo(function QuestionEditor({ row, depth, snippetUrl, on
               <span aria-hidden="true" className="mt-[9px] h-1 w-1 flex-none rounded-full bg-warm-label" />
               <MathText
                 text={`${o.label ? `(${o.label}) ` : ''}${o.text ?? ''}`}
-                className="text-[14px] leading-[1.55] text-warm-prose"
+                className={`${OPTION_MATHS} text-[14px] leading-[1.55] text-warm-prose`}
               />
             </li>
           ))}

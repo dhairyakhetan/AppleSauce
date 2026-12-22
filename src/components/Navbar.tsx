@@ -197,7 +197,7 @@ export function Navbar() {
          mobile route to Sign out, admin, favourites and My teachers. Once
          scrolled past the block it becomes the normal opaque bar, because
          white-on-bone would be unreadable. */
-      className={`fixed inset-x-3 top-3 rounded-full shadow-pill transition-colors duration-tap lg:hidden ${
+      className={`fixed inset-x-3 top-3 rounded-full shadow-pill transition-colors duration-tap tiny:absolute lg:hidden ${
         /* Solid opaque nav bar, tinted for what it is sitting over.
            Previously used glass with backdrop-filter blur; now solid opaque
            with the same visual polish (gradient highlights and inset shadows). */

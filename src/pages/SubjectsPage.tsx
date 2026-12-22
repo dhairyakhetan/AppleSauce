@@ -122,7 +122,7 @@ export default function SubjectsPage() {
                  reflows when the real tiles land. */
               <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" aria-busy="true" aria-live="polite">
                 <span className="sr-only">Loading…</span>
-                {[...Array(8)].map((_, i) => (
+                {[...Array(20)].map((_, i) => (
                   <div
                     key={i}
                     className="h-28 rounded-2xl bg-gradient-to-r from-muted via-background to-muted bg-[length:200%_100%] animate-shimmer"

@@ -822,6 +822,7 @@ export default function Index() {
             </h1>
 
             {/* H-007: live facet-count pills replace the old stat-pill pair. */}
+            {home.isPending && <div className="mt-4 h-[38px]" aria-hidden="true" />}
             {heroMode === 'teachers' && subjects.length > 0 && (
               <div key="pills-teachers" className="-mx-[22px] mt-4 animate-blur-swap overflow-x-auto px-[22px] scrollbar-hide motion-reduce:animate-none">
                 <div className="flex w-max items-center gap-2">
@@ -1225,7 +1226,7 @@ export default function Index() {
               <div className="mt-4">
                 <EmptyResults
                   icon={<BookOpen className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" />}
-                  heading="Subjects are being updated"
+                  heading={loadError ? 'We could not load subjects just now' : 'Subjects are being updated'}
                   message="Please check back shortly. You can still search for any subject directly."
                   action={{ label: 'Browse all teachers', onClick: () => navigate('/all-tuition-teachers-in-kolkata') }}
                 />
@@ -1336,9 +1337,11 @@ export default function Index() {
                         tintKey={p.tintKey}
                         comingSoon={p.comingSoon}
                         href={`/past-papers/${p.id}`}
-                        size="mobile"
-                        /* Three fit a phone; the rest are there to scroll to. */
-                        className="flex-none"
+                        /* The same size as the /past-papers shelf. At 118x156 the
+                           words did not fit: the year and "41 questions" were cut
+                           off at every width. */
+                        size="desktop"
+                        className="flex-none !h-[228px] !w-[150px]"
                       />
                     ))}
                   </div>
@@ -1347,8 +1350,8 @@ export default function Index() {
                 <div className="mt-5 lg:flex-1">
                   <EmptyResults
                     icon={<FileText className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" />}
-                    heading="Papers are being added"
-                    message="Free ICSE, CBSE and ISC papers. Check back shortly."
+                    heading={loadError ? 'We could not load papers just now' : 'Papers are being added'}
+                    message={loadError ? 'Check your connection and try again. The papers are still there.' : 'Free ICSE, CBSE and ISC papers. Check back shortly.'}
                     action={{ label: 'Browse past papers', onClick: () => navigate('/past-papers') }}
                   />
                 </div>

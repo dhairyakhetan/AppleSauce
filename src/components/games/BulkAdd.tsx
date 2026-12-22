@@ -85,7 +85,7 @@ export function BulkAdd({ api, list, blocked, onSaved }: {
       <label htmlFor="bulk-text" className="text-[12px] font-semibold text-warm-secondary">Chapters to add</label>
       <textarea id="bulk-text" aria-describedby="bulk-how" rows={8} value={text} spellCheck={false} placeholder={EXAMPLE} disabled={saving}
         onChange={(e) => { setText(e.target.value); setError(''); }}
-        className={cn(FIELD, 'min-h-[180px] py-2 font-mono text-[14px] sm:text-[14px]')} />
+        className={cn(FIELD, 'min-h-[180px] py-2 font-mono sm:text-[14px]')} />
 
       {read.problems.length > 0 && (
         <ul role="alert" aria-label="Lines to fix" className="flex flex-col gap-1 rounded-[18px] bg-muted px-4 py-3 text-[13px]">

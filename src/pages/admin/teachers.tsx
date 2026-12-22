@@ -130,7 +130,7 @@ export const realTeachersApi: TeachersAdminApi = {
   async uploadHero(teacherId, file) {
     let compressed: File;
     try {
-      compressed = await imageCompression(file, { maxSizeMB: 1, maxWidthOrHeight: 1920, useWebWorker: true, fileType: file.type });
+      compressed = await imageCompression(file, { maxSizeMB: 0.2, maxWidthOrHeight: 900, useWebWorker: true, fileType: file.type });
     } catch (compressionError) {
       if (import.meta.env.DEV) console.warn('Image compression failed, using original file:', compressionError);
       compressed = file;

@@ -287,7 +287,7 @@ export default function About() {
                   beat after the last instead of the whole grid landing as
                   one flat block; hover lift gives them the same tactility
                   the rest of the product's cards already have. */}
-              <div className="stagger-children mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-3">
+              <div className="stagger-children mt-4 grid grid-cols-2 gap-2.5 [&>:last-child:nth-child(odd)]:col-span-2 lg:grid-cols-3 lg:[&>:last-child:nth-child(odd)]:col-span-1">
                 {statTiles.map((st) => (
                   <div
                     key={st.label}
