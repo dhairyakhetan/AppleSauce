@@ -382,8 +382,8 @@ export function loadPaper(paperId: string): Promise<BankPaper | null> {
   });
 }
 
-/* question_count counts every row; the Maths hold keeps flagged questions off
-   the page. The count a reader is promised ("Sign in to read all N", "N
+/* question_count counts every question (shared passages are left out); the hold
+   keeps flagged questions off the page. The count a reader is promised ("Sign in to read all N", "N
    questions") is the visible one, from the same rule the reader RPC applies.
    Any failure keeps question_count: a slightly high number beats no page. */
 function withVisibleCount(paper: BankPaper): Promise<BankPaper> {

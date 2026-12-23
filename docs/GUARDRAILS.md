@@ -507,7 +507,7 @@ verified: real HTTP calls with a student JWT (the proofs are SQL-level role simu
       all on tables from anon, authenticated` so a future view is closed by default (not done, a wider change).
 - [x] **Student links and likes belong to their owner (22 Dec 2026).** `student_teachers`: a student reads only their own
       rows, `anon` has no access (`20261222100000`, applied live). `teacher_upvotes`: a person reads only their own rows and
-      admins read all (`20261222110000`, to be run once the dashboard change in the same pull request is live). Public like
+      admins read all (`20261222110000`, applied live 23 Dec 2026 after the dashboard change). Public like
       counts come from `teacher_upvote_totals()`, SECURITY DEFINER on purpose because it returns a teacher and a number,
       never a person; `src/lib/upvotes-private.test.ts` stops a screen from counting the raw table. **Lesson: narrowing a
       SELECT rule also narrows `delete ... where`, with no error. Admins clear a teacher's likes that way, so list every

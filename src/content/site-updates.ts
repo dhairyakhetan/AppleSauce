@@ -3,6 +3,20 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-180",
+    pr: 180,
+    date: "2026-12-23",
+    title: "A paper's question count is the same everywhere",
+    summary: "The number of questions on a paper's own page now matches the number on its card in the library.",
+    area: "papers",
+    audience: "everyone",
+    features: [],
+    fixes: [
+      "A shared passage used to be counted as a question on the paper's page, so 45 papers showed a higher number there than in the library. Now only real questions are counted.",
+      "Search results could show a question count that included questions still being checked. Now they show the number you can read.",
+    ],
+  },
+  {
     id: "pr-179",
     pr: 179,
     date: "2026-12-23",

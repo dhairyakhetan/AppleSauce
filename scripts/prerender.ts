@@ -1078,8 +1078,8 @@ function writeAppShell(pristineTemplate: string): void {
  * enforceable by the build instead of by memory.
  */
 /**
- * question_count counts every row; the Maths hold keeps flagged questions off
- * the page, so the "All N questions" a crawler reads uses the visible count,
+ * question_count counts every question (shared passages are left out); the hold
+ * keeps flagged questions off the page, so the "All N questions" a crawler reads uses the visible count,
  * the same number the browser shows (src/lib/question-bank.ts). Counts only,
  * anon key. A failure keeps question_count and says so: a slightly high number
  * beats a failed deploy nobody here can read the logs of.
