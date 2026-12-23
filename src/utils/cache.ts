@@ -181,6 +181,22 @@ export function getShikshaqmineBySlugCacheKey(slug: string): string {
 }
 
 /**
+ * Cache key for the full Shikshaqmine profile row on a teacher's page. v2: the
+ * row now carries is_paused, so rows kept under the old key (which has no such
+ * field) must not be read back as "not paused".
+ */
+export function getShikshaqmineProfileCacheKey(slug: string): string {
+  return `shikshaqmine_profile_v2_${slug}`;
+}
+
+/**
+ * Cache key for the teachers_list row on a teacher's page.
+ */
+export function getTeacherProfileRowCacheKey(slug: string): string {
+  return `teacher_profile_row_${slug}`;
+}
+
+/**
  * Generate cache key for user profile
  */
 export function getUserProfileCacheKey(userId: string): string {
@@ -192,7 +208,10 @@ export function getUserProfileCacheKey(userId: string): string {
  */
 export function invalidateTeacherCache(slug: string): void {
   removeCache(getTeacherProfileCacheKey(slug));
+  removeCache(getTeacherProfileRowCacheKey(slug));
+  removeCache(getShikshaqmineProfileCacheKey(slug));
   removeCache(getShikshaqmineBySlugCacheKey(slug));
+  removeCache(getShikshaqmineBySlugCacheKey(slug) + '_basic_v2');
   // Also clear teachers list cache since it might include this teacher
   // Clear all teachers list cache keys
   const keys = Object.keys(localStorage);

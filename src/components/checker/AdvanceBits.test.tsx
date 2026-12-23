@@ -79,7 +79,7 @@ describe('verify screen: optimistic advance wiring (speed plan 2026-10-12)', () 
     expect(screen).toContain('decideAck({');
     expect(screen).toContain("qc.setQueryData(['checker-question-context', scope, next.id], next.context)");
     expect(screen).toContain('qc.setQueryData(keyFor(inc), next)');
-    expect(screen).toContain("clearDraft(scope, entry.questionId);");
+    expect(screen).toContain("clearDraft(draftsScope, entry.questionId);");
     // the includeSkipped mode travels with the verdict, so a replay asks the same list
     expect(screen).toContain('payload: { ...payload, includeSkipped: inc }');
   });

@@ -20,7 +20,7 @@ import { CheckerSkeleton, Callout, CheckGuidance, CheckTipLine, ContextPart, Mod
 import { PartPictures } from '@/components/checker/PartPictures';
 import { ArrowLeft, Check, CircleHelp, Maximize2, Pencil, SkipForward, Undo2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { CheckerApi, CheckerQuestion } from '@/lib/checker-api';
+import type { CheckerApi, CheckerQuestion, CheckerStats } from '@/lib/checker-api';
 import { whatToCheck } from '@/lib/checker-kid-reasons';
 import { englishContext, passageHeading } from '@/lib/checker-english';
 import { assembleQuestionContext, wholeQuestionRows, type QuestionContext } from '@/lib/checker-context';
@@ -58,6 +58,7 @@ import { type EditableOption } from '@/lib/option-editing';
 import {
   clearDraft,
   draftOwnerKey,
+  draftScope,
   draftsFromQuestion,
   ESC_AGAIN_NOTICE,
   ESC_CONFIRM_MS,
@@ -65,9 +66,15 @@ import {
   isEdited,
   loadDraft,
   planAnswer,
+  pruneDrafts,
   sameDrafts,
   saveDraft,
 } from '@/lib/checker-drafts';
+import { countsAsNewAnswer, statsWithOneMore, STATS_READ_MS } from '@/lib/checker-counters';
+import { createCallThrottle } from '@/lib/call-throttle';
+import { shouldAskForQuestionsAgain } from '@/lib/checker-live-refresh';
+import { aiSureQueryKey, diagramsQueryKey, SEED_STALE_MS, seedNextQuestion } from '@/lib/checker-next-seed';
+import { PAPERS_STALE_MS, papersReader } from '@/lib/checker-papers-read';
 import { usePaperReviewChannel, useLiveRefresh } from '@/hooks/usePaperReviewChannel';
 import { isForeignChangeToOpenQuestion } from '@/lib/paper-review-realtime';
 import {
@@ -98,7 +105,7 @@ import { IncomingCard, PaperStrip, SaveStatusChip } from '@/components/checker/A
 import { useCheckerOutbox } from '@/components/checker/useCheckerOutbox';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import { cardEnterClass, cardId, isPaperChange, paperStripInfo } from '@/lib/checker-card-motion';
-import { clearPrefetch, dropWarm, prefetchNext, type WarmQuestion } from '@/lib/checker-prefetch';
+import { clearPrefetch, dropWarm, prefetchNext, warmAhead, WARM_ENOUGH, type WarmQuestion } from '@/lib/checker-prefetch';
 import { offlinePrefetchDeps } from '@/lib/checker-prefetch-fallback';
 import { clearPictureCache, primePicture, withPictureCache } from '@/lib/checker-picture-cache';
 import type { OutboxEntry, VerdictKind, VerdictPayload } from '@/lib/checker-outbox';
@@ -173,11 +180,32 @@ export function VerifyScreen({
   const qc = useQueryClient();
   const labelRef = useRef('this paper');
   // Both counters on My papers (questions and papers) move after an answer (audit CK-10, 27 Nov 2026: the Papers chip never did).
-  // The papers count is read again at once only when it may really have changed (a paper ran out, Undo): reading it after
-  // every answer would be slow. Otherwise it is only marked out of date and read when My papers comes back (see Checker.tsx).
+  // My own answers are counted here by arithmetic (see checker-counters.ts), so the number is not read from the server after
+  // every answer: the real number is read at most every STATS_READ_MS while working, and at once when a paper ends and on Undo.
+  // The papers count is only marked out of date after an answer and read when My papers comes back (see Checker.tsx).
+  const statsKey = ['checker-my-stats', scope] as const;
+  const paperStatsKey = ['checker-my-paper-stats', scope] as const;
+  const statsRead = useMemo(
+    () => createCallThrottle(() => void qc.invalidateQueries({ queryKey: ['checker-my-stats', scope] }), STATS_READ_MS, { leading: false }),
+    [qc, scope],
+  );
+  useEffect(() => () => statsRead.cancel(), [statsRead]);
+  // Questions counted in this visit, so answering one again (Undo, Edit) does not add it twice.
+  const countedRef = useRef<Set<string>>(new Set());
+  /** Read the real numbers now (a paper ran out, Undo). `papersNow`: the papers count too, not only marked out of date. */
   const invalidateStats = (papersNow = false) => {
-    qc.invalidateQueries({ queryKey: ['checker-my-stats', scope] });
-    qc.invalidateQueries({ queryKey: ['checker-my-paper-stats', scope], ...(papersNow ? {} : { refetchType: 'none' as const }) });
+    statsRead.cancel();
+    qc.invalidateQueries({ queryKey: statsKey });
+    qc.invalidateQueries({ queryKey: paperStatsKey, ...(papersNow ? {} : { refetchType: 'none' as const }) });
+  };
+  /** The server took one of my verdicts: move the counter on screen, and check it against the server a little later. */
+  const countOwnAnswer = (entry: OutboxEntry) => {
+    if (countsAsNewAnswer(entry.kind, entry.questionId, countedRef.current)) {
+      countedRef.current.add(entry.questionId);
+      qc.setQueryData<CheckerStats | undefined>(statsKey, (prev) => statsWithOneMore(prev));
+    }
+    qc.invalidateQueries({ queryKey: paperStatsKey, refetchType: 'none' });
+    statsRead.call();
   };
 
   /* Speed (checker speed plan, 12 Oct 2026): the next question appears the
@@ -317,10 +345,11 @@ export function VerifyScreen({
   // Where the verifier is in this paper: "3 of 12 done". The paper's row
   // is shared with the list, and the old answer stays on screen while the new
   // one loads so the bar does not flicker between questions.
+  // Read again after 30 seconds, or at once when something marked it out of date (an answer, Undo, an HOD action).
   const papersQuery = useQuery({
     queryKey: ['verifier-papers', scope],
-    queryFn: api.myPapers,
-    staleTime: 0,
+    queryFn: papersReader(api, qc, scope),
+    staleTime: PAPERS_STALE_MS,
     placeholderData: keepPreviousData,
   });
   const paperRow = papersQuery.data?.find((p) => p.paper_id === paperId) ?? null;
@@ -335,10 +364,12 @@ export function VerifyScreen({
   // How sure the computer was, as a whole percent, for the question on screen (null for most questions: no pill then).
   // A hint only: it loads after the card, is cached per question, and a failure is just "no pill".
   const sureQuery = useQuery({
-    queryKey: ['checker-ai-sure', scope, question?.id ?? null],
+    queryKey: aiSureQueryKey(scope, question?.id),
     queryFn: () => api.questionAiSure(question!.id),
     enabled: Boolean(question),
-    staleTime: 10 * 60 * 1000,
+    // The answer that brought the question may already have put the number here (seedNextQuestion): then nothing is asked.
+    staleTime: SEED_STALE_MS,
+    refetchOnMount: false,
     retry: false,
     refetchOnWindowFocus: false,
   });
@@ -349,10 +380,12 @@ export function VerifyScreen({
   // Fail-soft: until verifier_question_diagrams is applied (20261106200000) the list is empty and nothing
   // extra is drawn. A diagram whose link is still loading is simply not drawn yet; it never holds the question.
   const diagramsQuery = useQuery({
-    queryKey: ['checker-question-diagrams', scope, question?.id ?? null],
+    queryKey: diagramsQueryKey(scope, question?.id),
     queryFn: () => api.questionDiagrams(question!.id),
     enabled: Boolean(question),
-    staleTime: 10 * 60 * 1000,
+    // Seeded the same way as the number above when the answer carried the diagrams.
+    staleTime: SEED_STALE_MS,
+    refetchOnMount: false,
     // A read that failed is tried again, and says so when it still fails (audit CK-19, 27 Nov 2026); before, every
     // failure was an empty list kept for ten minutes, so a missing diagram looked like "no diagram".
     retry: 2,
@@ -542,6 +575,9 @@ export function VerifyScreen({
      the old, whole text in the split box (a second split then failed as
      "stale"). */
   const ownerNow = draftOwnerKey(question, questionQuery.dataUpdatedAt);
+  // Typed words are kept on this device for this person (checker-drafts.ts); old ones are tidied away once per visit.
+  const draftsScope = draftScope(scope, userId);
+  useEffect(() => pruneDrafts(), []);
   const [draftFor, setDraftFor] = useState('');
   // Typed work that came back from this browser session, and typed work that
   // belongs to an older version of the question (shown for copying only).
@@ -550,7 +586,7 @@ export function VerifyScreen({
   if (draftFor !== ownerNow) {
     setDraftFor(ownerNow);
     if (question) {
-      const kept = loadDraft(scope, question, lost);
+      const kept = loadDraft(draftsScope, question, lost);
       const start = kept?.current ? kept.drafts : draftsFromQuestion(question, lost);
       setFixTool('fix');
       setFormulaReq((r) => ({ ...r, pending: false }));
@@ -578,15 +614,14 @@ export function VerifyScreen({
     }
   }
 
-  // Autosave: what is typed on this question is kept for this browser
-  // session, so a refresh, the Back buttons or a question that comes back
-  // after the lease ran out do not lose it. Removed when it matches the
+  // Autosave: what is typed on this question is kept on this device (for a week), so a refresh, closing the tab, the Back
+  // buttons or a question that comes back after the lease ran out do not lose it. Removed when it matches the
   // question again, and after every successful answer.
   useEffect(() => {
     if (!question || draftFor !== ownerNow) return;
     const now = { body: bodyDraft, number: numberDraft, marks: marksDraft, printedTypo, typoNote, options: optionsDraft };
-    if (sameDrafts(now, draftsFromQuestion(question, lost))) clearDraft(scope, question.id);
-    else saveDraft(scope, question, now);
+    if (sameDrafts(now, draftsFromQuestion(question, lost))) clearDraft(draftsScope, question.id);
+    else saveDraft(draftsScope, question, now);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bodyDraft, numberDraft, marksDraft, optionsDraft, printedTypo, typoNote, draftFor, ownerNow]);
 
@@ -617,6 +652,12 @@ export function VerifyScreen({
     }
     lastPrefetchPaper.current = pid;
     dropWarm(question.id);
+    // Two questions after this one are already warm: the peek would only find the same ones again.
+    const ahead = warmAhead(pid, question.ord);
+    if (ahead.length >= WARM_ENOUGH) {
+      warmedRef.current = ahead;
+      return;
+    }
     void prefetchNext(pid, {
       count: 3,
       preloadPage: false,
@@ -656,10 +697,9 @@ export function VerifyScreen({
       : null;
   const enterClass = cardEnterClass(reducedMotion);
 
-  // W13 realtime: show as online, keep my counters and the leaderboard
-  // current, and move on if someone else changes the question I have open.
+  // W13 realtime: show as online, and move on if someone else changes the question I have open.
+  // My own counter is not read here: it only moves with my own answers, which are counted on screen (checker-counters.ts).
   const refreshCounters = useLiveRefresh(() => {
-    invalidateStats();
     // The list of papers is not read on every bit of activity (my own answers cause activity too): it is marked out
     // of date and read when it is next needed.
     qc.invalidateQueries({ queryKey: ['verifier-papers', scope], refetchType: 'none' });
@@ -682,8 +722,9 @@ export function VerifyScreen({
       } else if (!submitting && question && mayBeMyOtherTabAnswering(event, question.id, userId) && !box.hasQuestion(question.id)) {
         // The same person answered this question from another tab or device. The event cannot say which tab, so look first.
         void checkAnsweredElsewhere(question.id);
-      } else if (!question && !submitting && !advancing && pendingHere === 0) {
-        // Nothing open: any activity may mean new questions are waiting.
+      } else if (!question && !submitting && !advancing && pendingHere === 0 && shouldAskForQuestionsAgain(event, paperId, userId)) {
+        // Nothing open: activity on this paper by someone else may mean new questions are waiting. My own answers do not:
+        // the answer to my last verdict already said whether anything was next.
         qc.invalidateQueries({ queryKey: ['verifier-next', scope, paperId] });
       }
     },
@@ -704,7 +745,7 @@ export function VerifyScreen({
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['verifier-next', scope, paperId] });
-    invalidateStats();
+    statsRead.call();
     qc.invalidateQueries({ queryKey: ['verifier-papers', scope] });
     qc.invalidateQueries({ queryKey: ['verifier-paper-questions', scope, paperId] });
   };
@@ -763,9 +804,9 @@ export function VerifyScreen({
    */
   function ackedVerdict(entry: OutboxEntry, result: VerdictAndNext | null) {
     const ackAt = Date.now();
-    clearDraft(scope, entry.questionId);
+    clearDraft(draftsScope, entry.questionId);
     setReopenedId((id) => (id === entry.questionId ? null : id));
-    invalidateStats();
+    countOwnAnswer(entry);
     // The progress bar moves by working the row out here, not by reading the whole list of papers after every
     // answer (verifier_my_papers is slow). The real read happens when the paper runs out, on Undo and on My papers.
     qc.setQueryData<MyPaper[]>(['verifier-papers', scope], (rows) => papersAfterVerdict(rows, entry.paperId, entry.kind));
@@ -785,10 +826,12 @@ export function VerifyScreen({
       // The question just answered stays hidden; its lease on `next` runs out by itself.
       return;
     }
-    // Nothing more to show, or the answer did not say: now the list is read for real.
-    if (decision.kind === 'fetch' || decision.kind === 'end') qc.invalidateQueries({ queryKey: ['verifier-papers', scope] });
-    // The papers count may have moved (a paper ran out): read it for real now, not only mark it out of date.
-    if (decision.kind === 'fetch' || decision.kind === 'end') invalidateStats(true);
+    // Nothing more to show, or the answer did not say: now the list is read for real, and so are the counters (a paper
+    // ran out, so the papers count may have moved).
+    if (decision.kind === 'fetch' || decision.kind === 'end') {
+      qc.invalidateQueries({ queryKey: ['verifier-papers', scope] });
+      invalidateStats(true);
+    }
     if (decision.kind === 'fetch') {
       void loadNext(entry.questionId, inc).then((ok) => {
         if (ok && entry.kind === 'skip' && qc.getQueryData(keyFor(inc)) === null) setSkippedLastAt(ackAt);
@@ -803,6 +846,8 @@ export function VerifyScreen({
       primePicture(api, next);
       // Its context came with it: seed the cache so the screen does not ask again.
       qc.setQueryData(['checker-question-context', scope, next.id], next.context);
+      // So did the computer's number and the stored diagrams, when the server sent them (nothing is seeded when it did not).
+      seedNextQuestion(qc, scope, next);
     }
     qc.setQueryData(keyFor(inc), next);
     unmask(entry.questionId);
@@ -905,7 +950,7 @@ export function VerifyScreen({
     setError(null);
     try {
       await action();
-      if (dropDraft) clearDraft(scope, questionId);
+      if (dropDraft) clearDraft(draftsScope, questionId);
       setAnswered((a) => recordAnswered(a, questionId, kind));
       setUndoHeld(false);
       setNotice({ text: okText, tone: 'ok' });
@@ -1068,6 +1113,8 @@ export function VerifyScreen({
       // Anything still on its way is older than this and must not replace it.
       appliedSeq.current = ++fetchSeq.current;
       unmask(result.question_id);
+      // Taken back: it no longer counts, and answering it again counts once more (the real number is read just below).
+      countedRef.current.delete(result.question_id);
       primePicture(api, result.question);
       qc.setQueryData(nextKey, result.question);
       setAdvancing(false);

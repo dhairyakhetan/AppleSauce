@@ -31,6 +31,7 @@ import { BentoPanel } from '@/components/layout/PageContainer';
 import { PREVIEW_TOOLS } from '@/lib/preview-tools';
 import { isDummyMode } from '@/lib/dummy-mode';
 import { APPLICATION_STATUS_LABEL, docsLabel, placeWords } from '@/lib/teacher-review-api';
+import { readAllPages, type PageResult } from '@/lib/read-all-pages';
 import {
   APPLICATION_COLUMNS,
   STATUS_TONE,
@@ -85,9 +86,16 @@ const APPLICATION_SELECT = APPLICATION_COLUMNS.join(',');
 
 export const realApprovalsApi: ApprovalsApi = {
   async list() {
-    const { data, error } = await supabase.from('teacher_applications').select(APPLICATION_SELECT).order('created_at', { ascending: false });
-    if (error) throw error;
-    return ((data ?? []) as unknown as Record<string, unknown>[]).map(normaliseApplicationRow);
+    // Read in pages: one request stops at 1,000 rows without saying so. id is the last sort key so pages never overlap.
+    const data = await readAllPages<Record<string, unknown>>((from, to) =>
+      supabase
+        .from('teacher_applications')
+        .select(APPLICATION_SELECT)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to) as unknown as PromiseLike<PageResult<Record<string, unknown>>>,
+    );
+    return data.map(normaliseApplicationRow);
   },
   async approve(applicationId, adminId) {
     const { error } = await supabase.rpc('approve_teacher_application', { application_id: applicationId, admin_id: adminId });

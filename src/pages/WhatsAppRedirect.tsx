@@ -6,6 +6,7 @@ import { resolveTeacherWhatsAppUrl, isWhatsAppUrl } from '@/utils/whatsapp';
 import { trackWhatsAppClick } from '@/utils/clarityEvents';
 import { recordWhatsAppClick } from '@/utils/whatsappClickLog';
 import { recordContact } from '@/lib/contact-record';
+import { saveAuthRedirect } from '@/utils/authRedirect';
 import { WhatsAppIcon } from '@/components/BrandIcons';
 import { Button } from '@/components/ui/button';
 import { BentoPanel } from '@/components/layout/PageContainer';
@@ -55,8 +56,19 @@ export default function WhatsAppRedirect() {
   const stateName = (routerLocation.state as { url?: string; name?: string } | null)?.name;
   const stateSupport = (routerLocation.state as { support?: boolean } | null)?.support === true;
 
-  // Guards against firing analytics twice under StrictMode's double-invoke.
-  const trackedRef = useRef(false);
+  /* The slug whose tap has been counted. One count per teacher, whether it came
+     from the automatic forward or the button, and not twice under StrictMode. */
+  const trackedRef = useRef<string | null>(null);
+
+  /* A tap is counted only when THIS teacher's own link is really being opened:
+     never for Shikshaq's support number (the teacher has no number on file) and
+     never just for loading this page. */
+  const countOpen = (teacherSlug: string | undefined) => {
+    if (!teacherSlug || trackedRef.current === teacherSlug) return;
+    trackedRef.current = teacherSlug;
+    trackWhatsAppClick(teacherSlug); // already fires the GA4 whatsapp_click event itself
+    recordWhatsAppClick(teacherSlug);
+  };
 
   useEffect(() => {
     // Redirect pages must never be indexed.
@@ -80,8 +92,11 @@ export default function WhatsAppRedirect() {
     // teacher's name, never their subject/area — the profile page is where
     // that intent is set, before the visitor ever reaches this route. Direct
     // hits get the default sign-in hero, which is honest rather than blank.
-    navigate('/auth', { replace: true });
-  }, [authLoading, user, slug, navigate]);
+    // Remember this page, so signing in brings the visitor back to the teacher.
+    const here = routerLocation.pathname;
+    saveAuthRedirect(here);
+    navigate(`/auth?redirect=${encodeURIComponent(here)}`, { replace: true });
+  }, [authLoading, user, slug, navigate, routerLocation.pathname]);
 
   /* A boolean, not `user`: the user object gets a new identity on every token
      refresh, and this effect must not re-resolve (and re-arm the redirect) for
@@ -106,6 +121,7 @@ export default function WhatsAppRedirect() {
       setSupport(stateSupport);
 
       let target = stateUrl ?? null;
+      let isSupport = stateSupport;
 
       // Direct hit, refresh, or shared link: no router state, so look the
       // teacher up by slug and resolve the destination here instead.
@@ -134,30 +150,32 @@ export default function WhatsAppRedirect() {
           setStatus('failed');
           return;
         }
-        setSupport(!lookup.link);
+        isSupport = !lookup.link;
+        setSupport(isSupport);
         target = resolveTeacherWhatsAppUrl(lookup.link);
       }
 
       if (cancelled) return;
       setUrl(target);
 
-      if (!trackedRef.current) {
-        trackedRef.current = true;
-        trackWhatsAppClick(slug); // already fires the GA4 whatsapp_click event itself
-        recordWhatsAppClick(slug);
-      }
-
       // Anything that isn't WhatsApp is shown as a button the user taps
-      // deliberately, never an automatic hop off the domain.
+      // deliberately, never an automatic hop off the domain. That tap is
+      // counted by the button itself.
       if (!isWhatsAppUrl(target)) {
         setStatus('manual');
         return;
       }
 
-      // R7 write-review gate (pages.md §"Reviews") — only a real WhatsApp
-      // hand-off counts as a "recorded contact", not just landing on this
-      // interstitial, so this fires after the isWhatsAppUrl check above.
-      if (slug) recordContact(slug);
+      /* The automatic forward is the teacher's own link being opened. Counted
+         here, at the start of the short grace below, because the database write
+         would not survive the page unloading if it waited for the timer. */
+      if (!isSupport) {
+        countOpen(slug);
+        // R7 write-review gate (pages.md §"Reviews") — only a real hand-off to
+        // the teacher counts as a "recorded contact", not just landing on this
+        // interstitial and not a chat with Shikshaq support.
+        recordContact(slug);
+      }
 
       setStatus('redirecting');
 
@@ -236,10 +254,11 @@ export default function WhatsAppRedirect() {
         </span>
         <h1 className="mt-6 font-display text-[30px] font-black leading-[1.05] tracking-[-0.045em] text-[#24603D] dark:text-[#9FD8B5]">
           {/* 'manual' means the resolved target isn't actually a wa.me link
-             (a real, pre-existing fallback path) — "Opening WhatsApp…" would
-             be wrong there, so that one branch keeps its own accurate copy;
-             every other status uses the entry's literal heading. */}
-          {status === 'manual' ? 'Ready to message' : 'Opening WhatsApp…'}
+             (a real, pre-existing fallback path, a website) — "Opening
+             WhatsApp…" would be wrong there, and so would "message", so that
+             one branch keeps its own accurate copy; every other status uses
+             the entry's literal heading. */}
+          {status === 'manual' ? 'Open their link' : 'Opening WhatsApp…'}
         </h1>
         <p className="mx-auto mt-2 max-w-[34ch] text-[15px] leading-[1.6] text-[#3E6F53] dark:text-[#B3CDBD]">
           {name
@@ -257,8 +276,8 @@ export default function WhatsAppRedirect() {
             that a screen with no escape is a dead end. */}
         {url && (
           <Button asChild variant="muted" size={48} className="mt-6 w-full max-w-[280px] !bg-card !text-foreground">
-            <a href={url} rel="noopener noreferrer">
-              {status === 'manual' ? 'Open WhatsApp' : 'Nothing happened? Open it manually'}
+            <a href={url} rel="noopener noreferrer" onClick={() => !support && countOpen(slug)}>
+              {status === 'manual' ? 'Open link' : 'Nothing happened? Open it manually'}
             </a>
           </Button>
         )}

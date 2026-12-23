@@ -14,7 +14,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useIsAdminBadge } from '@/hooks/useIsAdminBadge';
 import { useSiteCounts } from '@/hooks/useSiteCounts';
 import { WhatsAppIcon, InstagramIcon } from '@/components/BrandIcons';
-import DOMPurify from 'dompurify';
+import { SafeHtml } from '@/components/SafeHtml';
 import aquaterraLogo from '@/assets/Frame 48095868.png';
 import { cn } from '@/lib/utils';
 
@@ -30,6 +30,12 @@ import { BLOG_FOOTER_LINKS, BLOG_PATH } from '@/content/blog-nav';
 
 import { FREE_PREVIEW_WORD } from '@/lib/free-preview';
 import { reportLoadError } from '@/lib/load-error';
+import {
+  createFooterContentLoader,
+  footerHasNoText,
+  type PageContent,
+  type PageContentAsk,
+} from '@/lib/footer-content';
 type FooterLink = { to: string; label: string };
 
 const BOARD_FOOTER_LINKS: FooterLink[] = [
@@ -40,8 +46,6 @@ const BOARD_FOOTER_LINKS: FooterLink[] = [
   { to: '/international-board-tuition-teachers-in-kolkata', label: 'International Board' },
   { to: '/state-board-tuition-teachers-in-kolkata', label: 'WB State Board' },
 ];
-
-const footerContentCache = new Map<string, PageContent>();
 
 const SUBJECT_SEO_LINKS: FooterLink[] = [
   { to: '/accounts-tuition-teachers-in-kolkata', label: 'Accounts' },
@@ -76,16 +80,6 @@ const SUBJECT_SEO_LINKS: FooterLink[] = [
   { to: '/sociology-tuition-teachers-in-kolkata', label: 'Sociology' },
 ];
 
-interface PageContent {
-  id: string;
-  page_type: 'general' | 'subject' | 'board' | 'subject_board';
-  subject_slug: string | null;
-  board_slug: string | null;
-  heading: string;
-  short_content: string | null;
-  full_content: string;
-}
-
 interface FooterProps {
   expandedContent?: string | null; // EXPANDED content from Shikshaqmine for teacher profiles
   /** The outer <footer>'s own background — bg-background by default, which
@@ -106,15 +100,28 @@ const SUMMARY_RESET = '[&::-webkit-details-marker]:hidden';
    each, the thirty subject links alone ran to more than 1300px of footer. */
 const FOOTER_LINK = 'tap-44 flex items-center py-[5px] text-sm text-white/85 transition-colors duration-150 hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 rounded-lg';
 
-function sanitize(content: string) {
-  if (/<[a-z][\s\S]*>/i.test(content)) {
-    return DOMPurify.sanitize(content, {
-      ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'u', 'a', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
-      ALLOWED_ATTR: ['href', 'target', 'rel'],
-    });
-  }
-  return DOMPurify.sanitize(content.replace(/\n/g, '<br />'), { ALLOWED_TAGS: ['br'] });
+/* One loader for the whole session: the page text is asked for once per
+   question and kept (see lib/footer-content.ts). */
+function readPageContent(ask: PageContentAsk): Promise<PageContent[]> {
+  let query = supabase
+    .from('page_content')
+    .select('*')
+    .eq('is_active', true)
+    .eq('page_type', ask.pageType)
+    .order('display_order', { ascending: true })
+    .limit(1);
+  if (ask.pageType === 'general') query = query.is('subject_slug', null).is('board_slug', null);
+  if (ask.subjectSlug) query = query.eq('subject_slug', ask.subjectSlug);
+  if (ask.boardSlug) query = query.eq('board_slug', ask.boardSlug);
+  return Promise.resolve(query).then(({ data, error }) => {
+    if (error) throw error;
+    return (data ?? []) as PageContent[];
+  });
 }
+
+const footerContent = createFooterContentLoader(readPageContent, (context, error) =>
+  reportLoadError(context, error, { what: 'the page text' }),
+);
 
 function LinkList({ links }: { links: FooterLink[] }) {
   /* Long lists go two-up. A single column of thirty subjects is a scroll, not
@@ -282,189 +289,30 @@ export function Footer({ expandedContent, seamFill = 'background' }: FooterProps
   const isAdmin = useIsAdminBadge();
   const dashboardPath = userRole === 'student' ? '/dashboard/student' : userRole === 'guardian' ? '/dashboard/guardian' : userRole === 'teacher' ? '/dashboard/teacher' : null;
 
+  const filterBoards = searchParams.get('filter_boards') || '';
   useEffect(() => {
-    async function fetchPageContent() {
-      try {
-        setLoading(true);
-
-        const pathname = location.pathname;
-
-        if (pathname.startsWith('/tuition-teachers/')) {
-          setLoading(false);
-          return;
-        }
-
-        // Check in-memory cache by route key to avoid re-fetching on back navigation
-        const routeKey = pathname + '|' + (searchParams.get('filter_boards') || '');
-        const cachedContent = footerContentCache.get(routeKey);
-        if (cachedContent) {
-          setPageContent(cachedContent);
-          setLoading(false);
-          return;
-        }
-
-        let subjectSlug: string | null = null;
-        let boardSlug: string | null = null;
-
-        // Known board slugs from boardMapping
-        const boardPathSlugs: Record<string, string> = {
-          '/cbse-ncert-tuition-teachers-in-kolkata': 'cbse',
-          '/icse-tuition-teachers-in-kolkata': 'icse',
-          '/igcse-tuition-teachers-in-kolkata': 'igcse',
-          '/international-board-tuition-teachers-in-kolkata': 'ib',
-          '/state-board-tuition-teachers-in-kolkata': 'state',
-        };
-
-        // Check if it's a board page first
-        if (boardPathSlugs[pathname]) {
-          boardSlug = boardPathSlugs[pathname];
-        }
-        // Check if it's a subject page (pattern: /{subject}-tuition-teachers-in-kolkata)
-        // But exclude /all-tuition-teachers-in-kolkata
-        else if (pathname !== '/all-tuition-teachers-in-kolkata') {
-          const subjectMatch = pathname.match(/^\/([^-]+)-tuition-teachers-in-kolkata/);
-          if (subjectMatch) {
-            subjectSlug = subjectMatch[1].toLowerCase();
-          }
-        }
-
-        // Extract board from URL params (e.g., filter_boards=ICSE -> icse)
-        // This takes precedence if both pathname and params have board info
-        const boardFromUrl = searchParams.get('filter_boards')?.split(',')[0]?.trim();
-        if (boardFromUrl) {
-          boardSlug = boardFromUrl.toLowerCase();
-        }
-
-        // Determine page type and build query
-        let query = supabase
-          .from('page_content')
-          .select('*')
-          .eq('is_active', true)
-          .order('display_order', { ascending: true })
-          .limit(1);
-
-        if (subjectSlug && boardSlug) {
-          // Both subject and board - try subject_board first
-          query = query
-            .eq('page_type', 'subject_board')
-            .eq('subject_slug', subjectSlug)
-            .eq('board_slug', boardSlug);
-        } else if (boardSlug) {
-          // Only board
-          query = query
-            .eq('page_type', 'board')
-            .eq('board_slug', boardSlug);
-        } else if (subjectSlug) {
-          // Only subject
-          query = query
-            .eq('page_type', 'subject')
-            .eq('subject_slug', subjectSlug);
-        } else {
-          // General page (no filters)
-          query = query
-            .eq('page_type', 'general')
-            .is('subject_slug', null)
-            .is('board_slug', null);
-        }
-
-        const { data, error } = await query;
-
-        if (error) {
-          if (import.meta.env.DEV) {
-            console.error('Error fetching page content:', error);
-          }
-          // Fallback to default content
-          setPageContent({
-            id: 'default',
-            page_type: 'general',
-            subject_slug: null,
-            board_slug: null,
-            heading: 'Find the best teachers for you',
-            short_content: null,
-            full_content: 'Whether you need help with Mathematics, Science, English, Commerce, or any other subject, our verified teachers are here to help you succeed. All teachers on our platform have been verified and come with student reviews to help you make an informed decision.'
-          });
-          return;
-        }
-
-        // If no exact match found, try fallback
-        if (!data || data.length === 0) {
-          if (subjectSlug && boardSlug) {
-            // Try subject-only fallback
-            const { data: subjectData, error: subjectError } = await supabase
-              .from('page_content')
-              .select('*')
-              .eq('is_active', true)
-              .eq('page_type', 'subject')
-              .eq('subject_slug', subjectSlug)
-              .order('display_order', { ascending: true })
-              .limit(1);
-
-            if (subjectError) reportLoadError('footer.subject', subjectError, { what: 'the page text' });
-            if (subjectData && subjectData.length > 0) {
-              const content = subjectData[0] as PageContent;
-              setPageContent(content);
-              footerContentCache.set(routeKey, content);
-              return;
-            }
-          }
-
-          // Fallback to general content
-          const { data: generalData, error: generalError } = await supabase
-            .from('page_content')
-            .select('*')
-            .eq('is_active', true)
-            .eq('page_type', 'general')
-            .is('subject_slug', null)
-            .is('board_slug', null)
-            .order('display_order', { ascending: true })
-            .limit(1);
-
-          if (generalError) reportLoadError('footer.general', generalError, { what: 'the page text' });
-          if (generalData && generalData.length > 0) {
-            const content = generalData[0] as PageContent;
-            setPageContent(content);
-            footerContentCache.set(routeKey, content);
-            return;
-          }
-
-          // Ultimate fallback
-          setPageContent({
-            id: 'default',
-            page_type: 'general',
-            subject_slug: null,
-            board_slug: null,
-            heading: 'Find the best teachers for you',
-            short_content: null,
-            full_content: 'Whether you need help with Mathematics, Science, English, Commerce, or any other subject, our verified teachers are here to help you succeed. All teachers on our platform have been verified and come with student reviews to help you make an informed decision.'
-          });
-        } else {
-          const content = data[0] as PageContent;
-          setPageContent(content);
-          footerContentCache.set(routeKey, content);
-        }
-      } catch (error) {
-        if (import.meta.env.DEV) {
-          console.error('Error fetching page content:', error);
-        }
-        // Fallback to default content
-        setPageContent({
-          id: 'default',
-          page_type: 'general',
-          subject_slug: null,
-          board_slug: null,
-          heading: 'Find the best teachers for you',
-          short_content: null,
-          full_content: 'Whether you need help with Mathematics, Science, English, Commerce, or any other subject, our verified teachers are here to help you succeed. All teachers on our platform have been verified and come with student reviews to help you make an informed decision.'
-        });
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    fetchPageContent();
     // Reset expanded state when content changes
     setIsExpanded(false);
-  }, [location.pathname, searchParams]);
+    const pathname = location.pathname;
+    if (footerHasNoText(pathname)) {
+      setLoading(false);
+      return;
+    }
+    const kept = footerContent.peek(pathname, filterBoards);
+    if (kept) {
+      setPageContent(kept);
+      setLoading(false);
+      return;
+    }
+    let live = true;
+    setLoading(true);
+    footerContent.load(pathname, filterBoards).then((content) => {
+      if (!live) return;
+      setPageContent(content);
+      setLoading(false);
+    });
+    return () => { live = false; };
+  }, [location.pathname, filterBoards]);
 
   const shikshaqLinks: FooterLink[] = [
     { to: '/', label: 'Home' },
@@ -736,9 +584,9 @@ export function Footer({ expandedContent, seamFill = 'background' }: FooterProps
             <div className="max-w-prose">
               <h2 className="text-lg font-semibold">Find the best teachers for you</h2>
               {isExpandedContentExpanded && (
-                <div
+                <SafeHtml
                   className="prose prose-sm mt-2 max-w-none text-sm text-white/70"
-                  dangerouslySetInnerHTML={{ __html: sanitize(expandedContent || '') }}
+                  html={expandedContent || ''}
                 />
               )}
               <Button
@@ -763,13 +611,9 @@ export function Footer({ expandedContent, seamFill = 'background' }: FooterProps
             <div className="max-w-prose">
               <h2 className="text-lg font-semibold">{pageContent.heading}</h2>
               {(isExpanded || pageContent.short_content) && (
-                <div
+                <SafeHtml
                   className="prose prose-sm mt-2 max-w-none text-sm text-white/70"
-                  dangerouslySetInnerHTML={{
-                    __html: sanitize(
-                      isExpanded ? pageContent.full_content : (pageContent.short_content || pageContent.full_content),
-                    ),
-                  }}
+                  html={isExpanded ? pageContent.full_content : (pageContent.short_content || pageContent.full_content)}
                 />
               )}
               {pageContent.full_content && (

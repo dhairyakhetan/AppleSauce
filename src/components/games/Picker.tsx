@@ -132,7 +132,7 @@ export function Picker({ label, value, options, onPick, searchable = options.len
               <input ref={searchRef} value={query} onChange={(e) => { setQuery(e.target.value); setActive(0); }} onKeyDown={onKey}
                 role="combobox" aria-expanded aria-controls={`${id}-list`} aria-activedescendant={shown[active] ? optionId(active) : undefined}
                 aria-label={`Search: ${label.toLowerCase()}`} placeholder={`Search ${label.toLowerCase()}s`} autoComplete="off" spellCheck={false}
-                className="h-10 w-full rounded-[18px] bg-muted pl-9 pr-3 text-base text-foreground placeholder:text-warm-label outline-none focus-visible:ring-2 focus-visible:ring-focus sm:text-[14px]" />
+                className="h-11 md:h-10 w-full rounded-[18px] bg-muted pl-9 pr-3 text-base text-foreground placeholder:text-warm-label outline-none focus-visible:ring-2 focus-visible:ring-focus sm:text-[14px]" />
             </div>
           )}
           <div ref={listRef} id={`${id}-list`} role="listbox" aria-label={label} tabIndex={searchable ? -1 : 0} onKeyDown={searchable ? undefined : onKey}

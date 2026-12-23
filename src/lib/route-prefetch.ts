@@ -66,6 +66,9 @@ const BOARD_SLUGS = new Set([
   'cbse-ncert', 'icse', 'igcse', 'international-board', 'state-board',
 ]);
 
+/* Home, matched exactly: as a prefix, '/' would match every address. */
+const HOME: [string, Importer] = ['/', () => import('@/pages/Index')];
+
 function subjectOrBoardImport(pathname: string): [string, Importer] | null {
   const m = /^\/([a-z-]+)-tuition-teachers-in-kolkata\/?$/.exec(pathname);
   if (!m || m[1] === 'all') return null; // '/all-...' is Browse, already in ROUTES
@@ -77,7 +80,7 @@ function subjectOrBoardImport(pathname: string): [string, Importer] | null {
 import { isSafeRedirect } from '@/lib/safe-redirect';
 import { isMeteredConnection } from '@/lib/net-conditions';
 import { pageAllTeachers } from '@/lib/teachers';
-import { getCache, setCache, CACHE_TTL, getTeachersListCacheKey } from '@/utils/cache';
+import { getCache, setCache, getTeachersListCacheKey } from '@/utils/cache';
 import { loadPaperIndex } from '@/lib/question-bank';
 
 /* Same shape Browse.tsx's own unfiltered fetch uses (selectCols, page size,
@@ -86,9 +89,11 @@ import { loadPaperIndex } from '@/lib/question-bank';
    reads on mount. Only the unfiltered default list is worth warming here: a
    hover carries no filter state, so that's the query the vast majority of
    Browse visits actually run first. */
-const BROWSE_SELECT_COLS = 'id, name, slug, image_url, bio, location, is_featured, subjects(name, slug)';
+const BROWSE_SELECT_COLS = 'id, name, slug, image_url, location, is_featured, subjects(name, slug)';
 const BROWSE_PAGE_SIZE = 500;
 const BROWSE_MAX_PAGES = 6;
+/** Kept as long as Browse keeps its own copy (BROWSE_CACHE_MS there). */
+const BROWSE_WARM_MS = 5 * 60 * 1000;
 let browseWarmAttempted = false;
 
 /** Fire-and-forget: pre-populates the localStorage cache Browse.tsx's own
@@ -104,7 +109,7 @@ function warmBrowseTeachersList(): void {
   pageAllTeachers({ selectCols: BROWSE_SELECT_COLS, pageSize: BROWSE_PAGE_SIZE, maxPages: BROWSE_MAX_PAGES })
     .then((paged) => {
       if (paged.failed) return;
-      setCache(cacheKey, { rows: paged.rows, truncated: paged.truncated }, CACHE_TTL.TEACHERS_LIST);
+      setCache(cacheKey, { rows: paged.rows, truncated: paged.truncated }, BROWSE_WARM_MS);
     })
     .catch(() => { browseWarmAttempted = false; }); // let a later hover retry
 }
@@ -129,7 +134,7 @@ export function prefetchRoute(pathname: string): void {
   const staticMatch = ROUTES
     .filter(([prefix]) => pathname === prefix || pathname.startsWith(prefix))
     .sort((a, b) => b[0].length - a[0].length)[0];
-  const match = staticMatch ?? subjectOrBoardImport(pathname);
+  const match = pathname === '/' ? HOME : staticMatch ?? subjectOrBoardImport(pathname);
   if (!match) return;
   const [key, load, warmData] = match;
   if (done.has(key)) return;

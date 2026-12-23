@@ -231,7 +231,7 @@ describe('checking screen: no whole-list re-read after every answer', () => {
     const acked = screen.slice(screen.indexOf('function ackedVerdict('), screen.indexOf('function rejectedVerdict('));
     expect(acked).toContain("qc.setQueryData<MyPaper[]>(['verifier-papers', scope], (rows) => papersAfterVerdict(rows, entry.paperId, entry.kind))");
     expect(acked).toContain("qc.invalidateQueries({ queryKey: ['verifier-papers', scope], refetchType: 'none' })");
-    expect(acked).toContain("if (decision.kind === 'fetch' || decision.kind === 'end') qc.invalidateQueries({ queryKey: ['verifier-papers', scope] })");
+    expect(acked).toMatch(/if \(decision\.kind === 'fetch' \|\| decision\.kind === 'end'\) \{\s+qc\.invalidateQueries\(\{ queryKey: \['verifier-papers', scope\] \}\);/);
     // The live-activity refresh (my own answers cause activity too) no longer re-reads the list either.
     const live = screen.slice(screen.indexOf('const refreshCounters = useLiveRefresh'), screen.indexOf('usePaperReviewChannel({'));
     expect(live).toContain("refetchType: 'none'");

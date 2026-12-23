@@ -8,9 +8,8 @@ import { useState, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth-context';
 import { useLikes } from '@/lib/likes-context';
-import { supabase } from '@/integrations/supabase/client';
 import { Logo } from '@/components/Logo';
-import { openProductTour } from '@/components/ProductTour';
+import { openProductTour } from '@/lib/product-tour-event';
 import { logger } from '@/utils/logger';
 import { useSearchExpanded } from '@/hooks/useSearchExpanded';
 import { useIsAdminBadge } from '@/hooks/useIsAdminBadge';
@@ -19,6 +18,7 @@ import { useIsHodBadge } from '@/hooks/useIsHodBadge';
 import { useIsTeacherReviewerBadge } from '@/hooks/useIsTeacherReviewerBadge';
 import { useGamesRoleBadge } from '@/hooks/useGamesRoleBadge';
 import { useSiteCounts } from '@/hooks/useSiteCounts';
+import { loadMyPaperReads, myPaperReadsKey } from '@/lib/my-paper-reads';
 import {
   Sheet, SheetClose, SheetContent, SheetGrabHandle, SheetTitle,
   SheetTrigger,
@@ -53,23 +53,20 @@ function useNavMenuCounts(open: boolean, userId: string | undefined) {
      the cached result rather than issuing its own. */
   const siteCounts = useSiteCounts();
 
+  /* How many papers this reader has opened. This used to count `paper_reads`,
+     which library reads never reach, so every reader was told 0. Null (not
+     known yet, or the read failed) draws nothing rather than a zero. */
   const papersRead = useQuery({
-    queryKey: ['nav-menu', 'papers-read', userId],
+    queryKey: myPaperReadsKey(userId),
     enabled: open && !!userId,
     staleTime: 5 * 60 * 1000,
-    queryFn: async () => {
-      const { count } = await supabase
-        .from('paper_reads')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', userId!);
-      return count ?? null;
-    },
+    queryFn: loadMyPaperReads,
   });
 
   return {
     teachersCount: siteCounts.data?.teachers ?? null,
     papersCount: siteCounts.data?.papers ?? null,
-    papersReadCount: papersRead.data ?? null,
+    papersReadCount: papersRead.data?.total ?? null,
   };
 }
 
@@ -392,7 +389,7 @@ export function Navbar() {
                       <span className="mt-px block text-[13px] text-background/60">
                         {[
                           `${likedTeacherIds.size} saved`,
-                          papersReadCount != null ? `${papersReadCount} papers` : null,
+                          papersReadCount != null ? `${papersReadCount} ${papersReadCount === 1 ? 'paper' : 'papers'}` : null,
                         ].filter(Boolean).join(' · ')}
                       </span>
                     </span>

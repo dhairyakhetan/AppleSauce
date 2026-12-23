@@ -16,7 +16,8 @@ function render(to: string, subject: string) {
 describe('PaperTutorLink', () => {
   it('names the subject and points at the page it was given', () => {
     const html = render('/all-tuition-teachers-in-kolkata?filter_subjects=Maths', 'Maths');
-    expect(html).toContain('Find a Maths tutor');
+    expect(html).toContain('Find a Maths teacher');
+    expect(html).not.toMatch(/tutor/i);
     expect(html).toContain('href="/all-tuition-teachers-in-kolkata?filter_subjects=Maths"');
   });
 

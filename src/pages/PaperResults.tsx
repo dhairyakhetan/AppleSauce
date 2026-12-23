@@ -7,23 +7,22 @@ import { PaperSheetCard } from '@/components/papers/paper-sheet-card';
 import { SearchControl } from '@/components/SearchControl';
 import { loadPaperIndex, hasYear } from '@/lib/question-bank';
 import { countPapers, paperCountLabel } from '@/lib/readable-papers';
-import { sanitizeForIlike } from '@/lib/ilike-sanitize';
+import { loadSubmittedPapersOrNone } from '@/lib/submitted-papers';
+import { filterSubmittedPapers } from '@/lib/submitted-paper-filter';
+import { readShown, writeShown } from '@/lib/results-shown';
 import { bankSubjectToSite, bankSubjectMatches } from '@/lib/subject-vocabulary';
 import { bankClassMatches } from '@/utils/romanNumerals';
 import { parsePaperQuery, paperQueryHasFacets } from '@/lib/paper-query';
 import { filterToKnownVocabulary } from '@/lib/paper-filter-validation';
-import { createSearchGeneration } from '@/lib/search-generation';
 import { SUBJECTS, CLASSES, BOARDS } from '@/utils/searchFacets';
 import { FilterChips, type FilterChipItem } from '@/components/FilterChips';
 import { EmptyResults } from '@/components/EmptyResults';
 import { usePageMeta } from '@/hooks/usePageMeta';
-import { supabase } from '@/integrations/supabase/client';
 import { getWhatsAppLink } from '@/utils/whatsapp';
 import { BentoStack, BentoPanel } from '@/components/layout/PageContainer';
 import { EyesPanel } from '@/components/home/EyesPanel';
 import { useSentenceBuilder } from '@/hooks/useSentenceBuilder';
 import { useChromeConfig } from '@/components/layout/AppShell';
-import { useInfiniteScroll } from '@/hooks/useInfiniteScroll';
 import { ArrowLeft } from 'lucide-react';
 import { getSubjectPalette } from '@/lib/subject-palette';
 import { displaySchool, schoolSearchTerms } from '@/lib/school-display';
@@ -42,7 +41,6 @@ interface Paper {
   needsReview?: boolean;
 }
 
-const PAGE_SIZE = 24;
 const BANK_STEP = 48;
 
 const SKELETON = 'bg-gradient-to-r from-muted via-background to-muted bg-[length:200%_100%] animate-shimmer';
@@ -100,6 +98,11 @@ export default function PaperResults() {
         };
       }) as Paper[],
   });
+
+  /* The list waits for the bank index and for nothing else. */
+  const listLoading = bankQuery.isPending;
+  const { isError: bankFailed, refetch: refetchBank } = bankQuery;
+  const retry = useCallback(() => { void refetchBank(); }, [refetchBank]);
 
   const q = searchParams.get('q') || '';
   const rawSubjectFilters = parseArrayParam(searchParams.get('filter_subjects'));
@@ -189,8 +192,29 @@ export default function PaperResults() {
      before. */
   const freeText = hasParsedFacets ? (parsedQuery?.freeText ?? '') : q.trim();
 
-  const [papers, setPapers] = useState<Paper[]>([]);
-  const [total, setTotal] = useState(0);
+
+  /* The submit-a-paper list (empty today), read once and shared with the rest
+     of the site, and filtered here in the browser. It never gates the results
+     and never fails them: a failure gives an empty list, so the library is
+     drawn from the bank alone. */
+  const submittedQuery = useQuery({
+    queryKey: ['paper-results', 'submitted'],
+    staleTime: 5 * 60 * 1000,
+    queryFn: loadSubmittedPapersOrNone,
+  });
+  const papers = useMemo<Paper[]>(
+    () =>
+      filterSubmittedPapers(submittedQuery.data ?? [], {
+        subjects: effectiveSubjects,
+        classes: effectiveClasses,
+        boards: effectiveBoards,
+        schools: schoolFilters,
+        years: effectiveYears,
+        freeText,
+      }).map((p) => ({ ...p, file_url: null })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [submittedQuery.data, freeText, effectiveSubjects, effectiveClasses, effectiveBoards, schoolFiltersKey, effectiveYears],
+  );
 
   /* The 193 question-bank papers are papers on this surface too, so a filter
      for "ICSE Class X Maths" has to find them. They cannot ride the Supabase
@@ -213,7 +237,7 @@ export default function PaperResults() {
         effectiveSubjects.some((w) => bankSubjectMatches(w, p.subject))) &&
       /* bank_papers.cls stores numeric classes as Roman numerals ("X"), while
          the filter chips and URL are Arabic ("10") -- see bankClassMatches.
-         The 18-row `papers` table below (runQuery) is untouched: its `class`
+         The submitted `papers` list (above) is matched separately: its `class`
          column is already Arabic-numeral native. */
       (effectiveClasses.length === 0 || effectiveClasses.some((w) => bankClassMatches(w, p.class))) &&
       eq(effectiveBoards, p.board) &&
@@ -226,15 +250,6 @@ export default function PaperResults() {
         p.subject.toLowerCase().includes(needle)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bankQuery.data, freeText, effectiveSubjects, effectiveClasses, effectiveBoards, schoolFiltersKey, effectiveYears]);
-  const [page, setPage] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  /* Which search the list on screen belongs to. Bumped each time the first
-     page is re-fetched; loadMore() captures it and drops its result when it
-     has moved on, so a next-page request that was in flight when the filters
-     changed cannot append the OLD search's rows under the new heading. */
-  const searchGen = useRef(createSearchGeneration()).current;
-  const [loadError, setLoadError] = useState(false);
   // Presentation-only: shows the back-to-top affordance once the student has
   // scrolled past roughly a viewport of results. This is an honest boolean
   // about the WINDOW's own scroll position — it makes no claim about how much
@@ -248,11 +263,11 @@ export default function PaperResults() {
   const [revealKey, setRevealKey] = useState(0);
   const wasLoadingRef = useRef(true);
   useEffect(() => {
-    if (wasLoadingRef.current && !loading) {
+    if (wasLoadingRef.current && !listLoading) {
       setRevealKey((k) => k + 1);
     }
-    wasLoadingRef.current = loading;
-  }, [loading]);
+    wasLoadingRef.current = listLoading;
+  }, [listLoading]);
 
   // Every active value per facet (not just the first) so the heading doesn't
   // understate a multi-value filter the query is actually honouring via .in().
@@ -275,78 +290,6 @@ export default function PaperResults() {
     'Browse free past year question papers shared by students. Read them online, the first two questions of every paper need no account.'
   );
 
-  function runQuery(pageNum: number) {
-    let query = supabase
-      .from('papers')
-      .select('id,title,school,subject,class,board,exam_type,year', { count: 'exact' })
-      .eq('is_published', true);
-
-    if (effectiveSubjects.length > 1) query = query.in('subject', effectiveSubjects);
-    else if (effectiveSubjects.length === 1) query = query.eq('subject', effectiveSubjects[0]);
-    if (effectiveClasses.length > 1) query = query.in('class', effectiveClasses);
-    else if (effectiveClasses.length === 1) query = query.eq('class', effectiveClasses[0]);
-    if (effectiveBoards.length > 1) query = query.in('board', effectiveBoards);
-    else if (effectiveBoards.length === 1) query = query.eq('board', effectiveBoards[0]);
-    if (schoolFilters.length > 1) query = query.in('school', schoolFilters);
-    else if (schoolFilters.length === 1) query = query.eq('school', schoolFilters[0]);
-    if (effectiveYears.length > 1) query = query.in('year', effectiveYears);
-    else if (effectiveYears.length === 1) query = query.eq('year', effectiveYears[0]);
-    /* Only the leftover free text after facets are pulled out -- searching
-       ilike for the WHOLE raw query (e.g. "12 math cbse") is the bug this
-       page used to have: no title/school/subject column ever contains that
-       phrase verbatim, so a compound casual query always matched nothing
-       however many such papers exist. See src/lib/paper-query.ts. */
-    if (freeText.trim()) {
-      const needle = sanitizeForIlike(freeText.trim());
-      query = query.or(`title.ilike.%${needle}%,school.ilike.%${needle}%,subject.ilike.%${needle}%`);
-    }
-
-    const from = pageNum * PAGE_SIZE;
-    const to = from + PAGE_SIZE - 1;
-    return query.order('year', { ascending: false }).order('school', { ascending: true }).range(from, to);
-  }
-
-  // Bumped by the error state's Retry button to re-run the fetch effect below
-  // without a full page reload -- CRAFT.md §4 wants an actual retry, not
-  // window.location.reload().
-  const [retryTick, setRetryTick] = useState(0);
-  const { isError: bankFailed, refetch: refetchBank } = bankQuery;
-  const retry = useCallback(() => {
-    setRetryTick((t) => t + 1);
-    if (bankFailed) void refetchBank();
-  }, [bankFailed, refetchBank]);
-
-  useEffect(() => {
-    let cancelled = false;
-    searchGen.begin();
-    async function fetchFirstPage() {
-      setLoading(true);
-      setLoadError(false);
-      setLoadingMore(false);
-      setPage(0);
-      try {
-        const { data, error, count } = await runQuery(0);
-        if (error) throw error;
-        if (cancelled) return;
-        setPapers((data as Paper[]) || []);
-        setTotal(count ?? 0);
-      } catch {
-        if (!cancelled) setLoadError(true);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    fetchFirstPage();
-    return () => { cancelled = true; };
-    // Depend on the raw joined params (not just the first value) so a change
-    // to e.g. "Maths,Physics" -> "Maths,Chemistry" re-fetches even though the
-    // first value in the list didn't change. effectiveX (not the raw filter_*
-    // arrays) so a query-derived facet re-fetches too. retryTick has no effect
-    // on the query itself -- it exists purely so Retry can re-trigger this
-    // effect when nothing else about the search changed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [freeText, effectiveSubjects, effectiveClasses, effectiveBoards, schoolFiltersKey, effectiveYears, retryTick]);
-
   // Back-to-top visibility. Long lists here are unbounded ("Load more" with no
   // virtualization by design), so getting back to the filter row must not mean
   // flicking for ten seconds.
@@ -363,28 +306,6 @@ export default function PaperResults() {
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
   }, []);
-
-  async function loadMore() {
-    const nextPage = page + 1;
-    const gen = searchGen.current();
-    setLoadingMore(true);
-    try {
-      const { data, error } = await runQuery(nextPage);
-      if (error) throw error;
-      // The filters changed while this page was in flight: it belongs to a
-      // search that is no longer on screen. Drop it (page, rows and the
-      // loadingMore flag are all the new search's to manage now).
-      if (!searchGen.isCurrent(gen)) return;
-      setPapers((prev) => [...prev, ...((data as Paper[]) || [])]);
-      setPage(nextPage);
-    } catch {
-      // Leave the existing results in place; the button stays put so the
-      // student can just try again rather than losing what already loaded.
-      toast.error('Could not load more papers. Your results are still here. Try again.');
-    } finally {
-      if (searchGen.isCurrent(gen)) setLoadingMore(false);
-    }
-  }
 
   // Removes just one value from a multi-value filter param, leaving the rest
   // intact — so a student filtering by two subjects can drop one without
@@ -484,25 +405,32 @@ export default function PaperResults() {
     [subjectFiltersKey, classFiltersKey, boardFiltersKey, schoolFiltersKey],
   );
 
-  /* Bank matches lead, then the database page. Only on the first page — they
-     are not part of the server's pagination. */
-  /* Capped, then "Show more": an unfiltered visit matches every bank paper
+  /* Bank matches lead, then the submitted papers (a scan, not questions).
+
+     Capped, then "Show more": an unfiltered visit matches every bank paper
      (1,500+), and mounting that many cards at once put ~31,000 nodes on a
      phone and a 195,000px scroll. The count shown in the readout is still the
-     true total. Resets whenever the filters change what matches. */
-  const [bankShown, setBankShown] = useState(BANK_STEP);
-  useEffect(() => { setBankShown(BANK_STEP); }, [bankMatches]);
-  const bankVisible = bankMatches.slice(0, bankShown);
-  const shownPapers = page === 0 ? [...bankVisible, ...papers] : papers;
-  const shownTotal = total + bankMatches.length;
+     true total. The length reached is kept per search (lib/results-shown.ts),
+     so coming Back from a paper brings the list back at the length it had and
+     the saved scroll position lands in the right place; a different search
+     starts again from the first step. */
+  const searchKey = searchParams.toString();
+  const [shownState, setShownState] = useState(() => ({ key: searchKey, n: readShown(searchKey, BANK_STEP) }));
+  const shownCount = shownState.key === searchKey ? shownState.n : readShown(searchKey, BANK_STEP);
+  const showMore = () => {
+    const n = shownCount + BANK_STEP;
+    writeShown(searchKey, n);
+    setShownState({ key: searchKey, n });
+  };
+  const allMatches = useMemo(() => [...bankMatches, ...papers], [bankMatches, papers]);
+  const shownPapers = allMatches.slice(0, shownCount);
+  const shownTotal = allMatches.length;
   /* Coming soon papers match filters and stay in the list, but are not
-     counted as papers a reader can open: the heading says both. The database
-     page (`total`, the submit-a-paper table) is readable by definition. */
+     counted as papers a reader can open: the heading says both. The submitted
+     papers are readable by definition. */
   const soonInMatches = countPapers(bankMatches).comingSoon;
   const readyTotal = shownTotal - soonInMatches;
-  const bankHasMore = page === 0 && bankMatches.length > bankShown;
-
-  const hasMore = papers.length < total;
+  const hasMore = allMatches.length > shownCount;
 
   // Same predicate as the `bankMatches` memo above, parametrised so the relax
   // scoring below can ask "how many bank rows would match with one filter
@@ -531,14 +459,11 @@ export default function PaperResults() {
     [bankQuery.data, freeText],
   );
 
-  /* Two sources feed this list: the Supabase page and the static bank index.
-     "Loading" has to wait for both. Gating on the database alone showed
-     "No papers match all of those filters yet" and "0 papers found" on a cold
-     load whenever the database answered (with nothing) before the bank index
-     arrived, then swapped to the real rows a moment later. A failed bank load
+  /* The list waits for the bank index (listLoading, above). Gating on a second
+     source showed "No papers match all of those filters yet" and "0 papers
+     found" on a cold load before the real rows arrived. A failed bank load
      settles (isPending is false on error), so this can never hang. */
-  const listLoading = loading || bankQuery.isPending;
-  const listFailed = loadError || bankFailed;
+  const listFailed = bankFailed;
   const isDeadEnd = !listLoading && !listFailed && shownPapers.length === 0;
 
   // EmptyResults relax options: for each active filter chip, a head-only count
@@ -551,8 +476,7 @@ export default function PaperResults() {
   const [relaxCounts, setRelaxCounts] = useState<Record<string, number>>({});
   useEffect(() => {
     if (!isDeadEnd || filterChips.length === 0) return;
-    let cancelled = false;
-    async function scoreOne(chip: FilterChipItem): Promise<[string, number]> {
+    const entries = filterChips.map((chip): [string, number] => {
       const sepIndex = chip.key.indexOf(':');
       const paramKey = chip.key.slice(0, sepIndex);
       const value = chip.key.slice(sepIndex + 1);
@@ -561,41 +485,14 @@ export default function PaperResults() {
       const boards = paramKey === 'filter_boards' ? effectiveBoards.filter((v) => v !== value) : effectiveBoards;
       const schools = paramKey === 'filter_schools' ? schoolFilters.filter((v) => v !== value) : schoolFilters;
       const bankCount = countBankMatches(subjects, classes, boards, schools, effectiveYears);
-      let dbCount = 0;
-      try {
-        let q = supabase.from('papers').select('id', { count: 'exact', head: true }).eq('is_published', true);
-        if (subjects.length > 1) q = q.in('subject', subjects);
-        else if (subjects.length === 1) q = q.eq('subject', subjects[0]);
-        if (classes.length > 1) q = q.in('class', classes);
-        else if (classes.length === 1) q = q.eq('class', classes[0]);
-        if (boards.length > 1) q = q.in('board', boards);
-        else if (boards.length === 1) q = q.eq('board', boards[0]);
-        if (schools.length > 1) q = q.in('school', schools);
-        else if (schools.length === 1) q = q.eq('school', schools[0]);
-        if (effectiveYears.length > 1) q = q.in('year', effectiveYears);
-        else if (effectiveYears.length === 1) q = q.eq('year', effectiveYears[0]);
-        if (freeText.trim()) {
-          const needle = sanitizeForIlike(freeText.trim());
-          q = q.or(`title.ilike.%${needle}%,school.ilike.%${needle}%,subject.ilike.%${needle}%`);
-        }
-        const { count, error } = await q;
-        if (error) throw error;
-        dbCount = count ?? 0;
-      } catch {
-        // Losing one candidate's DB half is not losing the empty state -- it
-        // just scores lower (bank-only) than it should, worst case it's left
-        // out of the top slice below rather than shown wrong.
-      }
-      return [chip.key, bankCount + dbCount];
-    }
-    Promise.all(filterChips.map(scoreOne)).then((entries) => {
-      if (!cancelled) setRelaxCounts(Object.fromEntries(entries));
+      const submittedCount = filterSubmittedPapers(submittedQuery.data ?? [], {
+        subjects, classes, boards, schools, years: effectiveYears, freeText,
+      }).length;
+      return [chip.key, bankCount + submittedCount];
     });
-    return () => {
-      cancelled = true;
-    };
+    setRelaxCounts(Object.fromEntries(entries));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isDeadEnd, subjectFiltersKey, classFiltersKey, boardFiltersKey, schoolFiltersKey, yearFiltersKey, bankQuery.data]);
+  }, [isDeadEnd, subjectFiltersKey, classFiltersKey, boardFiltersKey, schoolFiltersKey, yearFiltersKey, bankQuery.data, submittedQuery.data]);
 
   // Highest-yield first, capped at 2 so it plus the "Browse all papers"
   // fallback below never exceeds EmptyResults' three-pill guidance.
@@ -625,8 +522,6 @@ export default function PaperResults() {
     },
   ];
   const findTeacherLabel = subjectFilter ? `Find a teacher for ${subjectFilter}` : 'Find a teacher';
-
-  const infiniteScrollRef = useInfiniteScroll({ hasMore, loading: loadingMore, onLoadMore: loadMore });
 
   // Handoff PR-006: this route renders its own eyes panel (papers mode).
   useChromeConfig({ preFooter: 'none' });
@@ -784,8 +679,7 @@ export default function PaperResults() {
               // refetch is in flight over results already on screen — see the
               // `loading && shownPapers.length === 0` gate above for why this
               // branch (not the skeleton one) is what a filter tap now hits.
-              className={loading ? 'opacity-60 transition-opacity duration-hover' : 'transition-opacity duration-hover'}
-              aria-busy={loading || undefined}
+              className="transition-opacity duration-hover"
             >
               <div className="stagger-children grid grid-cols-1 gap-[10px] sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
                 {shownPapers.map((p) => (
@@ -801,33 +695,21 @@ export default function PaperResults() {
                 ))}
               </div>
 
-              {/* Honest position-in-list readout, same as before. The tap-to-load
-                  button under it is gone — the sentinel div below fires
-                  loadMore() itself once it scrolls within 600px of view, so
-                  the next page is already loading by the time the reader
-                  gets there instead of waiting on a button they have to find.
+              {/* Honest position-in-list readout, and one "Show more" for the
+                  whole list (bank papers, then submitted ones).
                   Handoff PR-004: bg-card -> bg-muted (sits on a bone panel now), shadow-border removed. */}
               <div className="mt-8 flex flex-col items-center gap-3">
                 <p className="text-meta tabular-nums text-muted-foreground">
                   Showing {shownPapers.length.toLocaleString('en-IN')} of {shownTotal.toLocaleString('en-IN')}
                 </p>
-                {bankHasMore ? (
+                {hasMore ? (
                   <button
                     type="button"
-                    onClick={() => setBankShown((n) => n + BANK_STEP)}
+                    onClick={showMore}
                     className={`inline-flex min-h-[44px] items-center justify-center rounded-full bg-foreground px-6 text-[14px] font-bold text-background transition-transform duration-tap ease-tap active:scale-press ${FOCUS}`}
                   >
-                    Show {Math.min(BANK_STEP, bankMatches.length - bankShown).toLocaleString('en-IN')} more papers
+                    Show {Math.min(BANK_STEP, allMatches.length - shownCount).toLocaleString('en-IN')} more papers
                   </button>
-                ) : hasMore ? (
-                  <div ref={infiniteScrollRef} className="flex h-12 items-center gap-2 text-[14px] font-bold text-muted-foreground" aria-hidden={!loadingMore}>
-                    {loadingMore && (
-                      <>
-                        <FileText className="h-4 w-4 animate-pulse" strokeWidth={2} aria-hidden="true" />
-                        Loading…
-                      </>
-                    )}
-                  </div>
                 ) : (
                   <p className="text-meta text-muted-foreground">That's every paper matching these filters.</p>
                 )}

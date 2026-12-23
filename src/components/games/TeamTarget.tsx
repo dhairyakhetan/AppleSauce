@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowLeftRight, RotateCcw, Target as TargetIcon } from 'lucide-react';
 import type { GamesApi } from '@/lib/games/api';
 import { type Target, type TargetPeriod, type TargetUnit } from '@/lib/games/rows';
-import { amountOf, dayOf, endFor, endOfDay, longDay, shortDay, timeLeft } from '@/lib/games/target';
+import { amountOf, dayOf, endFor, endOfDay, indiaDayOf, longDay, shortDay, timeLeft } from '@/lib/games/target';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Popup } from './Popup';
@@ -51,7 +51,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
     setUnit(target?.unit ?? 'batches');
     setAmount(String(target?.amount ?? 6));
     setPeriod(target?.period ?? 'week');
-    setDate(target?.period === 'date' ? dayOf(target.endsAt) : '');
+    setDate(target?.period === 'date' ? indiaDayOf(target.endsAt) : '');
     setStartDay(target ? 'keep' : 'today');
     setError('');
     setAsking(null);
@@ -69,7 +69,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
     try {
       const t = await api.setTarget(unit, n, period, ends, reset || !target, startIso);
       onChange(t);
-      setNote(reset ? `Everyone starts again from 0: ${amountOf(t.amount, t.unit)} each member by ${shortDay(t.endsAt)}.` : `Target set: ${amountOf(t.amount, t.unit)} each member by ${shortDay(t.endsAt)}.`);
+      setNote(reset ? `Everyone starts again from 0: ${amountOf(t.amount, t.unit)} each member by ${shortDay(t.endsAt, t.period === 'date')}.` : `Target set: ${amountOf(t.amount, t.unit)} each member by ${shortDay(t.endsAt, t.period === 'date')}.`);
       setOpen(false);
     } catch (e) {
       setError((e as Error).message);
@@ -118,7 +118,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
           </h2>
           <p className="text-[14px] text-warm-secondary" data-testid="target-now">
             {target
-              ? <><b className="font-semibold text-foreground">{amountOf(target.amount, target.unit)}</b> each member{AGAIN[target.period]} · ends {longDay(target.endsAt)} · {timeLeft(target)}{target.setBy ? ` · set by ${target.setBy}` : ''}</>
+              ? <><b className="font-semibold text-foreground">{amountOf(target.amount, target.unit)}</b> each member{AGAIN[target.period]} · ends {longDay(target.endsAt, target.period === 'date')} · {timeLeft(target)}{target.setBy ? ` · set by ${target.setBy}` : ''}</>
               : 'No target yet. Every member gets the same one, and sees how far they are on Approve questions. HoDs and admins aren\'t counted.'}
           </p>
         </div>
@@ -185,7 +185,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
               </div>
               <p className={cn('text-[13px]', passed ? 'text-destructive' : 'text-warm-secondary')} data-testid="target-ends" aria-live="polite">
                 {savedEnd
-                  ? passed ? `That would end ${longDay(savedEnd)}, which has passed.` : `Ends ${longDay(savedEnd)}${period === 'date' ? '' : ', then starts again from 0 by itself'}`
+                  ? passed ? `That would end ${longDay(savedEnd, period === 'date')}, which has passed.` : `Ends ${longDay(savedEnd, period === 'date')}${period === 'date' ? '' : ', then starts again from 0 by itself'}`
                   : 'Type the day it ends.'}
               </p>
             </fieldset>

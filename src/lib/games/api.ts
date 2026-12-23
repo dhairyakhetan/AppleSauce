@@ -42,7 +42,7 @@ export interface GamesApi {
   hasEdit(): Promise<boolean>;
   /** Changes a waiting question in a batch the person holds, before it is decided (the database checks it as it checks a sent one). */
   editQuestion(id: string, q: QuestionEdit): Promise<void>;
-  /** Renews the person's holds (a 15 minute lease, asked every couple of minutes while the page is open and in use) and
+  /** Renews the person's holds (a 2 minute lease, asked every 45 seconds while the page is open) and
    * gives back the batches still held: one that lapsed is gone, and the person fetches again. */
   keepClaims(): Promise<string[]>;
   /** Gives the person's holds back at once (the tab is closing). */

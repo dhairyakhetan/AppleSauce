@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom';
 import { FileText } from 'lucide-react';
 
+import { countNoun } from '@/lib/count-noun';
+
 export interface MorePapersItem {
   id: string;
   title: string;
@@ -47,7 +49,7 @@ export function MorePapers({ items, currentId }: { items: MorePapersItem[]; curr
                 <span className="block line-clamp-2 break-words text-[14px] font-semibold text-foreground">{p.title}</span>
                 {(p.year || p.questions) && (
                   <span className="block text-[13px] tabular-nums text-warm-label">
-                    {[p.year, p.questions ? `${p.questions} questions` : null].filter(Boolean).join(' · ')}
+                    {[p.year, p.questions ? countNoun(p.questions, 'question') : null].filter(Boolean).join(' · ')}
                   </span>
                 )}
               </span>

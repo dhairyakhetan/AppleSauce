@@ -25,6 +25,9 @@ export function useSentenceBuilder() {
   const schoolOptionsQuery = useQuery({
     queryKey: ['sentence-builder', 'school-options'],
     staleTime: 5 * 60 * 1000,
+    /* Only the papers sentence has a school box. Every page that draws this builder used to scan the
+       whole paper table for school names on load, for a list that is never shown in teachers mode. */
+    enabled: builderMode === 'papers',
     queryFn: async () => {
       /* Was reading `papers` (the submit-a-paper flow, 18 rows), which meant
          the school dropdown here offered a near-empty list next to a "school"

@@ -1,13 +1,13 @@
-import { createContext, useContext, useEffect, useState, useRef, ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useRef, ReactNode } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { getCache, setCache, clearAllCache, CACHE_TTL, getUserProfileCacheKey } from '@/utils/cache';
 import { logger } from '@/utils/logger';
 import { fetchProfileWithRetry } from '@/lib/profile-fetch';
-import { resetOutboxRegistry } from '@/lib/checker-outbox';
-import { clearAllDrafts } from '@/lib/checker-drafts';
-import { clearSavedDraft } from '@/lib/fix-requests';
+import { runSignOutCleaners } from '@/lib/sign-out-cleanup';
+import { clearAllDrafts } from '@/lib/checker-draft-store';
+import { plainSignUpError } from '@/lib/signup-errors';
 
 export interface UserProfile {
   role: string | null;
@@ -146,9 +146,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           queryClient.clear();
           clearAllCache();
           // Answers still waiting to be sent, and words typed but not saved, belong to the person who left.
-          resetOutboxRegistry();
+          runSignOutCleaners();
           clearAllDrafts();
-          clearSavedDraft();
           // Clear localStorage completely
           if (typeof window !== 'undefined') {
             const keys = Object.keys(localStorage);
@@ -187,7 +186,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => subscription.unsubscribe();
   }, [queryClient]);
 
-  const signInWithGoogle = async () => {
+  const checkUserHasPassword = useCallback(async (email: string) => {
+    try {
+      const { data, error } = await supabase.rpc('check_user_has_password', {
+        user_email: email
+      });
+
+      if (error) {
+        // If function returns error, assume user doesn't exist (return false)
+        // This prevents email enumeration
+        return { hasPassword: false, error: null };
+      }
+
+      return { hasPassword: data === true, error: null };
+    } catch (error) {
+      return { hasPassword: false, error: error as Error };
+    }
+  }, []);
+
+  const checkUserExists = useCallback(async (email: string) => {
+    try {
+      const { data, error } = await supabase.rpc('check_user_exists', {
+        user_email: email
+      });
+
+      if (error) {
+        // If function returns error, assume user doesn't exist (return false)
+        // This prevents email enumeration
+        return { exists: false, error: null };
+      }
+
+      return { exists: data === true, error: null };
+    } catch (error) {
+      return { exists: false, error: error as Error };
+    }
+  }, []);
+
+  const signInWithGoogle = useCallback(async () => {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
@@ -200,9 +235,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
     });
     if (error) throw error;
-  };
+  }, []);
 
-  const signUpWithEmail = async (email: string, password: string, fullName: string) => {
+  const signUpWithEmail = useCallback(async (email: string, password: string, fullName: string) => {
     // First check if user already exists
     const { exists: userExists } = await checkUserExists(email);
     
@@ -242,28 +277,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         return { error: new Error('An account with this email already exists. Please sign in instead.') };
       }
-      // Keep the real reason for debugging; the user only sees a safe message.
+      // Keep the real reason for debugging; the person only sees a plain sentence.
       const code = (signUpError as { code?: string }).code;
       console.error('signUp failed', { status: signUpError.status, code, message: signUpError.message });
-      if (signUpError.status === 429 || code === 'over_email_send_rate_limit' || code === 'over_request_rate_limit') {
-        return { error: new Error('Too many sign-up attempts right now. Please wait a few minutes, or use Continue with Google.') };
-      }
-      if (code === 'unexpected_failure' || (signUpError.status ?? 0) >= 500) {
-        // Seen on 2026-10-20: the confirmation email provider ran out of credits and rejected the send.
-        return { error: new Error("We couldn't send your confirmation email right now. Please use Continue with Google, or try again later.") };
-      }
-      if (code === 'weak_password') {
-        return { error: new Error('That password is too easy to guess. Please choose a longer, less common one.') };
-      }
-      // Return generic error to prevent information disclosure
-      return { error: new Error('Failed to create account. Please try again.') };
+      return { error: new Error(plainSignUpError({ message: signUpError.message, status: signUpError.status, code })) };
     }
 
     // Check if user was actually created
     if (!signUpData.user) {
       // User was not created - this shouldn't happen if checkUserExists worked
       // But handle it gracefully
-      return { error: new Error('Failed to create account. Please try again.') };
+      return { error: new Error(plainSignUpError(null)) };
     }
 
     // User was created successfully
@@ -303,9 +327,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     return { error: null };
-  };
+  }, [checkUserExists, checkUserHasPassword]);
 
-  const signInWithEmail = async (email: string, password: string) => {
+  const signInWithEmail = useCallback(async (email: string, password: string) => {
     // Try to sign in first - this is the most reliable way to check
     const { error: signInError } = await supabase.auth.signInWithPassword({
       email,
@@ -348,50 +372,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Other errors (user not found, network error, etc.)
     // Show generic error to prevent email enumeration
     return { error: new Error('Invalid email or password') };
-  };
+  }, [checkUserExists, checkUserHasPassword]);
 
-  const checkUserHasPassword = async (email: string) => {
-    try {
-      const { data, error } = await supabase.rpc('check_user_has_password', {
-        user_email: email
-      });
-
-      if (error) {
-        // If function returns error, assume user doesn't exist (return false)
-        // This prevents email enumeration
-        return { hasPassword: false, error: null };
-      }
-
-      return { hasPassword: data === true, error: null };
-    } catch (error) {
-      return { hasPassword: false, error: error as Error };
-    }
-  };
-
-  const checkUserExists = async (email: string) => {
-    try {
-      const { data, error } = await supabase.rpc('check_user_exists', {
-        user_email: email
-      });
-
-      if (error) {
-        // If function returns error, assume user doesn't exist (return false)
-        // This prevents email enumeration
-        return { exists: false, error: null };
-      }
-
-      return { exists: data === true, error: null };
-    } catch (error) {
-      return { exists: false, error: error as Error };
-    }
-  };
-
-  const resetPasswordForEmail = async (email: string) => {
+  const resetPasswordForEmail = useCallback(async (email: string) => {
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: `${window.location.origin}/auth?type=reset-password`,
     });
     return { error: error as Error | null };
-  };
+  }, []);
 
   /* account-01-sign-in.png draws a passwordless form: Google, then an email
      field, then "Send me a link". Password sign-in stays alongside it rather
@@ -401,22 +389,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
      shouldCreateUser is left at its default so a link works for a new address
      as well as an existing one, matching the single-field flow the mockup
      draws: one field, one button, no separate sign-up. */
-  const sendMagicLink = async (email: string) => {
+  const sendMagicLink = useCallback(async (email: string) => {
     const { error } = await supabase.auth.signInWithOtp({
       email,
       options: { emailRedirectTo: `${window.location.origin}/auth` },
     });
     return { error: error as Error | null };
-  };
+  }, []);
 
-  const updatePassword = async (newPassword: string) => {
+  const updatePassword = useCallback(async (newPassword: string) => {
     const { error } = await supabase.auth.updateUser({
       password: newPassword,
     });
     return { error: error as Error | null };
-  };
+  }, []);
 
-  const signOut = async () => {
+  const signOut = useCallback(async () => {
     try {
       // Clear local state first to prevent any UI flicker
       setUser(null);
@@ -486,35 +474,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         console.error('Error during sign out:', error);
       }
     }
-  };
+  }, []);
 
-  return (
-    <AuthContext.Provider value={{ 
-      user, 
-      session, 
+  const retryProfile = useCallback(() => {
+    profileFetchedForRef.current = null;
+    setProfileRetry((n) => n + 1);
+  }, []);
+
+  const applyProfilePatch = useCallback(
+    (patch: Partial<UserProfile>) => setProfile((p) => ({ role: null, full_name: null, ...p, ...patch })),
+    [],
+  );
+
+  // One object per real change, so a screen that only reads auth does not redraw whenever this provider does.
+  const value = useMemo<AuthContextType>(
+    () => ({
+      user,
+      session,
       loading,
       profile,
       profileLoading,
       profileFailed,
-      retryProfile: () => {
-        profileFetchedForRef.current = null;
-        setProfileRetry((n) => n + 1);
-      },
-      applyProfilePatch: (patch) =>
-        setProfile((p) => ({ role: null, full_name: null, ...p, ...patch })),
-      signInWithGoogle, 
-      signUpWithEmail, 
+      retryProfile,
+      applyProfilePatch,
+      signInWithGoogle,
+      signUpWithEmail,
       signInWithEmail,
       sendMagicLink,
       resetPasswordForEmail,
       updatePassword,
       checkUserHasPassword,
       checkUserExists,
-      signOut 
-    }}>
-      {children}
-    </AuthContext.Provider>
+      signOut,
+    }),
+    [
+      user, session, loading, profile, profileLoading, profileFailed,
+      retryProfile, applyProfilePatch, signInWithGoogle, signUpWithEmail, signInWithEmail,
+      sendMagicLink, resetPasswordForEmail, updatePassword, checkUserHasPassword, checkUserExists, signOut,
+    ],
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 /** True while the saved session is still being restored on a cold load. Safe

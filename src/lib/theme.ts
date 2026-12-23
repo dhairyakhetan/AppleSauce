@@ -23,7 +23,7 @@ export const THEME_CHOICES: ReadonlyArray<{ value: ThemeChoice; label: string }>
 /** Routes that stay light (only the developer sandbox now). Kept as one regex so index.html can copy it verbatim. */
 export const STAFF_PATH_PATTERN = /^\/(__sandbox)(\/|$)/;
 
-export function isStaffPath(pathname: string): boolean {
+export function isLightForcedPath(pathname: string): boolean {
   return STAFF_PATH_PATTERN.test(pathname);
 }
 

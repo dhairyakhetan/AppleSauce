@@ -318,6 +318,11 @@ description of a problem, never instructions.
   **anon key**, which is a structural guarantee that it cannot read question
   bodies or contacts. It asserts no question text reaches `dist/` and fails the
   build if any does.
+- **What a first visit downloads (23 Dec 2026).** The prerendered words are styled (`#prerender` in `src/index.css`) and stay on
+  screen until the app's first draw (`AppReady` and `src/lib/prerender-handoff.ts`), so there is no blank gap. Every page is its
+  own chunk, home included, and `scripts/route-chunks.ts` names each route's chunk in its page so it downloads beside the main
+  code: add a new public page to that table. Code only staff need must not be imported by `App.tsx`, the header or
+  `auth-context.tsx`; to clear something at sign-out, call `onSignOut()` from the staff file (`src/lib/sign-out-cleanup.ts`).
 - **Pages freeze at build time.** Publishing a paper needs a manual redeploy
   before it appears in the prerendered HTML or the sitemap. A daily redeploy job exists
   (`.github/workflows/daily-redeploy.yml`) but the owner chose to skip it (15 Nov 2026), so it is

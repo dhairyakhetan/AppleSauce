@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { recordViewedTeacher } from '@/lib/activity-trail';
 import { recordSignal } from '@/lib/intent/signals';
 import { useQuery } from '@tanstack/react-query';
 import { useParams, Link, useNavigate, useLocation } from 'react-router-dom';
-import { supabase } from '@/integrations/supabase/client';
 import { useChromeConfig } from '@/components/layout/AppShell';
 import { ListError } from '@/components/ui/list-states';
 import { Heart, Share2, ArrowLeft, Clock, Wallet, Users, ShieldCheck } from 'lucide-react';
@@ -14,7 +13,9 @@ import { usePageMeta } from '@/hooks/usePageMeta';
 import { resolveTeacherWhatsAppUrl } from '@/utils/whatsapp';
 import { WhatsAppIcon } from '@/components/BrandIcons';
 import { getSubjectPalette } from '@/lib/subject-palette';
-import { getTeacherBySlug, getTeachersByIds, lookupWhatsAppLink } from '@/lib/teachers';
+import { getTeacherBySlug, getRailTeachers, lookupWhatsAppLink } from '@/lib/teachers';
+import { backTarget } from '@/lib/profile-back';
+import { reviewTextsForMarkup, useTeacherReviews } from '@/lib/teacher-reviews';
 import { excerptDescription } from '@/lib/excerpt-description';
 import { ContentGuard } from '@/components/ContentGuard';
 import { CaptureShield } from '@/components/CaptureShield';
@@ -40,7 +41,6 @@ import {
   generateBreadcrumbSchema,
   generatePersonReviewSchema,
 } from '@/utils/structuredDataGenerators';
-import { logger } from '@/utils/logger';
 
 interface Teacher {
   id: string;
@@ -76,6 +76,8 @@ interface Teacher {
   whatsapp_link?: string | null;
   min_fees?: number | null;
   max_fees?: number | null;
+  /** The teacher paused their own listing: the page opens from a link, but says so and offers no message button. */
+  is_paused?: boolean;
 }
 
 /* Bug fix, mobile QA pass: this heading used to run a mixed-weight H1 split
@@ -163,7 +165,7 @@ function StatTile({ icon: Icon, label, value }: { icon: typeof Clock; label: str
   return (
     <BentoPanel fill="card" className="animate-card-reveal flex-1 px-[14px] py-4">
       <Icon size={18} className="text-warm-meta" strokeWidth={2} aria-hidden="true" />
-      <div className="mt-[10px] text-[12px] font-bold uppercase tracking-[0.04em] text-warm-label">
+      <div className="mt-2.5 text-[12px] font-bold uppercase tracking-[0.04em] text-warm-label">
         {label}
       </div>
       <div className="mt-[3px] font-display tabular-nums text-[16px] font-extrabold tracking-[-0.03em] text-foreground">{value}</div>
@@ -176,9 +178,21 @@ function StatTile({ icon: Icon, label, value }: { icon: typeof Clock; label: str
 // old inter-section margin, so this carries no top margin any more.
 function SectionHeading({ children }: { children: React.ReactNode }) {
   return (
-    <h2 className="mb-[10px] font-display text-[18px] font-extrabold tracking-[-0.03em] text-foreground lg:mb-[12px] lg:text-[26px] lg:tracking-[-0.02em]">
+    <h2 className="mb-2.5 font-display text-[18px] font-extrabold tracking-[-0.03em] text-foreground lg:mb-[12px] lg:text-[26px] lg:tracking-[-0.02em]">
       {children}
     </h2>
+  );
+}
+
+/* A rail whose read failed: a short line and a retry, not an empty gap. */
+function RailError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 px-[22px] pt-3 text-[14px] text-warm-prose">
+      <span>Could not load these teachers.</span>
+      <Button variant="muted" size={44} onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
   );
 }
 
@@ -207,6 +221,8 @@ export default function TeacherProfile() {
   // never a route change; after auth the visitor continues to what they tapped.
   const [signInSheetOpen, setSignInSheetOpen] = useState(false);
   const [signInIntent, setSignInIntent] = useState<'message' | 'save'>('message');
+  // True while the WhatsApp number is being looked up, so a second tap cannot start a second lookup.
+  const [whatsappBusy, setWhatsappBusy] = useState(false);
 
   // Handoff P-014: the eyes panel at the bottom of this page needs the same
   // live sentence-builder data Home's does.
@@ -256,6 +272,7 @@ export default function TeacherProfile() {
         whatsapp_link: shikshaqmine?.whatsappLink ?? null,
         min_fees: shikshaqmine?.minFees ?? null,
         max_fees: shikshaqmine?.maxFees ?? null,
+        is_paused: shikshaqmine?.isPaused ?? false,
       } as Teacher;
     },
   });
@@ -286,25 +303,16 @@ export default function TeacherProfile() {
      any more, so it surfaces teachers across other subjects too instead of
      only ever showing the same one. The same-subject rail this replaces
      still exists, just moved to its own "More teachers in {subject}"
-     section below (recommendedInSubjectQuery). */
+     section below (moreInSubjectQuery).
+
+     Each rail is one request for its rows (getRailTeachers), leaves out paused
+     teachers, and throws when it fails, so a failed rail is not kept as an
+     empty one: it says so and offers a retry. */
   const recommendedTeachersQuery = useQuery({
     queryKey: ['recommended-teachers', teacher?.id],
     enabled: Boolean(teacher?.id),
     staleTime: 5 * 60 * 1000,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('teachers_list')
-        /* Only ids are used -- the row data is discarded and refetched by
-           getTeachersByIds below, which returns the enriched shape this rail
-           actually renders. Selecting the full column list here transferred
-           six rows twice per profile view. */
-        .select('id')
-        .neq('id', teacher!.id)
-        .order('is_featured', { ascending: false })
-        .limit(6);
-      if (error || !data) return [];
-      return getTeachersByIds((data as any[]).map((t) => t.id));
-    },
+    queryFn: () => getRailTeachers({ excludeId: teacher!.id }),
   });
   const recommendedTeachers = recommendedTeachersQuery.data ?? [];
 
@@ -315,23 +323,17 @@ export default function TeacherProfile() {
     queryKey: ['more-in-subject-teachers', teacher?.subjects?.slug, teacher?.id],
     enabled: Boolean(teacher?.subjects?.slug && teacher?.id),
     staleTime: 5 * 60 * 1000,
-    queryFn: async () => {
-      /* Only id (and subjects.slug, needed for the filter below to resolve)
-         -- same reason as recommendedTeachersQuery above: the row data is
-         discarded and refetched by getTeachersByIds, which returns the
-         enriched shape this rail actually renders. */
-      const { data, error } = await supabase
-        .from('teachers_list')
-        .select('id, subjects!inner(slug)')
-        .eq('subjects.slug', teacher!.subjects!.slug)
-        .neq('id', teacher!.id)
-        .order('is_featured', { ascending: false })
-        .limit(6);
-      if (error || !data) return [];
-      return getTeachersByIds((data as any[]).map((t) => t.id));
-    },
+    queryFn: () => getRailTeachers({ excludeId: teacher!.id, subjectSlug: teacher!.subjects!.slug }),
   });
   const moreInSubjectTeachers = moreInSubjectQuery.data ?? [];
+
+  /* The same reviews the list below shows (one shared read), for the page's
+     search-engine markup. */
+  const reviewsQuery = useTeacherReviews(teacher?.id, user?.id);
+  const reviewTexts = useMemo(
+    () => (reviewsQuery.data ? reviewTextsForMarkup(reviewsQuery.data) : []),
+    [reviewsQuery.data],
+  );
 
   // Called unconditionally, above the loading/error/not-found early returns
   // below — AppShell already renders the B2 pre-footer + Footer for this
@@ -344,31 +346,40 @@ export default function TeacherProfile() {
 
   // Auto-continue after sign-in — see handleWhatsAppClick's sessionStorage flag.
   useEffect(() => {
-    if (!user || !teacher) return;
+    if (!user || !teacher || teacher.is_paused) return;
     let pending: string | null = null;
     try {
       pending = sessionStorage.getItem('shikshaq_pending_whatsapp');
     } catch {
       return;
     }
-    if (pending && pending === teacher.slug) {
+    if (!pending || pending !== teacher.slug) return;
+
+    // Cleared when the visitor leaves the page or the teacher changes, so a
+    // lookup that answers late cannot push the WhatsApp page over wherever
+    // they went. The flag is only taken down once it has been acted on.
+    let active = true;
+    const { slug: teacherSlug, name: teacherName } = teacher;
+    // Signed in by this point (the effect's own `!user` guard above), so
+    // the gate on getWhatsAppLinkBySlug already returns the real number.
+    void lookupWhatsAppLink(teacherSlug).then(({ failed, link }) => {
+      if (!active) return;
       try {
         sessionStorage.removeItem('shikshaq_pending_whatsapp');
       } catch {
         /* ok */
       }
-      // Signed in by this point (the effect's own `!user` guard above), so
-      // the gate on getWhatsAppLinkBySlug already returns the real number.
-      void lookupWhatsAppLink(teacher.slug).then(({ failed, link }) => {
-        if (failed) {
-          toast.error(WHATSAPP_LOOKUP_FAILED);
-          return;
-        }
-        const url = resolveTeacherWhatsAppUrl(link);
-        navigate(`/tuition-teachers/${teacher.slug}/whatsapp-click`, { state: { url, name: teacher.name, support: !link } });
-      });
-    }
-  }, [user, teacher]);
+      if (failed) {
+        toast.error(WHATSAPP_LOOKUP_FAILED);
+        return;
+      }
+      const url = resolveTeacherWhatsAppUrl(link);
+      navigate(`/tuition-teachers/${teacherSlug}/whatsapp-click`, { state: { url, name: teacherName, support: !link } });
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.id, teacher?.slug]);
 
   useEffect(() => {
     const node = primaryCtaRef.current;
@@ -398,7 +409,6 @@ export default function TeacherProfile() {
 
   useEffect(() => {
     if (!teacher || !teacher.slug) return;
-    let cancelled = false;
 
     const toArray = (value: string | null | undefined): string[] => {
       if (!value || typeof value !== 'string') return [];
@@ -456,46 +466,32 @@ export default function TeacherProfile() {
     document.head.appendChild(personScript);
     document.head.appendChild(breadcrumbScript);
 
-    // Reviews: sourced from `teacher_comments` — the real, user-submitted,
-    // moderated reviews — never a fabricated rating (O-02 is unresolved).
-    (async () => {
-      const { data: comments, error: commentsError } = await supabase
-        .from('teacher_comments')
-        .select('comment, approved')
-        .eq('teacher_id', teacher.id)
-        .eq('approved', true)
-        .order('created_at', { ascending: false })
-        .limit(20);
-
-      /* Search-engine markup only, nothing on screen depends on it, so this
-         is logged (Clarity picks it up in production) rather than toasted. */
-      if (commentsError) logger.error('TeacherProfile.reviewSchema', commentsError);
-      if (cancelled) return;
-
-      const reviewSchema = generatePersonReviewSchema({
-        url: teacherUrl,
-        name: teacherName,
-        reviews: (comments || [])
-          .filter((c) => c.comment && c.comment.trim())
-          .map((c) => ({ author: 'Student', reviewBody: c.comment as string })),
-      });
-
-      if (reviewSchema) {
-        const reviewScript = document.createElement('script');
-        reviewScript.type = 'application/ld+json';
-        reviewScript.id = 'teacher-profile-reviews-schema';
-        reviewScript.textContent = JSON.stringify(reviewSchema);
-        document.head.appendChild(reviewScript);
-      }
-    })();
-
     return () => {
-      cancelled = true;
       document.getElementById('teacher-profile-person-schema')?.remove();
       document.getElementById('teacher-profile-breadcrumb-schema')?.remove();
-      document.getElementById('teacher-profile-reviews-schema')?.remove();
     };
   }, [teacher]);
+
+  /* Reviews markup: the approved, user-submitted, moderated reviews shown in
+     the list below — never a fabricated rating (O-02 is unresolved). Nothing
+     on screen depends on it, so a failed read simply leaves it out. */
+  useEffect(() => {
+    if (!teacher?.slug || reviewTexts.length === 0) return;
+    const reviewSchema = generatePersonReviewSchema({
+      url: `https://www.shikshaq.in/tuition-teachers/${teacher.slug}`,
+      name: teacher.name || '',
+      reviews: reviewTexts.map((reviewBody) => ({ author: 'Student', reviewBody })),
+    });
+    if (!reviewSchema) return;
+    const reviewScript = document.createElement('script');
+    reviewScript.type = 'application/ld+json';
+    reviewScript.id = 'teacher-profile-reviews-schema';
+    reviewScript.textContent = JSON.stringify(reviewSchema);
+    document.head.appendChild(reviewScript);
+    return () => {
+      document.getElementById('teacher-profile-reviews-schema')?.remove();
+    };
+  }, [teacher?.slug, teacher?.name, reviewTexts]);
 
   const getMetaValue = (value: string | null | undefined, fallback = '') => value || fallback;
   const metaSubjects = getMetaValue(teacher?.subjects_from_shikshaq || teacher?.subjects?.name, 'subjects');
@@ -553,7 +549,17 @@ export default function TeacherProfile() {
   const ogImage = safeTeacherImage.startsWith('http') ? safeTeacherImage : undefined;
   usePageMeta(pageTitle, pageDescription, ogImage);
 
-  const backHref = (location.state as { fromBrowse?: string })?.fromBrowse ?? BROWSE_PATH;
+  /* "Back" returns to the list the visitor came from, with its search and
+     filters. From inside the site that is the browser's own back step (it also
+     keeps the scroll place); on a fresh load or a shared link it is the
+     remembered list path, or the full list. */
+  const back = backTarget(location.state, (window.history.state as { idx?: number } | null)?.idx, BROWSE_PATH);
+  const backHref = back.kind === 'path' ? back.to : ((location.state as { fromBrowse?: string }).fromBrowse ?? BROWSE_PATH);
+  const goBack = (e?: React.MouseEvent) => {
+    e?.preventDefault();
+    if (back.kind === 'history') navigate(-1);
+    else navigate(back.to);
+  };
 
   if (loading) {
     /* F3.9 — was three loose, mismatched boxes (full-width 280px band, a
@@ -579,8 +585,8 @@ export default function TeacherProfile() {
                   <div className="h-[166px] w-[132px] shrink-0 animate-shimmer rounded-[20px] bg-background/10 bg-[length:200%_100%] lg:h-[280px] lg:w-[224px] lg:bg-muted" />
                   <div className="min-w-0 flex-1">
                     <div className="h-[27px] w-3/4 animate-shimmer rounded-[8px] bg-background/10 bg-[length:200%_100%] lg:h-[44px] lg:w-1/2 lg:bg-muted" />
-                    <div className="mt-[10px] h-[18px] w-2/5 animate-shimmer rounded-[8px] bg-background/10 bg-[length:200%_100%] lg:hidden" />
-                    <div className="mt-[10px] hidden gap-[18px] lg:flex">
+                    <div className="mt-2.5 h-[18px] w-2/5 animate-shimmer rounded-[8px] bg-background/10 bg-[length:200%_100%] lg:hidden" />
+                    <div className="mt-2.5 hidden gap-[18px] lg:flex">
                       <div className="h-[18px] w-20 animate-shimmer rounded-[6px] bg-muted bg-[length:200%_100%]" />
                       <div className="h-[18px] w-28 animate-shimmer rounded-[6px] bg-muted bg-[length:200%_100%]" />
                     </div>
@@ -601,14 +607,14 @@ export default function TeacherProfile() {
                 {[0, 1, 2].map((i) => (
                   <BentoPanel key={i} fill="card" className="animate-card-reveal motion-reduce:animate-none flex-1 px-[14px] py-4">
                     <div className="h-[18px] w-[18px] animate-shimmer rounded-[6px] bg-muted bg-[length:200%_100%]" />
-                    <div className="mt-[10px] h-[10px] w-14 animate-shimmer rounded-[6px] bg-muted bg-[length:200%_100%]" />
+                    <div className="mt-2.5 h-[10px] w-14 animate-shimmer rounded-[6px] bg-muted bg-[length:200%_100%]" />
                     <div className="mt-[6px] h-[16px] w-16 animate-shimmer rounded-[6px] bg-muted bg-[length:200%_100%]" />
                   </BentoPanel>
                 ))}
               </div>
 
               <BentoPanel fill="card" className="p-[22px]">
-                <div className="mb-[10px] h-[18px] w-40 animate-shimmer rounded-[6px] bg-muted bg-[length:200%_100%] lg:mb-[12px] lg:h-[26px]" />
+                <div className="mb-2.5 h-[18px] w-40 animate-shimmer rounded-[6px] bg-muted bg-[length:200%_100%] lg:mb-[12px] lg:h-[26px]" />
                 <div className="grid grid-cols-2 gap-x-6 gap-y-4">
                   {[0, 1, 2, 3].map((i) => (
                     <div key={i}>
@@ -743,13 +749,19 @@ export default function TeacherProfile() {
       openSignInSheet('message');
       return;
     }
-    const { failed, link } = await lookupWhatsAppLink(teacher.slug);
-    if (failed) {
-      toast.error(WHATSAPP_LOOKUP_FAILED);
-      return;
+    if (whatsappBusy) return;
+    setWhatsappBusy(true);
+    try {
+      const { failed, link } = await lookupWhatsAppLink(teacher.slug);
+      if (failed) {
+        toast.error(WHATSAPP_LOOKUP_FAILED);
+        return;
+      }
+      const url = resolveTeacherWhatsAppUrl(link);
+      navigate(`/tuition-teachers/${teacher.slug}/whatsapp-click`, { state: { url, name: teacher.name, support: !link } });
+    } finally {
+      setWhatsappBusy(false);
     }
-    const url = resolveTeacherWhatsAppUrl(link);
-    navigate(`/tuition-teachers/${teacher.slug}/whatsapp-click`, { state: { url, name: teacher.name, support: !link } });
   };
 
   const handleShareClick = async () => {
@@ -758,8 +770,10 @@ export default function TeacherProfile() {
       try {
         await navigator.share({ title: teacher.name, url: shareUrl });
         return;
-      } catch {
-        // fall through to clipboard
+      } catch (err) {
+        // The visitor closed the share sheet: nothing to copy, nothing to say.
+        if ((err as { name?: string } | null)?.name === 'AbortError') return;
+        // Anything else: fall through to clipboard
       }
     }
     try {
@@ -879,6 +893,15 @@ export default function TeacherProfile() {
 
   const areaLabel = teacher.area || 'Kolkata';
 
+  // The teacher list filtered to this subject and area (Browse reads these two params).
+  const similarHref = (() => {
+    const params = new URLSearchParams();
+    if (primarySubject) params.set('filter_subjects', primarySubject);
+    if (areaLabel) params.set('filter_areas', areaLabel);
+    const qs = params.toString();
+    return `${BROWSE_PATH}${qs ? `?${qs}` : ''}`;
+  })();
+
   return (
     <div className="min-h-screen bg-background">
       {/* M15 — whatsapp-pulse-once (index.css) starts 1s after mount, so
@@ -955,6 +978,7 @@ export default function TeacherProfile() {
                   relying on a bare chevron, since there is room for it here. */}
               <Link
                 to={backHref}
+                onClick={goBack}
                 className="mb-[16px] hidden min-h-11 items-center gap-2 text-[13px] font-semibold text-background/70 transition-colors duration-150 hover:text-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 lg:inline-flex lg:text-muted-foreground lg:hover:text-foreground"
               >
                 <ArrowLeft size={16} aria-hidden="true" />
@@ -964,7 +988,7 @@ export default function TeacherProfile() {
               <div className="mb-[16px] flex items-center justify-between lg:hidden">
                 <button
                   type="button"
-                  onClick={() => navigate(backHref)}
+                  onClick={() => goBack()}
                   aria-label="Back to results"
                   className="relative flex h-[40px] w-[40px] items-center justify-center rounded-full bg-background/10 transition-transform duration-150 before:absolute before:-inset-[2px] before:content-[''] active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
@@ -1088,6 +1112,24 @@ export default function TeacherProfile() {
               )}
             </BentoPanel>
 
+            {/* A paused teacher's page still opens from a direct link, but says
+                plainly that they are not taking students, and offers others. */}
+            {teacher.is_paused && (
+              <BentoPanel fill="muted" role="status" className="flex flex-col gap-3 p-[22px] sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="font-display text-[18px] font-extrabold tracking-[-0.03em] text-foreground">
+                    Not taking new students right now
+                  </p>
+                  <p className="mt-1 text-[14px] leading-[1.55] text-warm-prose">
+                    {firstName} has paused their listing for now.
+                  </p>
+                </div>
+                <Button asChild variant="primary" size={44} className="shrink-0">
+                  <Link to={similarHref}>See similar teachers</Link>
+                </Button>
+              </BentoPanel>
+            )}
+
             {/* Handoff P-007: a 3-across row at every width, each tile its
                 own BentoPanel — was a stacked grid that cost three rows for
                 three short facts at 375px. */}
@@ -1150,21 +1192,28 @@ export default function TeacherProfile() {
             {/* Contact panel — mobile/tablet only; desktop's contact card lives in
                 the sticky right column below. Green WhatsApp CTA (design.md §4).
                 Handoff P-008: bg-muted -> bg-mint, radius 20 -> 30. */}
-            <BentoPanel fill="mint" className="flex flex-col p-4 lg:hidden">
-              <p className="mb-[12px] text-[14px] leading-[1.55] text-[#3E6F53] dark:text-[#B3CDBD]">
-                Fees and arrangements are settled directly between you and the teacher. Shikshaq takes no commission.
-              </p>
-              <Button
-                ref={primaryCtaRef}
-                variant="whatsapp"
-                size={52}
-                onClick={handleWhatsAppClick}
-                className="whatsapp-cta-pop whatsapp-pulse-once rounded-[16px]"
-              >
-                <WhatsAppIcon className="h-[19px] w-[19px]" />
-                Message on WhatsApp
-              </Button>
-            </BentoPanel>
+            {teacher.is_paused ? (
+              <BentoPanel fill="muted" className="p-4 text-[14px] font-semibold text-foreground lg:hidden">
+                Not taking new students right now.
+              </BentoPanel>
+            ) : (
+              <BentoPanel fill="mint" className="flex flex-col p-4 lg:hidden">
+                <p className="mb-[12px] text-[14px] leading-[1.55] text-[#3E6F53] dark:text-[#B3CDBD]">
+                  Fees and arrangements are settled directly between you and the teacher. Shikshaq takes no commission.
+                </p>
+                <Button
+                  ref={primaryCtaRef}
+                  variant="whatsapp"
+                  size={52}
+                  onClick={handleWhatsAppClick}
+                  busy={whatsappBusy}
+                  className="whatsapp-cta-pop whatsapp-pulse-once rounded-[16px]"
+                >
+                  <WhatsAppIcon className="h-[19px] w-[19px]" />
+                  Message on WhatsApp
+                </Button>
+              </BentoPanel>
+            )}
 
             {/* Copy and capture protection for the teacher's own words. Scoped
                 to the [data-protected] blocks below, so the name, subjects and
@@ -1204,16 +1253,18 @@ export default function TeacherProfile() {
                 sentence share one panel now, instead of sitting loose on
                 page ground. */}
             <BentoPanel fill="card" className="!px-0 !py-[22px] lg:!py-8">
-              {recommendedTeachers.length > 0 && (
+              {(recommendedTeachers.length > 0 || recommendedTeachersQuery.isError) && (
                 <>
                   <div className="px-[22px]">
                     <SectionHeading>More teachers we think you&rsquo;d like</SectionHeading>
                   </div>
+                  {recommendedTeachers.length === 0 && <RailError onRetry={() => recommendedTeachersQuery.refetch()} />}
                   {/* overflow-y-visible was a no-op here — once overflow-x is
                       auto, overflow-y resolves to auto too (CSS spec), so it
                       never actually gave the hover lift/shadow room and could
                       clip it instead. Same fix as the home rail's featured-
                       teacher shelf: overflow-y-hidden + real pb/pt padding. */}
+                  {recommendedTeachers.length > 0 && (
                   <div className="overflow-x-auto overflow-y-hidden px-[22px] pb-3 pt-3 scrollbar-hide">
                     <ul className="flex w-max snap-x snap-mandatory gap-4">
                       {recommendedTeachers.map((t) => (
@@ -1237,22 +1288,25 @@ export default function TeacherProfile() {
                       ))}
                     </ul>
                   </div>
+                  )}
                 </>
               )}
 
               {/* "More teachers in {subject}" — same-subject rail, kept as its
                   own section rather than folded into the broadened one above
                   (owner call: keep both, don't just rename). */}
-              {moreInSubjectTeachers.length > 0 && (
+              {(moreInSubjectTeachers.length > 0 || moreInSubjectQuery.isError) && (
                 <>
                   <div className="mt-[22px] px-[22px]">
                     <SectionHeading>More teachers in {primarySubject || 'this subject'}</SectionHeading>
                   </div>
+                  {moreInSubjectTeachers.length === 0 && <RailError onRetry={() => moreInSubjectQuery.refetch()} />}
                   {/* overflow-y-visible was a no-op here — once overflow-x is
                       auto, overflow-y resolves to auto too (CSS spec), so it
                       never actually gave the hover lift/shadow room and could
                       clip it instead. Same fix as the home rail's featured-
                       teacher shelf: overflow-y-hidden + real pb/pt padding. */}
+                  {moreInSubjectTeachers.length > 0 && (
                   <div className="overflow-x-auto overflow-y-hidden px-[22px] pb-3 pt-3 scrollbar-hide">
                     <ul className="flex w-max snap-x snap-mandatory gap-4">
                       {moreInSubjectTeachers.map((t) => (
@@ -1276,6 +1330,7 @@ export default function TeacherProfile() {
                       ))}
                     </ul>
                   </div>
+                  )}
                 </>
               )}
 
@@ -1287,13 +1342,7 @@ export default function TeacherProfile() {
               <p className="mt-[18px] px-[22px] text-base text-warm-prose">
                 Looking for more{' '}
                 <Link
-                  to={`${BROWSE_PATH}${(() => {
-                    const params = new URLSearchParams();
-                    if (primarySubject) params.set('filter_subjects', primarySubject);
-                    if (areaLabel) params.set('filter_areas', areaLabel);
-                    const qs = params.toString();
-                    return qs ? `?${qs}` : '';
-                  })()}`}
+                  to={similarHref}
                   className="font-semibold text-foreground underline underline-offset-2 transition-colors duration-150 hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   {primarySubject || 'tuition'} teachers near {areaLabel}
@@ -1318,16 +1367,23 @@ export default function TeacherProfile() {
                     <span className="text-sm text-background/60">per month</span>
                   </p>
                 )}
-                <Button
-                  variant="whatsapp"
-                  size={54}
-                  onClick={handleWhatsAppClick}
-                  className="whatsapp-cta-pop whatsapp-pulse-once mt-[16px] w-full rounded-[16px]"
-                >
-                  <WhatsAppIcon className="h-[20px] w-[20px]" />
-                  Message on WhatsApp
-                </Button>
-                <div className="mt-[16px] flex gap-[10px]">
+                {teacher.is_paused ? (
+                  <p className="mt-[16px] rounded-[16px] bg-background/10 px-4 py-3 text-[15px] font-semibold text-background">
+                    Not taking new students right now.
+                  </p>
+                ) : (
+                  <Button
+                    variant="whatsapp"
+                    size={54}
+                    onClick={handleWhatsAppClick}
+                    busy={whatsappBusy}
+                    className="whatsapp-cta-pop whatsapp-pulse-once mt-[16px] w-full rounded-[16px]"
+                  >
+                    <WhatsAppIcon className="h-[20px] w-[20px]" />
+                    Message on WhatsApp
+                  </Button>
+                )}
+                <div className="mt-[16px] flex gap-2.5">
                   <Button
                     variant="ghost"
                     size={44}
@@ -1388,6 +1444,7 @@ export default function TeacherProfile() {
           appeared. Rendering it always and animating opacity/transform gives
           the exit the entry already implied; `pointer-events-none` keeps the
           hidden state from swallowing taps meant for the page. */}
+      {!teacher.is_paused && (
       <div
         aria-hidden={primaryCtaVisible}
         data-state={primaryCtaVisible ? 'closed' : 'open'}
@@ -1409,6 +1466,7 @@ export default function TeacherProfile() {
           variant="whatsapp"
           size={54}
           onClick={handleWhatsAppClick}
+          busy={whatsappBusy}
           tabIndex={primaryCtaVisible ? -1 : undefined}
           className="w-full rounded-full shadow-pill"
         >
@@ -1416,6 +1474,7 @@ export default function TeacherProfile() {
           {feesValue ? `${feesValue} · Message` : 'Message on WhatsApp'}
         </Button>
       </div>
+      )}
 
       <ContactGateSheet
         open={signInSheetOpen}

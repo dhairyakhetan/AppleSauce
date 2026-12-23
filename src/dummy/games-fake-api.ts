@@ -1091,6 +1091,10 @@ export type FakeGamesApi = GamesApi & {
   noneApproved(): void;
   /** Makes every hold look as if it had not been renewed for `ms`: the lease lapses (Get questions' timeout). */
   ageClaims(ms: number): void;
+  /** Test hook: every hold looks as if it had been taken `ms` ago and renewed since (the database stops renewing after 3 hours). */
+  ageHoldsTaken(ms: number): void;
+  /** Test hook: pretend the database lacks the SQL for Skip batch / Skip question (`skip`) or Edit (`edit`): the buttons then hide. */
+  setHas(has: { skip?: boolean; edit?: boolean }): void;
   /** Test hook: every question in every state, as the database holds them (the pages only ever see a person's own). */
   all(): Bank;
   /** Which role the dummy "you" has; null takes you off the team; 'reauth' is signed in with a password. */
@@ -1104,9 +1108,12 @@ export type FakeGamesApi = GamesApi & {
 export function createFakeGamesApi(slow = true, sample = true, endless = false): FakeGamesApi {
   const wait = (ms = 250) => (slow ? new Promise((done) => setTimeout(done, ms)) : Promise.resolve());
   let s = seed(sample);
-  /** Get questions: who holds which batch (by email, with when it was last seen), as the database's claims table does: a 15 minute lease. */
-  let claims = new Map<string, { reviewer: string; at: number }>();
+  /** Get questions: who holds which batch (by email, with when it was last seen), as the database's claims table does: a 2 minute lease. */
+  let claims = new Map<string, { reviewer: string; at: number; since: number }>();
+  let has = { skip: true, edit: true };
   const HOLD_MS = 2 * 60_000;
+  /** As the database: a hold is renewed for 3 hours in all (games.claims_keepalive). */
+  const HOLD_MAX_MS = 3 * 60 * 60_000;
   /** Dummy questions batches made so far (dummy mode only). */
   let dummyIds = 0;
   const dummyMade = new Map<string, number>(); // made-up batches given out, per board (lower case)
@@ -1327,15 +1334,15 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
         }
         // dummy only: what the person sends is held by them at once, so the whole loop (write, send, approve) can be tried alone.
         // The database never gives anyone their own batch.
-        if (r.batchId) { out.batchIds.push(r.batchId); claims.set(r.batchId, { reviewer: DUMMY_ME.email, at: Date.now() }); }
+        if (r.batchId) { out.batchIds.push(r.batchId); claims.set(r.batchId, { reviewer: DUMMY_ME.email, at: Date.now(), since: Date.now() }); }
         out.sent += r.ids.length;
         out.already += r.already;
       }
       return out;
     },
 
-    async hasSkip() { return true; },
-    async hasEdit() { return true; },
+    async hasSkip() { return has.skip; },
+    async hasEdit() { return has.edit; },
     /** The database's rules (games.edit_question): a waiting question in a batch the person holds, checked as a sent one. */
     async editQuestion(id: string, e: QuestionEdit) {
       await wait(150);
@@ -1442,7 +1449,7 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
           .filter(({ qs }) => qs.every((q) => q.board.toLowerCase() === board))
           .sort((x, y) => (other ? 0 : liked(y.qs) - liked(x.qs)) || (other ? top(x.qs) - top(y.qs) : top(y.qs) - top(x.qs)) || x.b.at.localeCompare(y.b.at))
           .slice(0, n - have);
-        for (const { b } of fits) { claims.set(b.id, { reviewer: me, at: Date.now() }); claimed.push(b.id); }
+        for (const { b } of fits) { claims.set(b.id, { reviewer: me, at: Date.now(), since: Date.now() }); claimed.push(b.id); }
         // dummy mode: nothing real left on this board, so made-up "Dummy questions" batches, endless up to Class 9, four per board from Class 10
         for (let i = 0; endless && !fits.length && i < n && (d.grade <= 9 || madeOn(board) < DUMMY_HIGH_MAX); i++) {
           const id = `D${String(++dummyIds).padStart(4, '0')}`;
@@ -1454,7 +1461,7 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
             question_no: k + 1, line: 0, end: undefined, under: undefined, id: `${id}Q${pad2(k + 1)}`, batch: id, status: 'pending', note: '', reviewedAt: null,
             teacherEmail: MEERA.email, reviewedBy: null,
           }));
-          claims.set(id, { reviewer: me, at: Date.now() });
+          claims.set(id, { reviewer: me, at: Date.now(), since: Date.now() });
           claimed.push(id);
         }
         if (!claimed.length) {
@@ -1474,7 +1481,7 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
       need('hod');
       const held: string[] = [];
       for (const [id, c] of claims) {
-        if (c.reviewer !== DUMMY_ME.email || Date.now() - c.at >= HOLD_MS || !s.questions.some((q) => q.batch === id && q.status === 'pending')) continue;
+        if (c.reviewer !== DUMMY_ME.email || Date.now() - c.at >= HOLD_MS || Date.now() - c.since >= HOLD_MAX_MS || !s.questions.some((q) => q.batch === id && q.status === 'pending')) continue;
         c.at = Date.now();
         held.push(id);
       }
@@ -1488,6 +1495,8 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
 
     /** Test hook: this person's holds as if they had not been renewed for `ms` (the page was closed or left). */
     ageClaims(ms: number) { for (const c of claims.values()) c.at -= ms; },
+    ageHoldsTaken(ms: number) { for (const c of claims.values()) c.since -= ms; },
+    setHas(h: { skip?: boolean; edit?: boolean }) { has = { ...has, ...h }; },
 
     all() { return bankOf(s.questions); },
 

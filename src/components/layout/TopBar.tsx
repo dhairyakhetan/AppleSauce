@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/Logo";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
-import { openProductTour } from "@/components/ProductTour";
+import { openProductTour } from "@/lib/product-tour-event";
 import { logger } from "@/utils/logger";
 import { useExitPresence } from "@/hooks/useExitPresence";
 import { useIsAdminBadge } from "@/hooks/useIsAdminBadge";

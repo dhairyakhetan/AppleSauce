@@ -20,24 +20,31 @@ import { ScrollManager } from "@/components/ScrollManager";
 import { DelayedFallback } from "@/components/DelayedFallback";
 import { CanonicalTag } from "@/components/CanonicalTag";
 import { StaffNoIndex } from "@/components/StaffNoIndex";
+import { SessionRecordingGate } from "@/components/SessionRecordingGate";
+import { AppReady } from "@/components/AppReady";
+import { Chatbot } from "@/components/Chatbot";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageLoader } from "@/components/layout/PageLoader";
-import { LegacyAdminRedirect, LegacyPaperApprovalRedirect } from "@/pages/admin/legacy-routes";
-/* Chatbot (642 lines), ProductTour (504 lines) and the one-time
-   PapersLiveAnnouncement banner are none of them needed for first paint —
-   all three are floating/overlay widgets mounted once at the app root
-   regardless of route, not primary page content, so a few ms of delay after
-   the real page paints is invisible. Lazy rather than eager cuts ~1150
-   lines of component code (plus whatever each one pulls in) out of the
-   critical main chunk every visitor downloads before Index can render. */
-const Chatbot = lazy(() => import("@/components/Chatbot").then((m) => ({ default: m.Chatbot })));
+/* ProductTour (504 lines) and the one-time PapersLiveAnnouncement banner are
+   not needed for first paint — floating/overlay widgets mounted once at the app
+   root regardless of route, not primary page content, so a few ms of delay after
+   the real page paints is invisible. Lazy rather than eager cuts those lines (plus
+   whatever each one pulls in) out of the critical main chunk every visitor
+   downloads before Index can render. The chat is eager but tiny: only its
+   launcher button is in the main chunk; the panel loads on the first tap
+   (see components/Chatbot.tsx). */
 const ProductTourHost = lazy(() => import("@/components/ProductTour").then((m) => ({ default: m.ProductTourHost })));
 const PapersLiveAnnouncement = lazy(() => import("@/components/papers/papers-live-announcement"));
 const WhatsNewHost = lazy(() => import("@/components/updates/WhatsNewHost"));
-/* Index stays EAGER: it is the landing route, so code-splitting it would only
-   add a round trip before first paint. Everything else is lazy - an /impeccable
-   audit flagged a 474KB main chunk with 10 pages bundled in eagerly. */
-import Index from "./pages/Index";
+/* Every page is its own chunk, the home page too (23 Dec 2026). Home was kept in
+   the main chunk to save it a round trip, which made everyone who lands on a paper
+   or a teacher download it as well. The round trip is gone another way: each
+   prerendered page names the chunk its route needs in its <head>, so the browser
+   fetches it beside the main chunk (scripts/route-chunks.ts). */
+const Index = lazy(() => import("./pages/Index"));
+/* Old admin addresses. Lazy: only staff with an old bookmark ever need them. */
+const LegacyAdminRedirect = lazy(() => import("@/pages/admin/legacy-routes").then((m) => ({ default: m.LegacyAdminRedirect })));
+const LegacyPaperApprovalRedirect = lazy(() => import("@/pages/admin/legacy-routes").then((m) => ({ default: m.LegacyPaperApprovalRedirect })));
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 /* SchoolPage (618 lines) had no comment claiming a reason to be eager like
    Index's above it, and /school/:slug is a secondary route nobody lands on
@@ -252,13 +259,16 @@ const App = () => (
             <ScrollManager />
             <CanonicalTag />
             <StaffNoIndex />
+            <SessionRecordingGate />
+            {/* Swaps the prerendered page for the app in the frame the app first draws (lib/prerender-handoff.ts). */}
+            <AppReady />
+            <Chatbot />
             <RoutePrefetch />
             {/* fallback={null}, not PageLoader: these three are floating
                 overlays layered on top of whatever page already painted, not
                 page content of their own — there is nothing to show a
                 skeleton FOR while their chunk loads. */}
             <Suspense fallback={null}>
-              <Chatbot />
               {/* The single onboarding: opens itself on a first visit and on
                   every Shikshaq-logo tap. Mounted once, here, because the logo
                   trigger is a window event and a second copy would answer the

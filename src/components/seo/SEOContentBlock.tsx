@@ -38,7 +38,8 @@ export function SEOContentBlock({
       <div className="grid gap-8 lg:grid-cols-[1.3fr_1fr]">
         {/* Intro + covers */}
         <div>
-          <Eyebrow as="p" className="mb-2">
+          {/* whitespace-normal: a long subject name must wrap, or the page is wider than a small phone. */}
+          <Eyebrow as="p" className="mb-2 whitespace-normal">
             About {label} tuition in Kolkata
           </Eyebrow>
           <p className="text-body-secondary leading-relaxed text-warm-secondary">

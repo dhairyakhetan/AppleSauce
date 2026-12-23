@@ -90,8 +90,9 @@ describe('public_profiles', () => {
        any caller passing ids from somewhere other than teacher_comments_public
        will silently get fewer rows than it asked for. */
     const files = callSites().map((c) => c.file).sort();
+    // The reviews read moved from TeacherComments.tsx to teacher-reviews.ts so the list and the page markup share it.
     expect(files).toEqual([
-      'src/components/TeacherComments.tsx',
+      'src/lib/teacher-reviews.ts',
       'src/pages/Index.tsx',
       'src/pages/TeacherDashboard.tsx',
     ]);

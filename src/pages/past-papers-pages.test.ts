@@ -25,14 +25,23 @@ describe('PaperResults', () => {
     expect(code).toContain('<PaperSheetCard paper={p} />');
   });
 
-  it('a next-page request checks it still belongs to the search on screen', () => {
-    expect(code).toContain('searchGen.begin()');
-    expect(code).toMatch(/if \(!searchGen\.isCurrent\(gen\)\) return;/);
-    expect(code).toMatch(/if \(searchGen\.isCurrent\(gen\)\) setLoadingMore\(false\)/);
+  it('the old papers table is read through the shared list, never on its own', () => {
+    expect(code).not.toContain("from('papers')");
+    expect(code).toContain('loadSubmittedPapersOrNone');
   });
 
-  it('the empty state waits for the bank index as well as the database', () => {
-    expect(code).toContain('const listLoading = loading || bankQuery.isPending;');
+  it('the list is the bank plus the submitted papers, every page, with one "Show more"', () => {
+    expect(code).toContain('const allMatches = useMemo(() => [...bankMatches, ...papers]');
+    expect(code).not.toContain('page === 0 ?');
+  });
+
+  it('how far the list was opened is kept per search, so Back restores it', () => {
+    expect(code).toContain('readShown(searchKey, BANK_STEP)');
+    expect(code).toContain('writeShown(searchKey, n)');
+  });
+
+  it('the empty state waits for the bank index only, not for the old table', () => {
+    expect(code).toContain('const listLoading = bankQuery.isPending;');
     expect(code).toContain('const isDeadEnd = !listLoading &&');
     expect(code).toMatch(/\{listLoading && shownPapers\.length === 0 \? \(/);
   });
@@ -46,11 +55,27 @@ describe('PastPapers', () => {
     expect(code).toContain('>Latest papers<');
   });
 
-  it('an error from either source shows the error panel, and retry does not reload the page', () => {
-    expect(code).toContain('const loadError = landing.isError || bankQuery.isError;');
+  it('an error from the bank shows the error panel, and retry does not reload the page', () => {
+    expect(code).toContain('const loadError = bankQuery.isError;');
     expect(code).not.toContain('window.location.reload()');
     expect(code).toContain('bankQuery.refetch()');
-    expect(code).toContain('landing.refetch()');
+  });
+
+  it('the old table cannot fail the page, and the switched-off lists are not requested', () => {
+    expect(code).not.toContain("from('papers')");
+    expect(code).not.toContain('paper_read_stats');
+    expect(code).not.toContain("from('paper_reads')");
+    expect(code).toContain('loadSubmittedPapersOrNone');
+    expect(code).toContain('loadMyPaperReads');
+  });
+
+  it('the Latest papers shelf does not wait for the whole index', () => {
+    expect(code).toContain('const shelfPending = ');
+    expect(code).toContain('!shelfPending && !loadError && recentPapers.length > 0');
+  });
+
+  it('subject and board counts leave out Coming soon papers', () => {
+    expect(code).toContain('if (p._needsReview) return;');
   });
 });
 
@@ -92,6 +117,34 @@ describe('BankPaper', () => {
     expect(code).not.toContain('{displaySchool(paper.school)}');
     expect(code).not.toContain("displaySchool(paper.school)} Class");
     expect(code).toContain('paperSourceName(paper.school)');
+  });
+
+  it('waits for the session before asking for the questions, and never shows the lock meanwhile', () => {
+    expect(code).toContain('const { user, loading: authLoading } = useAuth();');
+    expect(code).toContain('if (!id || authLoading || !paperOpen || paperId !== id) return;');
+    expect(code).toContain('paper && !user && !authLoading && !loading');
+  });
+
+  it('the paper row loads at once and the visible count never holds the page up', () => {
+    expect(code).toContain('loadPaperVisibleCount(id)');
+    // The questions are asked for only after the row says the paper is open.
+    expect(code).toContain('const paperOpen = Boolean(paper && !paper.needsReview);');
+  });
+
+  it('typing in the search does not redraw every question', () => {
+    expect(code).toContain('useDeferredValue(q)');
+    expect(code).toContain('const QuestionCard = memo(');
+  });
+
+  it('the back arrow returns to the list the reader came from', () => {
+    expect(code).toContain('readPaperBackFrom(location.state)');
+    expect(code).toContain('navigate(-1)');
+  });
+
+  it('says 1 question and 1 chapter, and links teachers with class and board', () => {
+    expect(code).toContain("countNoun(paper.questionCount, 'question')");
+    expect(code).toContain("countNoun(chapters.length, 'chapter')");
+    expect(code).toContain('paperTeacherPath(paper.subject, paper.cls, paper.board)');
   });
 
   it('the report confirmation timer is cleared with the form', () => {

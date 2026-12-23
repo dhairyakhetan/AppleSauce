@@ -1,7 +1,7 @@
 import { isSafeRedirect } from '@/lib/safe-redirect';
 
 const REDIRECT_KEY = 'auth_redirect_path';
-const TTL_MS = 5 * 60 * 1000; // 5 minutes
+const TTL_MS = 30 * 60 * 1000; // 30 minutes: long enough to finish a sign-in or an email check
 
 /* Was a local `startsWith('/') && !startsWith('//')`, which a backslash walks
    straight through -- see src/lib/safe-redirect.ts. Checked on the way in AND

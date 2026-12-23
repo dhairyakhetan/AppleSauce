@@ -37,7 +37,7 @@ export interface GateSheetProps {
   paperTitle?: string | null;
   paperSubject?: string | null;
   /** The page's own teachers route for this paper's subject. When given (with
-   *  a subject), a quiet "Find a {subject} tutor" link sits under the sign-in
+   *  a subject), a quiet "Find a {subject} teacher" link sits under the sign-in
    *  buttons, so a parent who is not ready to sign in still has a way to a
    *  teacher. Signing in before messaging a teacher is unchanged. */
   tutorHref?: string | null;
@@ -135,7 +135,7 @@ function GateSheet({ open, onOpenChange, redirectTo, paperTitle, paperSubject, t
             className="mt-0.5 flex min-h-11 w-full items-center justify-center gap-2 rounded-[10px] text-[14px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <GraduationCap className="h-4 w-4 flex-none" strokeWidth={2} aria-hidden="true" />
-            Find a {paperSubject} tutor
+            Find {/^[aeiou]/i.test(paperSubject) ? 'an' : 'a'} {paperSubject} teacher
           </Link>
         ) : null}
 

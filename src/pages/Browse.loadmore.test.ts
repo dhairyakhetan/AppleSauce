@@ -22,17 +22,21 @@ const firstPage = slice('async function fetchPapers', 'fetchPapers();');
 const laterPages = slice('const loadMorePapers = useCallback', 'const papersInfiniteScrollRef');
 
 describe('papers filters on page 1 and on later pages', () => {
-  for (const [what, needle] of [
-    ['subjects', "query.in('subject', filters.subjects)"],
-    ['classes', "query.in('class', filters.classes)"],
-    ['boards', "query.in('board', filters.boards)"],
-    ['schools', "query.in('school', rawSchoolFilters)"],
-    ['exam types', "query.in('exam_type', filters.examTypes)"],
-  ] as const) {
-    it(`${what}: filtered before anything is shown`, () => {
-      expect(firstPage).toContain(needle);
-    });
-  }
+  it('library papers are filtered by subject, class, board, school and exam type', () => {
+    expect(firstPage).toContain('eqSubject(filters.subjects, p.subject)');
+    expect(firstPage).toContain('eqClass(filters.classes, p.class)');
+    expect(firstPage).toContain('eq(filters.boards, p.board)');
+    expect(firstPage).toContain('eq(rawSchoolFilters, p.school)');
+    expect(firstPage).toContain('eq(filters.examTypes, p.exam_type)');
+  });
+
+  it('submitted papers come from the one shared list, filtered by the same five facets in the browser', () => {
+    expect(firstPage).toContain('loadSubmittedPapersOrNone()');
+    expect(firstPage).not.toContain("from('papers')");
+    for (const f of ['subjects: filters.subjects', 'classes: filters.classes', 'boards: filters.boards', 'schools: rawSchoolFilters', 'examTypes: filters.examTypes']) {
+      expect(firstPage).toContain(f);
+    }
+  });
 
   it('expands a school label to every raw school value', () => {
     expect(firstPage).toContain('filters.schools.flatMap((label) => rawSchoolsFor(label))');

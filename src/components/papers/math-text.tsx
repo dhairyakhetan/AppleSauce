@@ -270,7 +270,9 @@ function renderLeafWithMath(value: string, parts: Seg[], keyPrefix: string): Rea
       html ? (
         <span
           key={`${keyPrefix}-m${n++}`}
-          className="inline-block max-w-full align-middle"
+          /* A formula wider than the line scrolls inside its own box instead
+             of pushing the page sideways. */
+          className="inline-block max-w-full overflow-x-auto overflow-y-hidden align-middle"
           dangerouslySetInnerHTML={{ __html: html }}
         />
       ) : (
@@ -324,7 +326,9 @@ function Inline({ parts }: { parts: Seg[] }) {
   const combined = buildPlaceholderString(parts);
   const tree = parseEmphasis(combined);
   return (
-    <span className="whitespace-pre-wrap">
+    /* break-words: a long unbroken word (a URL, a run of symbols) wraps inside
+       the line rather than widening it. */
+    <span className="whitespace-pre-wrap break-words">
       <EmphasisNodes nodes={tree} parts={parts} keyPrefix="i" />
     </span>
   );

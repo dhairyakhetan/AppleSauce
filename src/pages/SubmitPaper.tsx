@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, FileText, Loader2, ShieldCheck, Upload, X } from 'lucide-react';
 
@@ -20,6 +20,14 @@ import {
   uploadProgressLabel,
   withTimeout,
 } from '@/lib/submit-paper-files';
+import { createUploadMemory } from '@/lib/upload-memory';
+import {
+  EMPTY_SUBMIT_FORM,
+  clearSubmitDraft,
+  readSubmitDraft,
+  saveSubmitDraft,
+  type SubmitPaperForm,
+} from '@/lib/submit-paper-draft';
 
 /* Submit a paper: pick the file, tell us what it is, we review it, it goes up.
 
@@ -54,9 +62,17 @@ export default function SubmitPaper() {
   const [error, setError] = useState<string | null>(null);
   // 1-based index of the file being uploaded while stage is 'sending'.
   const [uploading, setUploading] = useState<number | null>(null);
-  const [form, setForm] = useState({
-    school: '', board: '', cls: '', subject: '', year: '', examType: '', name: '', contact: '',
-  });
+  // What was typed survives a reload or an accidental back (this tab only). Files cannot, so a restored form says so.
+  const [restoredDraft] = useState(() => readSubmitDraft());
+  const [showRestoredNote, setShowRestoredNote] = useState(restoredDraft !== null);
+  const [form, setForm] = useState<SubmitPaperForm>(() => restoredDraft ?? EMPTY_SUBMIT_FORM);
+  // Files already sent in this attempt, so a retry after a failure sends only what is left.
+  const sentFiles = useRef(createUploadMemory<string>());
+
+  useEffect(() => {
+    if (stage === 'done') return;
+    saveSubmitDraft(form);
+  }, [form, stage]);
 
   const set = (k: keyof typeof form) => (v: string) => setForm((p) => ({ ...p, [k]: v }));
 
@@ -109,9 +125,14 @@ export default function SubmitPaper() {
     try {
       const stamp = Date.now();
       for (const [i, file] of files.entries()) {
+        setUploading(i + 1);
+        const already = sentFiles.current.get(file);
+        if (already) {
+          paths.push(already);
+          continue;
+        }
         const safe = file.name.replace(/[^\w.-]+/g, '_').slice(-80);
         const path = `${stamp}-${i}-${safe}`;
-        setUploading(i + 1);
         const { error: upErr } = await withTimeout(
           supabase.storage.from(BUCKET).upload(path, file, {
             cacheControl: '3600',
@@ -120,6 +141,7 @@ export default function SubmitPaper() {
           UPLOAD_TIMEOUT_MS,
         );
         if (upErr) throw upErr;
+        sentFiles.current.set(file, path);
         paths.push(path);
       }
 
@@ -137,6 +159,9 @@ export default function SubmitPaper() {
       } as never);
       if (rowErr) throw rowErr;
 
+      sentFiles.current.clear();
+      clearSubmitDraft();
+      setShowRestoredNote(false);
       setStage('done');
     } catch (err) {
       /* Not provisioned yet, the reader is offline, or an upload stalled past
@@ -298,6 +323,12 @@ export default function SubmitPaper() {
             {error && (
               <p role="alert" className="mt-2 text-[13px] font-medium text-destructive">
                 {error}
+              </p>
+            )}
+
+            {showRestoredNote && files.length === 0 && (
+              <p className="mt-2 text-[13px] text-warm-secondary">
+                We kept what you typed. Photos and files cannot be kept, so please add the pages again.
               </p>
             )}
           </BentoPanel>

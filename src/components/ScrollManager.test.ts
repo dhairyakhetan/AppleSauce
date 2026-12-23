@@ -2,12 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   __MAX_ENTRIES,
+  __FLUSH_MS,
   __RESTORE_TIMEOUT_MS,
   __STORAGE_KEY,
   __readScroll,
   __readStore,
+  __resetScrollStore,
   __restoreTo,
   __saveScroll,
+  __flushScroll,
 } from './ScrollManager';
 
 /**
@@ -30,10 +33,12 @@ function fakeSessionStorage() {
 
 describe('saveScroll / readScroll', () => {
   beforeEach(() => {
+    __resetScrollStore();
     (globalThis as Record<string, unknown>).window = { sessionStorage: fakeSessionStorage() };
   });
 
   afterEach(() => {
+    __resetScrollStore();
     delete (globalThis as Record<string, unknown>).window;
   });
 
@@ -60,7 +65,7 @@ describe('saveScroll / readScroll', () => {
     expect(store[`k${__MAX_ENTRIES + 9}`]).toBe(__MAX_ENTRIES + 10);
   });
 
-  it('fails closed when storage throws, rather than crashing navigation', () => {
+  it('does not crash navigation when storage throws', () => {
     (globalThis as Record<string, unknown>).window = {
       sessionStorage: {
         getItem() {
@@ -72,7 +77,9 @@ describe('saveScroll / readScroll', () => {
       },
     };
     expect(() => __saveScroll('a', 100)).not.toThrow();
-    expect(__readScroll('a')).toBeUndefined();
+    expect(() => __flushScroll()).not.toThrow();
+    // The position still works for back and forward inside the visit.
+    expect(__readScroll('a')).toBe(100);
   });
 
   it('treats a corrupted stored value as an empty store', () => {
@@ -80,6 +87,57 @@ describe('saveScroll / readScroll', () => {
     storage.raw[__STORAGE_KEY] = 'not-json';
     (globalThis as Record<string, unknown>).window = { sessionStorage: storage };
     expect(__readStore()).toEqual({});
+  });
+
+  it('keeps positions saved by an earlier page load', () => {
+    const storage = fakeSessionStorage();
+    storage.raw[__STORAGE_KEY] = JSON.stringify({ old: 900 });
+    (globalThis as Record<string, unknown>).window = { sessionStorage: storage };
+    expect(__readScroll('old')).toBe(900);
+  });
+});
+
+describe('writing to sessionStorage is throttled', () => {
+  let setItem: ReturnType<typeof vi.fn>;
+  let getItem: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    __resetScrollStore();
+    setItem = vi.fn();
+    getItem = vi.fn(() => null);
+    (globalThis as Record<string, unknown>).window = { sessionStorage: { getItem, setItem } };
+  });
+
+  afterEach(() => {
+    __resetScrollStore();
+    vi.useRealTimers();
+    delete (globalThis as Record<string, unknown>).window;
+  });
+
+  it('reads storage once and writes once for a burst of scroll events', () => {
+    for (let y = 1; y <= 200; y++) __saveScroll('a', y);
+    expect(getItem).toHaveBeenCalledTimes(1);
+    expect(setItem).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(__FLUSH_MS + 10);
+    expect(setItem).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(setItem.mock.calls[0][1])).toEqual({ a: 200 });
+  });
+
+  it('writes straight away when the page is hidden or left, and only once', () => {
+    __saveScroll('a', 500);
+    __flushScroll();
+    expect(setItem).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(__FLUSH_MS * 3);
+    expect(setItem).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not write when nothing changed', () => {
+    __saveScroll('a', 500);
+    __flushScroll();
+    __saveScroll('a', 500);
+    __flushScroll();
+    expect(setItem).toHaveBeenCalledTimes(1);
   });
 });
 

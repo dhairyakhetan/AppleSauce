@@ -16,6 +16,7 @@ import { EyesPanel } from '@/components/home/EyesPanel';
 import { useSentenceBuilder } from '@/hooks/useSentenceBuilder';
 import { useChromeConfig } from '@/components/layout/AppShell';
 import { countTeachersBySubject, subjectsWithTeachers } from '@/lib/subject-counts';
+import { loadPausedSlugsOrNone, withoutPaused } from '@/lib/paused-teachers';
 
 /* Subjects index — the real destination for TopBar's "Subjects" link.
  *
@@ -52,17 +53,19 @@ export default function SubjectsPage() {
     queryKey: ['subjects', 'index'],
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
-      const [subjectsRes, teachersRes] = await Promise.all([
+      const [subjectsRes, teachersRes, paused] = await Promise.all([
         supabase.from('subjects').select('id, name, slug').order('name'),
-        supabase.from('teachers_list').select('subject_id, subjects').limit(1000),
+        supabase.from('teachers_list').select('slug, subject_id, subjects').limit(1000),
+        loadPausedSlugsOrNone(),
       ]);
 
       if (subjectsRes.error) throw subjectsRes.error;
       if (teachersRes.error) throw teachersRes.error;
 
       // Counted the way the home page counts: every subject in a teacher's list, plus their main one.
+      // Teachers who paused their listing are left out, as they are from the teacher total.
       const counts = countTeachersBySubject(
-        (teachersRes.data || []) as { subject_id: string | null; subjects: string | null }[],
+        withoutPaused((teachersRes.data || []) as { slug: string | null; subject_id: string | null; subjects: string | null }[], paused),
         subjectsRes.data || [],
       );
 

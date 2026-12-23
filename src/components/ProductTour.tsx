@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { OPEN_TOUR_EVENT } from '@/lib/product-tour-event';
 import { useNavigate } from 'react-router-dom';
 
 import { useSiteCounts } from '@/hooks/useSiteCounts';
@@ -29,12 +30,6 @@ import { claimFirstVisitPopup } from '@/lib/first-visit-popup';
  * Every number on these screens is fetched. A count that cannot be read is
  * simply not drawn, rather than being filled in with a plausible figure.
  */
-
-export const OPEN_TOUR_EVENT = 'shikshaq:open-tour';
-
-export function openProductTour() {
-  window.dispatchEvent(new CustomEvent(OPEN_TOUR_EVENT));
-}
 
 export function useProductTour() {
   const [open, setOpen] = React.useState(false);

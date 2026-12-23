@@ -1,15 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { amountOf, dayOf, daysLeft, endFor, endOfDay, roundOf, share, timeLeft } from './target';
+import { amountOf, dayOf, daysLeft, endFor, endOfDay, indiaDayOf, longDay, roundOf, shortDay, share, timeLeft } from './target';
 
 describe("the team's target in words", () => {
   it('names the amount', () => {
     expect([amountOf(1, 'batches'), amountOf(6, 'batches'), amountOf(1, 'questions'), amountOf(40, 'questions')]).toEqual(['1 batch', '6 batches', '1 question', '40 questions']);
   });
-  it('takes a typed day to its last moment, and refuses what is not a date', () => {
-    const end = new Date(endOfDay('2026-12-27')!);
-    expect([end.getFullYear(), end.getMonth(), end.getDate(), end.getHours(), end.getMinutes()]).toEqual([2026, 11, 27, 23, 59]);
-    expect(dayOf(endOfDay('2026-12-27')!)).toBe('2026-12-27');
-    expect([endOfDay(''), endOfDay('27/12/2026'), endOfDay('2026-02-30')]).toEqual([null, null, null]);
+  it('takes a typed day to its last moment in India (UTC+5:30), whatever the device clock says, and refuses what is not a date', () => {
+    // 23:59:59.999 in India is 18:29:59.999 the same day in UTC: a fixed answer, not read off this machine's clock
+    expect(endOfDay('2026-12-27')).toBe('2026-12-27T18:29:59.999Z');
+    expect(endOfDay(' 2027-01-01 ')).toBe('2027-01-01T18:29:59.999Z');
+    expect(endOfDay('2028-02-29')).toBe('2028-02-29T18:29:59.999Z');
+    expect(indiaDayOf(endOfDay('2026-12-27')!)).toBe('2026-12-27');
+    expect([endOfDay(''), endOfDay('27/12/2026'), endOfDay('2026-02-30'), endOfDay('2027-02-29')]).toEqual([null, null, null, null]);
+  });
+  it('reads a moment as its India day (one tick later is the next day there)', () => {
+    expect(indiaDayOf('2026-12-27T18:29:59.999Z')).toBe('2026-12-27');
+    expect(indiaDayOf('2026-12-27T18:30:00.000Z')).toBe('2026-12-28');
+    expect(indiaDayOf('2026-12-27T00:00:00.000Z')).toBe('2026-12-27');
+  });
+  it('writes a date target in India time when asked', () => {
+    expect(longDay('2026-12-27T18:29:59.999Z', true)).toBe('Sunday 27 December');
+    expect(shortDay('2026-12-27T18:29:59.999Z', true)).toBe('Sun 27 Dec');
+  });
+  it('reads a device day as the device sees it', () => {
+    expect(dayOf(new Date(2026, 11, 27, 23, 59).toISOString())).toBe('2026-12-27');
   });
   it('says how long is left, rounded up, and when it ended', () => {
     const now = new Date(2026, 11, 20, 12).getTime();

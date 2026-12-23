@@ -5,6 +5,7 @@ import { Lock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getSubjectPalette, paletteFromKey } from "@/lib/subject-palette";
 import { IconDisc } from "@/components/ui/icon-disc";
+import { usePaperLinkState } from "@/lib/paper-back";
 
 /* Redesign C2 (components.md §2, design.md §2.6).
 
@@ -57,6 +58,8 @@ const PaperCover = React.forwardRef<HTMLDivElement, PaperCoverProps>(
     const palette = tintKey ? paletteFromKey(tintKey) : getSubjectPalette(paper.subject);
     const metaLines = (meta ?? []).map((m) => (m ?? '').trim()).filter(Boolean);
     const navigate = useNavigate();
+    /* The page this cover sits on, so the paper's back arrow can return here. */
+    const linkState = usePaperLinkState();
     const [leaving, setLeaving] = React.useState(false);
 
     /* Reveal-on-open: a brief "lift off the shelf" before the route change,
@@ -69,11 +72,11 @@ const PaperCover = React.forwardRef<HTMLDivElement, PaperCoverProps>(
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       e.preventDefault();
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        navigate(href!);
+        navigate(href!, { state: linkState });
         return;
       }
       setLeaving(true);
-      window.setTimeout(() => navigate(href!), 150);
+      window.setTimeout(() => navigate(href!, { state: linkState }), 150);
     };
 
     const content = (
@@ -173,6 +176,7 @@ const PaperCover = React.forwardRef<HTMLDivElement, PaperCoverProps>(
       return (
         <Link
           to={href}
+          state={linkState}
           onClick={handleActivate}
           className={cn(
             "inline-flex rounded-[6px_16px_16px_6px] transition-transform duration-tap ease-tap hover:-translate-y-0.5 active:scale-press-card shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none",

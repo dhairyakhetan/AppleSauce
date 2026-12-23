@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { stepProblems } from '@/lib/join-apply-steps';
+import { createUploadMemory } from '@/lib/upload-memory';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
 import {
@@ -223,6 +224,7 @@ export default function JoinApply() {
 
 
   const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
+  const sentPhoto = useRef(createUploadMemory<string>());
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -536,11 +538,14 @@ export default function JoinApply() {
       let heroImageUrl = formData.hero_image_url;
       if (selectedImageFile) {
         try {
-          heroImageUrl = await uploadImage(selectedImageFile);
+          // The same photo already sent in this attempt is not sent again on a retry.
+          const alreadySent = sentPhoto.current.get(selectedImageFile);
+          heroImageUrl = alreadySent ?? (await uploadImage(selectedImageFile));
           if (!heroImageUrl) {
             toast.error('Failed to upload image. Please try again.');
             return;
           }
+          sentPhoto.current.set(selectedImageFile, heroImageUrl);
         } catch {
           toast.error('Failed to upload image. Please try again.');
           return;
@@ -585,6 +590,7 @@ export default function JoinApply() {
       }
 
       clearDraft();
+      sentPhoto.current.clear();
       setSubmitted(true);
       toast.success('Application submitted successfully! We will review it and get back to you soon.');
     } catch (error) {
@@ -691,7 +697,7 @@ export default function JoinApply() {
         <h1 ref={stepHeadingRef} tabIndex={-1} className="mt-1.5 font-display text-[30px] font-black leading-[1.02] tracking-[-0.04em] text-background focus:outline-none">{currentStep.head}</h1>
         <p className="mt-2 text-[15px] leading-[1.5] text-background/65">{currentStep.lede}</p>
         <p className="mt-2 text-[13px] leading-[1.5] text-background/60" data-testid="draft-note">
-          {draftRestored ? 'We put back what you had typed. ' : ''}Your answers are kept in this browser tab until you send the form. Closing the tab clears them.
+          {draftRestored ? `We put back what you had typed.${selectedImageFile ? ' ' : ' Your photo could not be kept, so please add it again. '}` : ''}Your answers are kept in this browser tab until you send the form. Closing the tab clears them.
         </p>
       </BentoPanel>
 

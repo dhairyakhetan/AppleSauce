@@ -12,8 +12,8 @@ declare global {
 }
 
 /**
- * Reports a production error to Microsoft Clarity (already loaded via
- * index.html) so failures that would otherwise be silently swallowed by
+ * Reports a production error to Microsoft Clarity (started on public pages by
+ * lib/session-recording.ts, never on staff screens) so failures that would otherwise be silently swallowed by
  * `if (import.meta.env.DEV) console.error(...)` call sites are visible
  * somewhere in prod. No dedicated error-tracking service (e.g. Sentry) is
  * wired up, so this is a lightweight stand-in using infra already present.

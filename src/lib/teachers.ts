@@ -21,7 +21,11 @@ import {
   CACHE_TTL,
   getShikshaqmineChunkCacheKey,
   getShikshaqmineBySlugCacheKey,
+  getShikshaqmineProfileCacheKey,
+  getTeacherProfileRowCacheKey,
 } from '@/utils/cache';
+import { reportLoadError } from '@/lib/load-error';
+import { loadPausedSlugsOrNone, withoutPaused } from '@/lib/paused-teachers';
 
 // Supabase/PostgREST has a practical limit on `.in()` list size and URL
 // length; chunk any bulk slug/id lookup to stay well under it.
@@ -81,9 +85,19 @@ export function deriveExperienceYears(raw: string | number | null | undefined): 
  * also the card-level fetch behind Index/Browse's featured-teacher shelves.
  */
 export async function getShikshaqmineBasicBySlugs(slugs: string[]): Promise<Map<string, ShikshaqmineBasic>> {
+  return (await fetchBasicBySlugs(slugs)).map;
+}
+
+/* The same read, but it also says which slugs it could NOT get. A card whose
+   slug is in `failed` lost its fee, area and experience to a failed request;
+   a card whose slug is simply absent has no such row. */
+async function fetchBasicBySlugs(
+  slugs: string[],
+): Promise<{ map: Map<string, ShikshaqmineBasic>; failed: Set<string> }> {
   const map = new Map<string, ShikshaqmineBasic>();
+  const failed = new Set<string>();
   const uniqueSlugs = Array.from(new Set(slugs.filter(Boolean)));
-  if (uniqueSlugs.length === 0) return map;
+  if (uniqueSlugs.length === 0) return { map, failed };
 
   const missing: string[] = [];
   for (const slug of uniqueSlugs) {
@@ -91,7 +105,7 @@ export async function getShikshaqmineBasicBySlugs(slugs: string[]): Promise<Map<
     if (cached) map.set(slug, cached);
     else missing.push(slug);
   }
-  if (missing.length === 0) return map;
+  if (missing.length === 0) return { map, failed };
 
   for (const group of chunk(missing, CHUNK_SIZE)) {
     const cacheKey = getShikshaqmineChunkCacheKey(group) + '_basic_v2';
@@ -104,7 +118,11 @@ export async function getShikshaqmineBasicBySlugs(slugs: string[]): Promise<Map<
         .in('Slug', group);
 
       if (error) {
-        if (import.meta.env.DEV) console.warn('getShikshaqmineBasicBySlugs error:', error);
+        /* Still fail-soft: the cards draw without these facts. But it is said
+           out loud once, and the slugs are handed back so a card can say its
+           details are missing instead of looking like a teacher with none. */
+        reportLoadError('teachers.cardDetails', error, { what: 'some teacher details' });
+        group.forEach((slug) => failed.add(slug));
         continue;
       }
       rows = data ?? [];
@@ -131,7 +149,7 @@ export async function getShikshaqmineBasicBySlugs(slugs: string[]): Promise<Map<
     }
   }
 
-  return map;
+  return { map, failed };
 }
 
 export interface TeacherCardLite {
@@ -146,6 +164,8 @@ export interface TeacherCardLite {
   minFees?: number | null;
   maxFees?: number | null;
   area?: string | null;
+  /** True when the card-details read failed for this teacher, so the missing facts are not "none listed". */
+  detailsFailed?: boolean;
 }
 
 /* The subjects table is small and effectively static, and getTeachersByIds
@@ -201,11 +221,17 @@ export async function getTeachersByIds(ids: string[]): Promise<TeacherCardLite[]
   );
   const results: TeacherCardLite[] = settled.flat();
 
+  return enrichTeacherRows(results);
+}
+
+/* teachers_list rows -> card rows: the Shikshaqmine card facts, and a subject
+   derived from Shikshaqmine.Subjects when the row has no `subjects` relation. */
+async function enrichTeacherRows(results: any[]): Promise<TeacherCardLite[]> {
   if (results.length === 0) return [];
 
   const slugs = results.map((t) => t.slug);
-  const [basicMap, subjectsTableData] = await Promise.all([
-    getShikshaqmineBasicBySlugs(slugs),
+  const [{ map: basicMap, failed }, subjectsTableData] = await Promise.all([
+    fetchBasicBySlugs(slugs),
     loadSubjectsTable(),
   ]);
 
@@ -229,8 +255,42 @@ export async function getTeachersByIds(ids: string[]): Promise<TeacherCardLite[]
       minFees: basic?.minFees ?? null,
       maxFees: basic?.maxFees ?? null,
       area: basic?.area ?? null,
+      detailsFailed: !basic && failed.has(teacher.slug),
     };
   });
+}
+
+/* One rail of teachers on a profile page ("More teachers you might like", "More
+   teachers in {subject}"): one teachers_list request that already carries the
+   card columns (it used to select ids, then read the same rows again by id),
+   with teachers who paused their listing left out. A few rows more than the
+   rail needs are asked for, so one paused teacher does not leave it short.
+   A failed read THROWS: the caller shows "Could not load" with a retry, and the
+   query is not kept as an empty rail. */
+const RAIL_OVERFETCH = 6;
+
+export async function getRailTeachers(opts: {
+  excludeId: string;
+  subjectSlug?: string | null;
+  limit?: number;
+}): Promise<TeacherCardLite[]> {
+  const limit = opts.limit ?? 6;
+  const columns = opts.subjectSlug
+    ? 'id, name, slug, image_url, subjects!inner(name, slug)'
+    : 'id, name, slug, image_url, subjects(name, slug)';
+  let query = supabase.from('teachers_list').select(columns).neq('id', opts.excludeId);
+  if (opts.subjectSlug) query = query.eq('subjects.slug', opts.subjectSlug);
+
+  const [{ data, error }, paused] = await Promise.all([
+    query
+      .order('is_featured', { ascending: false })
+      .order('id')
+      .limit(limit + RAIL_OVERFETCH),
+    loadPausedSlugsOrNone(),
+  ]);
+  if (error) throw new Error(`teacher rail: ${error.message}`);
+  const rows = withoutPaused((data ?? []) as any[], paused).slice(0, limit);
+  return enrichTeacherRows(rows);
 }
 
 /** Full Shikshaqmine profile fields used by the teacher profile page. */
@@ -257,6 +317,8 @@ export interface ShikshaqmineProfile {
   whatsappLink: string | null;
   minFees: number | null;
   maxFees: number | null;
+  /** The teacher paused their own listing (Shikshaqmine.is_paused). */
+  isPaused: boolean;
 }
 
 // No "Link" here — same reason as BASIC_COLUMNS above. Resolved separately
@@ -292,25 +354,34 @@ function mapShikshaqmineProfileRow(row: any): ShikshaqmineProfile {
     whatsappLink: row['Link'] ?? row['link'] ?? null,
     minFees: row['Min Fees'] != null ? Number(row['Min Fees']) : null,
     maxFees: row['Max Fees'] != null ? Number(row['Max Fees']) : null,
+    isPaused: row['is_paused'] === true,
   };
 }
 
-/** Fetch the full Shikshaqmine profile slice for one slug, cached. */
+/** Fetch the full Shikshaqmine profile slice for one slug, cached.
+ *  null = no such row. A FAILED read throws, so the page can offer a retry
+ *  instead of telling a parent that experience and fees are "not listed". */
 export async function getShikshaqmineProfileBySlug(slug: string): Promise<ShikshaqmineProfile | null> {
-  const cacheKey = getShikshaqmineBySlugCacheKey(slug);
+  const cacheKey = getShikshaqmineProfileCacheKey(slug);
   const cached = getCache<any>(cacheKey);
   if (cached) return mapShikshaqmineProfileRow(cached);
 
-  const { data, error } = await (supabase.from('Shikshaqmine').select(PROFILE_COLUMNS) as any)
-    .eq('Slug', slug)
-    .maybeSingle();
+  const read = (columns: string) =>
+    (supabase.from('Shikshaqmine').select(columns) as any).eq('Slug', slug).maybeSingle();
 
+  /* is_paused is a live column; if a future schema change drops it, the page
+     must still open, so the read falls back to the list without it. */
+  let withPaused = true;
+  let { data, error } = await read(PROFILE_COLUMNS + ', is_paused');
   if (error) {
-    if (import.meta.env.DEV) console.warn('getShikshaqmineProfileBySlug error:', error);
-    return null;
+    withPaused = false;
+    ({ data, error } = await read(PROFILE_COLUMNS));
   }
+
+  if (error) throw new Error(`teacher details ${slug}: ${error.message}`);
   if (!data) return null;
-  setCache(cacheKey, data, CACHE_TTL.SHIKSHAQMINE);
+  // A row read without is_paused is not kept: it would later read as "not paused".
+  if (withPaused) setCache(cacheKey, data, CACHE_TTL.SHIKSHAQMINE);
   return mapShikshaqmineProfileRow(data);
 }
 
@@ -327,7 +398,7 @@ export const TEACHER_PROFILE_COLUMNS =
 
 /** teachers_list row (with subjects relation) joined with the Shikshaqmine profile slice, by slug. */
 export async function getTeacherBySlug<T = any>(slug: string): Promise<{ teacher: T | null; shikshaqmine: ShikshaqmineProfile | null }> {
-  const teacherCacheKey = `teacher_profile_row_${slug}`;
+  const teacherCacheKey = getTeacherProfileRowCacheKey(slug);
   let teacherData = getCache<T>(teacherCacheKey);
 
   /* Both reads are keyed on the same slug and neither depends on the other's
@@ -416,7 +487,7 @@ export interface PageAllOptions {
 }
 
 /**
- * Page `teachers_list` in `is_featured desc, name` order up to the cap.
+ * Page `teachers_list` in `is_featured desc, name, id` order up to the cap (id last, so a tie on name cannot repeat or skip a teacher between pages).
  *
  * `truncated` reports that the table holds more rows than the cap allows, which
  * the caller surfaces to the user rather than silently showing a partial list.
@@ -433,6 +504,7 @@ export async function pageAllTeachers(
     .select(opts.selectCols, { count: 'exact' })
     .order('is_featured', { ascending: false })
     .order('name')
+    .order('id')
     .range(0, pageSize - 1);
 
   if (isStale()) return { rows: [], truncated: false, failed: false };
@@ -448,6 +520,7 @@ export async function pageAllTeachers(
       .select(opts.selectCols)
       .order('is_featured', { ascending: false })
       .order('name')
+      .order('id')
       .range(from, from + pageSize - 1);
 
     if (isStale()) return { rows: [], truncated: false, failed: false };

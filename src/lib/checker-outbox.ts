@@ -27,6 +27,7 @@
  */
 
 import type { CheckerApi } from '@/lib/checker-api';
+import { onSignOut } from '@/lib/sign-out-cleanup';
 import { markNotSaved, mayHaveLanded, verdictWasSaved } from '@/lib/checker-advance';
 import { checkerErrorAdvice } from '@/lib/checker-errors';
 import { CHECKER_REQUEST_TIMEOUT_MS, withTimeout } from '@/lib/checker-timeout';
@@ -576,3 +577,4 @@ export function resetOutboxRegistry(): void {
   hooksByKey.clear();
   baseHooksByKey.clear();
 }
+onSignOut(resetOutboxRegistry);

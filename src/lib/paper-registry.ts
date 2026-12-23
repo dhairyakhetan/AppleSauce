@@ -275,7 +275,7 @@ export function questionsLine(r: Pick<RegistryRow, 'questions_total' | 'question
   const total = r.questions_total;
   if (total == null || total <= 0) return '';
   const passed = Math.min(Math.max(0, r.questions_passed ?? 0), total);
-  return `${passed} of ${total} questions cleared`;
+  return `${passed} of ${total} ${total === 1 ? 'question' : 'questions'} cleared`;
 }
 
 /** The admin review page for a paper, only when the registry knows its audit id. */

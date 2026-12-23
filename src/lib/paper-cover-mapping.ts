@@ -13,18 +13,14 @@
 
 import { paperSourceName } from '@/lib/school-display';
 import { isComingSoon } from '@/lib/readable-papers';
+import { examLabel } from '@/lib/exam-label';
+
+export { examLabel };
 
 /** The minimal shape coverPaper()/coverMeta()/pickVariedRecent() need. Both
  *  PastPapers.tsx's merged `Paper` (papers-table rows AND bank rows folded
  *  into the same interface) and a bank row mapped straight for the home
  *  rail satisfy it. */
-/** The exam kind as a person should read it: nothing for a blank or "Unknown" value (site-wide audit B3 — cards said
- *  "Maths: Unknown" and "Unknown · 54 questions"). */
-export function examLabel(examType: string | null | undefined): string {
-  const t = String(examType ?? '').trim();
-  return /^(unknown|year-unknown|n\/a|none)$/i.test(t) ? '' : t;
-}
-
 export interface CoverSourcePaper {
   id: string;
   title: string;

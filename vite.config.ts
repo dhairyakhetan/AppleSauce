@@ -37,13 +37,16 @@ function vercelApiDevPlugin(): Plugin {
               statusCode = code;
               return shimRes;
             },
+            setHeader(name: string, value: string) {
+              res.setHeader(name, value);
+            },
             json(payload: unknown) {
               res.statusCode = statusCode;
               res.setHeader("Content-Type", "application/json");
               res.end(JSON.stringify(payload));
             },
           };
-          await handler({ method: req.method, body }, shimRes);
+          await handler({ method: req.method, body, headers: req.headers, socket: req.socket }, shimRes);
         } catch (err) {
           res.statusCode = 500;
           res.setHeader("Content-Type", "application/json");
@@ -115,6 +118,8 @@ export default defineConfig(({ mode }) => {
     target: 'es2015', // Support older devices
     minify: 'esbuild', // Faster than terser
     cssMinify: true,
+    // Read by scripts/prerender.ts to name each route's own chunk in its page (scripts/route-chunks.ts).
+    manifest: true,
     rollupOptions: {
       output: {
         // Add hash to filenames for cache busting
@@ -153,7 +158,6 @@ export default defineConfig(({ mode }) => {
           if (id.includes('react-router')) return 'router-vendor';
           if (id.includes('@supabase')) return 'supabase-vendor';
           if (id.includes('@tanstack')) return 'query-vendor';
-          if (id.includes('framer-motion')) return 'motion-vendor';
           // KaTeX is ~250kB and only the paper reader needs it. Naming it
           // keeps it out of whatever route chunk happens to import it first.
           if (id.includes('katex')) return 'katex-vendor';

@@ -190,9 +190,8 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   (or "All checked. Nice work!"). Tests: the Get questions block of `database.test.ts`, `getquestions.e2e.ts` ("only what they approved and rejected themselves"). `games.claim_batches(board, grade, subjects, want=3)` gives up to three batches, **and only when none of the batches the person holds has a question still waiting** (the page hides the Get questions button until every question they were given is decided, and says so)
   whose every waiting question is of that board and at or below that grade, never their own batch, subject match first, then the highest grade,
   then the oldest. It takes a lock first, so two people pressing together are served one after the other and **a batch never goes to two people**
-  (`games.claims`, one row per batch, is the one place a hold lives). **A hold is a 15 minute lease** (`seen_at`): the page renews it every 2
-  minutes (`games.claims_keepalive()`) only while the tab is visible and was touched in the last 10 minutes, and gives the holds back at once as
-  the tab closes (`games.release_claims()`, best effort). Closed, hidden or left alone, it lapses, the batch goes back to the pool (its questions
+  (`games.claims`, one row per batch, is the one place a hold lives). **A hold is a 2 minute lease** (`seen_at`; see "Holds" below for how the page renews it and when it gives the batches
+  back itself; `games.claims_keepalive()` renews, `games.release_claims()` gives back). Closed or left alone, it lapses, the batch goes back to the pool (its questions
   never left Supabase), and the page, noticing on its next renewal or when the tab is back, says "Press Get questions to fetch again".
   Waiting shows only the person's own batches, oldest first, with no tag (the Reject buttons are red); `hod_set_status` refuses a batch held by someone else unless the caller is an admin. Taking someone off the team gives their held batches back at once.
   Stats: every claim is also in `games.claim_log`; admins read `select jsonb_pretty(games.claim_stats());` (batches and questions given,
@@ -497,9 +496,9 @@ ones on the device, with no AI. Brought in from the games site (`main` of
 - **Holds: 5 minutes on the page, 2 minutes closed (11 December 2026):** the page renews every 45 seconds while it is open (hidden
   tabs included; `BEAT_MS`), and gives the batches back itself after 5 minutes with no click, key, scroll or touch (`IDLE_MS`), saying
   "Your batches went back". Closing or reloading no longer gives them back at once: the database lets a hold go 2 minutes after the
-  last renewal, so a reload keeps them. That needs part 2 of `supabase/games/games_pending.sql` (below): `my_waiting`, `claim_batches`
-  and `claims_keepalive` with "15 minutes" changed to "2 minutes" and nothing else. `install.sql` and `games_update.sql` say 2 minutes
-  too. Until it is run a closed page's batches go back after 15 minutes. Tests: `database.test.ts` (the lease test, at 2 minutes),
+  last renewal, so a reload keeps them. That was run on 19 December 2026 (`archive/games_pending_run_20261219.sql`: `my_waiting`,
+  `claim_batches` and `claims_keepalive` with "15 minutes" changed to "2 minutes"), and `install.sql`, `games_update.sql` and
+  `archive/install_as_live_20261219.sql` all say 2 minutes. Tests: `database.test.ts` (the lease test, at 2 minutes),
   `games-fake-api.test.ts`, `getquestions.e2e.ts` ("5 minutes").
 - **Edit a waiting question (19 December 2026, owner):** on Approve questions each waiting question has a small "Edit" (`aria-label` "Edit
   question") after Skip. It opens the question's Q, A, Also, Fill and Wrong lines in a box (`EditQuestion.tsx`; Level and Source can't be

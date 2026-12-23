@@ -174,7 +174,7 @@ function Card({ item, api, scope }: { item: HodAiRedoItem; api: HodApi; scope: s
 
       <button
         type="button"
-        className={cn(quietButton, 'h-[40px] gap-1.5 px-4 text-[13px]')}
+        className={cn(quietButton, 'h-11 gap-1.5 px-4 text-[13px]')}
         aria-expanded={open}
         aria-controls={storyId}
         onClick={() => setOpen((o) => !o)}

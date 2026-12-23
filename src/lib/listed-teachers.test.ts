@@ -53,7 +53,7 @@ describe('teacher headline figures share one source', () => {
     });
   }
 
-  it('useSiteCounts takes teachers from the listed count, not the raw RPC column', () => {
+  it('useSiteCounts never counts teachers_list rows itself', () => {
     const src = readFileSync(resolve(__dirname, '../hooks/useSiteCounts.ts'), 'utf8');
     expect(src).toContain('fetchListedTeacherCount()');
     expect(src).not.toMatch(/teachers:\s*teachers\.count/);

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { GraduationCap, FileText, Users, ShieldAlert, ArrowRight } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { GraduationCap, FileText, Users, ShieldAlert, ArrowRight, Copy, Check } from 'lucide-react';
 import { useChromeConfig } from '@/components/layout/AppShell';
 import { BentoStack, BentoPanel } from '@/components/layout/PageContainer';
 import { AnnotatedStatement, AnnotatedHighlight } from '@/components/marketing/annotated-statement';
@@ -13,6 +13,14 @@ import { getWhatsAppLink } from '@/utils/whatsapp';
 import { toast } from 'sonner';
 import { EyesPanel } from '@/components/home/EyesPanel';
 import { useSentenceBuilder } from '@/hooks/useSentenceBuilder';
+import {
+  CONTACT_EMAIL,
+  clearContactDraft,
+  composeMailto,
+  composePlainMessage,
+  readContactDraft,
+  saveContactDraft,
+} from '@/lib/contact-draft';
 
 // S22 — new route. Same annotation device as About (C-058) so the two pages
 // read as a pair (changelog C-059): a statement + rising dome, tilted pills,
@@ -54,11 +62,20 @@ export default function Contact() {
 
   // Handoff CT-003: one topic is always selected (defaults to the first) —
   // the form used to stay hidden until a reason was picked.
-  const [reason, setReason] = useState<ReasonId>(REASONS[0].id);
-  const [name, setName] = useState('');
-  const [contact, setContact] = useState('');
-  const [message, setMessage] = useState('');
+  // What was typed is kept in this tab, so a reload or a trip to the mail app and back never loses it.
+  const [saved] = useState(() => readContactDraft());
+  const [reason, setReason] = useState<ReasonId>(
+    () => REASONS.find((r) => r.id === saved?.reason)?.id ?? REASONS[0].id,
+  );
+  const [name, setName] = useState(saved?.name ?? '');
+  const [contact, setContact] = useState(saved?.contact ?? '');
+  const [message, setMessage] = useState(saved?.message ?? '');
   const [sent, setSent] = useState(false);
+  const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
+
+  useEffect(() => {
+    saveContactDraft({ reason, name, contact, message });
+  }, [reason, name, contact, message]);
 
   const nameField = useBlurValidation(name, (v) => (v.trim() ? undefined : 'Tell us your name'));
   const contactField = useBlurValidation(contact, (v) =>
@@ -74,13 +91,29 @@ export default function Contact() {
     if (!nameField.isValid || !contactField.isValid || !messageField.isValid) return;
 
     const reasonLabel = REASONS.find((r) => r.id === reason)?.label ?? 'General';
-    const subject = encodeURIComponent(`Shikshaq - ${reasonLabel}`);
-    const body = encodeURIComponent(
-      `Name: ${name}\nReach me on: ${contact}\n\n${message}`
-    );
-    window.location.href = `mailto:ngo.aquaterra@gmail.com?subject=${subject}&body=${body}`;
+    window.location.href = composeMailto(reasonLabel, { name, contact, message });
     setSent(true);
+    setCopied('no');
     toast('Opening your email app');
+  };
+
+  const copyMessage = async () => {
+    const reasonLabel = REASONS.find((r) => r.id === reason)?.label ?? 'General';
+    try {
+      await navigator.clipboard.writeText(composePlainMessage(reasonLabel, { name, contact, message }));
+      setCopied('yes');
+    } catch {
+      setCopied('failed');
+    }
+  };
+
+  const startNewMessage = () => {
+    clearContactDraft();
+    setName('');
+    setContact('');
+    setMessage('');
+    setSent(false);
+    setCopied('no');
   };
 
   const statement = (
@@ -206,10 +239,45 @@ export default function Contact() {
                 pass your number to a teacher without asking.
               </span>
               {sent ? (
-                <p role="status" className="text-body-secondary text-brand-deep">
-                  Opening your email app. Nothing is sent until you press send there. If nothing
-                  opens, write to ngo.aquaterra@gmail.com or WhatsApp us below.
-                </p>
+                <div role="status" className="rounded-[16px] bg-brand-subtle p-4 text-body-secondary text-brand-deep" data-testid="contact-sent">
+                  <p className="font-bold">Opening your email app.</p>
+                  <p className="mt-1">
+                    Nothing is sent until you press send there. Your message is still on this page. If no email app
+                    opened, copy it and send it yourself, or use WhatsApp below.
+                  </p>
+                  <p className="mt-2">
+                    Write to{' '}
+                    <a href={`mailto:${CONTACT_EMAIL}`} className="font-semibold underline underline-offset-2">
+                      {CONTACT_EMAIL}
+                    </a>
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <button
+                      type="button"
+                      onClick={copyMessage}
+                      className="inline-flex min-h-11 items-center gap-1.5 font-semibold underline underline-offset-2"
+                    >
+                      {copied === 'yes' ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+                      {copied === 'yes' ? 'Copied' : copied === 'failed' ? 'Could not copy, select the text above' : 'Copy my message'}
+                    </button>
+                    <a
+                      href={getWhatsAppLink('8240980312')}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-11 items-center gap-1.5 font-semibold underline underline-offset-2"
+                    >
+                      <WhatsAppIcon className="h-4 w-4" />
+                      WhatsApp us
+                    </a>
+                    <button
+                      type="button"
+                      onClick={startNewMessage}
+                      className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2"
+                    >
+                      Start a new message
+                    </button>
+                  </div>
+                </div>
               ) : null}
             </form>
           </BentoPanel>

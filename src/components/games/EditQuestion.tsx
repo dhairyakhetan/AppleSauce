@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { asText, blockOf, dbRefuses, doubts, format, MEMORY_NOTE } from '@/lib/games/format';
 import type { BankQuestion, QuestionEdit } from '@/lib/games/rows';
@@ -12,14 +12,17 @@ import { chip, FIELD } from './helpers';
 const withChapter = (q: BankQuestion, block: string) => asText([{ ...q, difficulty: null, fromMemory: false }]).replace(/\n\n[\s\S]*$/, `\n\n${block}\n`);
 const startText = (q: BankQuestion) => blockOf({ ...q, difficulty: null, fromMemory: false });
 
-export function EditQuestion({ q, others, onSave, onCancel }: {
+export function EditQuestion({ q, others, onSave, onCancel, onDraft }: {
   q: BankQuestion;
   /** The other waiting questions of its batch, for the notes that compare questions. */
   others: BankQuestion[];
   onSave: (edit: QuestionEdit) => Promise<void>;
   onCancel: () => void;
+  /** Told the words the box started with and the words in it now, so the page can keep them if the batch goes back. */
+  onDraft?: (start: string, text: string) => void;
 }) {
   const [text, setText] = useState(() => startText(q));
+  useEffect(() => { onDraft?.(startText(q), text); }, [text]); // eslint-disable-line react-hooks/exhaustive-deps -- the words only
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const full = withChapter(q, text);

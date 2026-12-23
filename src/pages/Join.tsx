@@ -105,9 +105,10 @@ export default function Join() {
             </div>
             <Link
               to="/join/apply"
-              /* Handoff AU-004a: variant G. /join/apply gates on sign-in, so
-                 record the intent as the visitor sets off rather than after
-                 the redirect has already lost the reason. */
+              /* Handoff AU-004a: variant G. /join/apply does not ask for sign-in
+                 today (the form takes an email and sends the application). The
+                 intent is recorded as the visitor sets off, so if a sign-in is
+                 ever put in front of it the sign-in page already knows why. */
               onClick={() => setAuthIntent({ kind: 'teacher' })}
               className="mt-[22px] flex h-[54px] items-center justify-center rounded-full bg-panel text-[15px] font-extrabold text-background transition-transform duration-tap hover:-translate-y-0.5 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >

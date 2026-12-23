@@ -10,6 +10,7 @@
  * Every word on screen is plain: "Something is broken", never "bug ticket" or "RPC".
  */
 
+import { onSignOut } from '@/lib/sign-out-cleanup';
 import { formatDistance } from 'date-fns';
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v : null);
@@ -42,6 +43,7 @@ export function saveDraft(d: RequestDraft): void {
 export function clearSavedDraft(): void {
   savedDraft = null;
 }
+onSignOut(clearSavedDraft);
 
 // ------------------------------------------------------------------- the limits
 

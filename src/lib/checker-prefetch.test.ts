@@ -13,6 +13,8 @@ import {
   dropWarm,
   getWarm,
   prefetchNext,
+  warmAhead,
+  WARM_ENOUGH,
   warmCount,
 } from '@/lib/checker-prefetch';
 
@@ -142,5 +144,29 @@ describe('prefetchNext', () => {
     const d = deps([{ ...row(2), body: 'secret words' } as PeekedQuestion]);
     const out = await prefetchNext('paperA', { deps: d });
     expect(JSON.stringify(out)).not.toContain('secret words');
+  });
+});
+
+describe('warmAhead: when the next peek can be skipped', () => {
+  it('lists the warm questions after the one on screen, in order, for that paper only', async () => {
+    await prefetchNext('paperA', { deps: deps([row(3), row(2), row(4)]) });
+    expect(warmAhead('paperA', 1, 1_000_001).map((w) => w.questionId)).toEqual(['q2', 'q3', 'q4']);
+    expect(warmAhead('paperA', 2, 1_000_001).map((w) => w.questionId)).toEqual(['q3', 'q4']);
+    expect(warmAhead('paperB', 1, 1_000_001)).toEqual([]);
+  });
+
+  it('two are enough: after the first of three is shown, two are still ahead', async () => {
+    await prefetchNext('paperA', { deps: deps([row(2), row(3), row(4)]) });
+    dropWarm('q2');
+    expect(WARM_ENOUGH).toBe(2);
+    expect(warmAhead('paperA', 2, 1_000_001).length).toBeGreaterThanOrEqual(WARM_ENOUGH);
+    dropWarm('q3');
+    expect(warmAhead('paperA', 3, 1_000_001).length).toBeLessThan(WARM_ENOUGH);
+  });
+
+  it('does not count entries whose signed URLs are about to expire, or ones before the current question', async () => {
+    await prefetchNext('paperA', { deps: deps([row(2), row(3)], 1_000_000) });
+    expect(warmAhead('paperA', 1, 1_000_000 + WARM_TTL_MS)).toEqual([]);
+    expect(warmAhead('paperA', 5, 1_000_001)).toEqual([]);
   });
 });

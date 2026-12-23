@@ -5,7 +5,10 @@ import { ArrowRight, BookOpen, ChevronDown, FlaskConical, Languages, Calculator,
 import { SearchControl } from '@/components/SearchControl';
 import { loadPaperIndex, fetchLatestPublishedPapers, hasYear, type BankPaper } from '@/lib/question-bank';
 import { SHELF_LIMIT, orderLatest } from '@/lib/latest-papers';
-import { countPapers, isComingSoon, type ComingSoonShape } from '@/lib/readable-papers';
+import { countPapers, isComingSoon, readablePapersCountQuery, type ComingSoonShape } from '@/lib/readable-papers';
+import { loadSubmittedPapersOrNone } from '@/lib/submitted-papers';
+import { loadMyPaperReads, myPaperReadsKey } from '@/lib/my-paper-reads';
+import { countNoun } from '@/lib/count-noun';
 import { coverPaper, coverMeta } from '@/lib/paper-cover-mapping';
 import { EmptyResults } from '@/components/EmptyResults';
 import { usePageMeta } from '@/hooks/usePageMeta';
@@ -62,6 +65,9 @@ interface Paper {
   year: number;
   file_url: string | null;
   created_at: string;
+  /** Set on bank papers only (toListPaper). */
+  _needsReview?: boolean;
+  _questions?: number;
 }
 
 /* A question-bank paper in the same shape the papers table uses, so everything
@@ -152,21 +158,25 @@ const PAPER_STEPS = [
 /**
  * Unified loading treatment. Previously each section rendered the moment its
  * own slice of state arrived, so on a slow connection the page assembled
- * itself in four visible jumps and looked half-broken in between. All four
- * queries already resolve together in one Promise.all — this just holds the
- * whole shelf behind one skeleton until they do, in the shape of the real
- * content (DESIGN_SYSTEM §9).
+ * itself in visible jumps and looked half-broken in between. This holds the
+ * shelf behind one skeleton until its own small read lands, then holds only the
+ * subject and board tiles (`tilesOnly`) until the whole index does, in the
+ * shape of the real content (DESIGN_SYSTEM §9).
  */
-function ShelfSkeleton() {
+function ShelfSkeleton({ tilesOnly = false }: { tilesOnly?: boolean }) {
   return (
     <div className={`${CONTAINER} pb-12`} aria-hidden="true">
-      <div className={`h-12 w-full max-w-3xl rounded-2xl ${SKELETON}`} />
-      <div className={`mt-6 h-16 w-48 rounded-2xl ${SKELETON}`} />
-      <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
-        {[...Array(3)].map((_, i) => <div key={i} className={`h-48 rounded-2xl ${SKELETON}`} />)}
-      </div>
-      <div className={`mt-12 h-56 rounded-4xl ${SKELETON}`} />
-      <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-4">
+      {tilesOnly ? null : (
+        <>
+          <div className={`h-12 w-full max-w-3xl rounded-2xl ${SKELETON}`} />
+          <div className={`mt-6 h-16 w-48 rounded-2xl ${SKELETON}`} />
+          <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
+            {[...Array(3)].map((_, i) => <div key={i} className={`h-48 rounded-2xl ${SKELETON}`} />)}
+          </div>
+          <div className={`mt-12 h-56 rounded-4xl ${SKELETON}`} />
+        </>
+      )}
+      <div className={`${tilesOnly ? '' : 'mt-12 '}grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-4`}>
         {[...Array(4)].map((_, i) => <div key={i} className={`h-32 rounded-2xl ${SKELETON}`} />)}
       </div>
     </div>
@@ -207,7 +217,7 @@ export default function PastPapers() {
      QueryClient was configured app-wide in App.tsx but useQuery appeared in no
      file, so every page hand-rolled its own loading/error/cancellation and
      leaned on a separate localStorage TTL cache. The papers-table reads
-     are now one request; the derivations are unchanged — only who owns the async state changed.
+     are now one shared read; the derivations are unchanged — only who owns the async state changed.
 
      staleTime is generous: a paper catalogue changes rarely, and remounting
      this route should not refetch. */
@@ -216,34 +226,19 @@ export default function PastPapers() {
     enabled: !hasFilters,
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
-      /* One read of the published papers table, not four. The school and board
-         rows, the subject rows, the newest six and the total all come out of the
-         same rows (newest first), with the exact total counted in the same
-         request. Most-read shares no input with it, so it runs alongside. */
-      const [papersRes, readRes] = await Promise.all([
-        supabase.from('papers')
-          .select('id,title,school,subject,class,board,exam_type,year,created_at', { count: 'exact' })
-          .eq('is_published', true)
-          .order('created_at', { ascending: false }),
-        supabase.from('paper_read_stats').select('paper_id, title, school, read_count')
-          .order('read_count', { ascending: false }).limit(3),
-      ]);
-
-      if (papersRes.error) throw papersRes.error;
-      const paperRows = (papersRes.data || []) as unknown as Paper[];
+      /* The submitted-papers table (a list shared with search, results and the
+         school pages, empty today). It is the smaller half of this page: the
+         library is the bank, so a failure here gives an empty list and never
+         takes the page down with it (loadSubmittedPapersOrNone). The school and
+         board rows, the subject rows, the newest six and the total all come out
+         of the same rows, newest first. */
+      const paperRows = (await loadSubmittedPapersOrNone()) as unknown as Paper[];
 
       const boardCounts: Record<string, number> = {};
       paperRows.forEach((p) => { boardCounts[p.board] = (boardCounts[p.board] || 0) + 1; });
 
       const subjectCounts: Record<string, number> = {};
       paperRows.forEach((p) => { subjectCounts[p.subject] = (subjectCounts[p.subject] || 0) + 1; });
-
-      /* Most read (pages.md §4 section 6). Reads come from paper_read_stats,
-         a public aggregate view — individual reads stay behind RLS in
-         paper_reads and never leave it. Papers nobody has opened are excluded
-         rather than listed at zero, so the panel disappears entirely on a
-         library nobody has read yet instead of ranking a column of noughts. */
-      const readRows = readRes.data;
 
       return {
         /* Raw (school, board) rows, not pre-grouped: grouping now has to
@@ -255,45 +250,36 @@ export default function PastPapers() {
         boardCounts,
         subjectCounts,
         recentPapers: paperRows.slice(0, 6),
-        totalPapers: papersRes.count ?? paperRows.length,
-        mostRead: ((readRows || []) as MostReadPaper[]).filter((r) => r.read_count > 0),
+        totalPapers: paperRows.length,
       };
     },
   });
 
-  /* New-paper count (pages.md §4 section 1) — "per-user data this schema
-     does not have" until paper_reads provided it. Keyed on the user id so
-     one reader's number can never be served from another's cache entry,
-     and skipped entirely when signed out. The weekly-read-count half of
-     this query (and the streak pill it fed) was removed per owner review;
-     newCount is still real, still live, still the only thing this query
-     now exists for. */
-  const personal = useQuery({
+  /* New-paper count (pages.md §4 section 1): papers readable and published
+     since the last paper this reader opened. The time of that last open comes
+     from my_paper_reads (shared with the account menu and Account), because the
+     old paper_reads table is filled only by the submitted-paper reader. Keyed
+     on the user id so one reader's number can never be served from another's
+     cache entry, and skipped entirely when signed out. When the reads are not
+     known (the function is not there, or the read failed) nothing is drawn. */
+  const myReads = useQuery({
     enabled: Boolean(user),
-    queryKey: ['papers', 'personal', user?.id],
+    queryKey: myPaperReadsKey(user?.id),
+    staleTime: 60 * 1000,
+    queryFn: loadMyPaperReads,
+  });
+  const lastReadAt = myReads.data?.lastReadAt ?? null;
+  const personal = useQuery({
+    enabled: Boolean(user) && lastReadAt !== null,
+    queryKey: ['papers', 'new-since', user?.id, lastReadAt],
     staleTime: 60 * 1000,
     queryFn: async () => {
-      const lastRead = await supabase
-        .from('paper_reads')
-        .select('read_at')
-        .order('read_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
       /* "New" means published since you last opened anything. A reader who has
-         never opened a paper has no "since", so the clause is dropped rather
-         than defaulting to the whole library and calling all of it new. */
-      let newCount: number | null = null;
-      if (lastRead.data?.read_at) {
-        const { count } = await supabase
-          .from('papers')
-          .select('id', { count: 'exact', head: true })
-          .eq('is_published', true)
-          .gt('created_at', lastRead.data.read_at);
-        newCount = count ?? 0;
-      }
-
-      return { newCount };
+         never opened a paper has no "since", so there is no query at all
+         rather than calling the whole library new. */
+      const { count, error } = await readablePapersCountQuery(supabase).gt('created_at', lastReadAt);
+      if (error) throw error;
+      return { newCount: count ?? null };
     },
   });
 
@@ -382,7 +368,10 @@ export default function PastPapers() {
       })
       .sort((a, b) => a.school.localeCompare(b.school));
   }, [landing.data, bankPapers]);
-  const mostRead = landing.data?.mostRead ?? [];
+  /* Most read is switched off (FEATURES.mostRead) and its request is gone with
+     it. The panel below stays, so switching it on again means bringing the
+     request back too. */
+  const mostRead: MostReadPaper[] = [];
   /* Bank papers lead: they read as questions rather than as a scan, which is
      the better thing to land on. */
   /* Ordered by when a paper was PUBLISHED, newest first (lib/latest-papers.ts),
@@ -410,6 +399,9 @@ export default function PastPapers() {
     // bank subject happens to spell identically in both vocabularies, so
     // this was the one row invisible in "By subject" despite having papers.
     bankPapers.forEach((p) => {
+      /* Readable papers only: a Coming soon paper stays in the library but is
+         not a count, the same rule as the headline total. */
+      if (p._needsReview) return;
       const site = bankSubjectToSite(p.subject) || p.subject;
       out[site] = (out[site] ?? 0) + 1;
     });
@@ -417,7 +409,7 @@ export default function PastPapers() {
   }, [landing.data, bankPapers]);
   const boardCounts = useMemo(() => {
     const out: Record<string, number> = { ...(landing.data?.boardCounts ?? {}) };
-    bankPapers.forEach((p) => { out[p.board] = (out[p.board] ?? 0) + 1; });
+    bankPapers.forEach((p) => { if (!p._needsReview) out[p.board] = (out[p.board] ?? 0) + 1; });
     return out;
   }, [landing.data, bankPapers]);
   /* Readable bank papers only (lib/readable-papers.ts): the Coming soon cards
@@ -442,21 +434,21 @@ export default function PastPapers() {
     ];
     return pool[Math.floor(Math.random() * pool.length)];
   }, []);
-  /* Was `!hasFilters && landing.isPending` alone — totalPapers sums TWO
-     independent queries (landing's DB count + bankQuery's 193 static
-     papers), but this only waited on landing. The moment landing resolved,
-     loading flipped false and the header rendered whatever partial total
-     existed at that instant (bankPapers still `[]` if bankQuery hadn't
-     resolved yet), then re-rendered a bigger number a beat later once it
-     did — "the number of papers show up randomly" (it wasn't random, it
-     was two async counts landing at different times, only one of them
-     actually gated). Both queries now hold the header back. */
+  /* The totals, the subject and board tiles and the school counts need the
+     bank index, so they wait for it, and for the (small) submitted-papers list
+     that is added to it. Both hold the header back together: the total sums
+     them, and drawing it after only one had landed made it jump. */
   const loading = !hasFilters && (landing.isPending || bankQuery.isPending);
-  /* Either source failing is an error. The bank index carries most of the
-     library, so when only it failed the page used to render quietly with
-     DB-only counts, empty facets and an empty shelf, describing a library that
-     was not what had loaded. */
-  const loadError = landing.isError || bankQuery.isError;
+  /* The Latest papers shelf is separate. Its twelve rows come from their own
+     small read (latestQuery) and show the moment it lands, without waiting for
+     the whole index. Only when that read failed does the shelf fall back to the
+     index, so only then does it wait for it. */
+  const shelfPending = !hasFilters && (latestQuery.isPending || (latestQuery.isError && bankQuery.isPending));
+  /* The bank index carries most of the library, so when it failed the page used
+     to render quietly with DB-only counts, empty facets and an empty shelf,
+     describing a library that was not what had loaded. The submitted-papers
+     list is not part of this: it can only come back empty, never fail the page. */
+  const loadError = bankQuery.isError;
 
   // The search bar's Teachers/Papers toggle doubles as the page-mode switch.
   const handleSearchModeChange = (mode: 'teachers' | 'papers') => {
@@ -673,7 +665,7 @@ export default function PastPapers() {
             boardCounts stay — the "By subject & board" toggle further down
             still uses them. */}
 
-        {loading && <ShelfSkeleton />}
+        {shelfPending && <ShelfSkeleton />}
 
         {/* ----------------------------------------------------- Latest papers */}
         {/* C-055: papers as objects standing on a shelf ledge, not a row of
@@ -681,7 +673,7 @@ export default function PastPapers() {
             lock disc) when signed out, per design.md §6.5: browsing is
             open, opening is not.
             Handoff PP-008: BentoPanel, heading+rail get px-[22px]. */}
-        {!loading && !loadError && recentPapers.length > 0 && (
+        {!shelfPending && !loadError && recentPapers.length > 0 && (
           <BentoPanel fill="card" className="!px-0 !py-[22px] lg:!py-8">
             {/* The "Sign in to read" pill that used to sit beside this
                 heading was a second extraneous sign-in CTA (owner mobile
@@ -738,6 +730,9 @@ export default function PastPapers() {
           </BentoPanel>
         )}
 
+        {/* The tiles' place is held under the shelf, where the tiles will be, so the shelf never moves. */}
+        {!shelfPending && loading && !loadError && <ShelfSkeleton tilesOnly />}
+
         {/* ------------------------------------------------------- Error state */}
         {loadError && (
           <BentoPanel fill="card">
@@ -749,7 +744,6 @@ export default function PastPapers() {
                 label: 'Try again',
                 onClick: () => {
                   // Re-run only what failed; no full page reload (CRAFT 4).
-                  if (landing.isError) void landing.refetch();
                   if (bankQuery.isError) void bankQuery.refetch();
                 },
               }}

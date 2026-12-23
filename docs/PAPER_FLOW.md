@@ -14,7 +14,7 @@ A pipeline outside this repo loads a paper into `audit_papers` / `audit_question
 | `/checker` | `pages/Checker.tsx` (list `?paper=<id>`, verify `&verify=1`, reopen `&reopen=<qid>`) | active row in `paper_checkers` | split view: `components/checker/VerifyScreen.tsx` |
 | `/checker/practice`, `/checker/help` | `CheckerPractice`, `CheckerHelp` | anyone | practice must never import Supabase |
 | `/hod` | `pages/Hod.tsx`, tabs in `lib/hod-tabs.ts` | `is_hod()` (HOD or admin) | tabs: needs-you, ready, uploads, live, assignments, verifiers, history, ai-trust, teacher-reviewers; `canSwitchTrust` admin only |
-| `/hod/pipeline` | `HodPipeline` -> `PipelineRoute` | HOD | route overview, refresh every 20 s |
+| `/hod/pipeline` | `HodPipeline` -> `PipelineRoute` | HOD | route overview, refresh every 60 s |
 | `/admin` | `pages/admin/index.tsx` | admin | tabs People, Teachers, Logs, System; System holds the same pipeline page |
 | `/admin/library/:paperId` | `paper-edit.tsx` | admin | calls `admin_verify_paper` (passes every question; no four checks): OPEN, medium |
 | `/admin/paper-approvals/:id` | redirect to `/hod?tab=ready&paper=<id>` | | `legacy-routes.tsx:62-80` |

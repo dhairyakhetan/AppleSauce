@@ -357,9 +357,9 @@ export default function TeacherDashboard() {
       if (!listRow) return { upvoteCount: null, reviewCount: null, reviews: [] as ReviewCardData[] };
 
       // The total only. Who liked whom is private, so a teacher cannot read the list itself.
-      const [{ data: upvoteRow, error: upvoteError }, { count: reviewsCount }] = await Promise.all([
+      const [{ data: upvoteRow, error: upvoteError }, { count: reviewsCount, error: reviewsCountError }] = await Promise.all([
         supabase.from('teacher_upvote_stats').select('upvote_count').eq('teacher_id', listRow.id).maybeSingle(),
-        supabase.from('teacher_comments').select('id', { count: 'exact', head: true }).eq('teacher_id', listRow.id).eq('approved', true),
+        supabase.from('teacher_comments_public').select('id', { count: 'exact', head: true }).eq('teacher_id', listRow.id).eq('approved', true),
       ]);
 
       // Reviews list — this teacher's own approved reviews, read through the same
@@ -418,7 +418,7 @@ export default function TeacherDashboard() {
         };
       });
 
-      return { upvoteCount: upvoteError ? null : upvoteRow?.upvote_count ?? 0, reviewCount: reviewsCount ?? 0, reviews: cards };
+      return { upvoteCount: upvoteError ? null : upvoteRow?.upvote_count ?? 0, reviewCount: reviewsCountError ? null : reviewsCount ?? 0, reviews: cards };
     },
     enabled: !!teacherData?.Slug,
   });
@@ -919,11 +919,15 @@ export default function TeacherDashboard() {
       // again, and no need to filter that round trip by the revoked
       // "Email ID" column the way this used to (see shikshaqmineQuery above
       // for why that 42501s for every teacher now).
-      const { error } = await supabase
+      // Asks for the row back (the one column anyone may read, never *): an update that matched no row
+      // is not a save, and must not say "Profile updated".
+      const { data: savedRows, error: saveError } = await supabase
         .from('Shikshaqmine')
         .update(updateData)
         // "Slug", not "Email ID" -- see the pause toggle above for why.
-        .eq('Slug', teacherData!.Slug!);
+        .eq('Slug', teacherData!.Slug!)
+        .select('"Slug"');
+      const error = saveError ?? (!savedRows || savedRows.length === 0 ? new Error('no row was updated') : null);
 
       if (error) {
         if (import.meta.env.DEV) {
@@ -1200,10 +1204,10 @@ export default function TeacherDashboard() {
               <span className="font-display text-[26px] font-black tracking-[-0.04em] text-foreground tabular-nums">
                 {whatsappClicksQuery.isPending ? '-' : whatsappClickCount}
               </span>
-              <span className="text-[13px] font-semibold text-warm-secondary">WhatsApp taps</span>
+              <span className="text-[13px] font-semibold text-warm-secondary">sent to your WhatsApp</span>
             </div>
             <p className="mt-1.5 text-[13px] leading-[1.55] text-warm-secondary">
-              How many times someone has tapped "Message on WhatsApp" on your listing. Only you can see this number.
+              How many times someone has opened your WhatsApp from your listing. Only you can see this number.
             </p>
           </BentoPanel>
 

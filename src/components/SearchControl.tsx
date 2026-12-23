@@ -309,6 +309,17 @@ export function SearchControl({ className = '', align = 'center', stackedToggle 
     return () => cancelAnimationFrame(id);
   }, [reveal]);
   const pinned = reveal && pinEngaged;
+  /* Stays true for the length of the scrim's fade-out (duration-300) after `reveal` ends, so the blur
+     fades with it instead of cutting off; false at rest, when no blur layer should exist. */
+  const [scrimBlur, setScrimBlur] = useState(false);
+  useEffect(() => {
+    if (reveal) {
+      setScrimBlur(true);
+      return;
+    }
+    const t = setTimeout(() => setScrimBlur(false), 320);
+    return () => clearTimeout(t);
+  }, [reveal]);
 
   // Notifies the sticky header to drop below the scrim while this control is
   // expanded, so nothing of the header shows through the scrim unblurred.
@@ -769,7 +780,11 @@ export function SearchControl({ className = '', align = 'center', stackedToggle 
       <div
         onClick={closeControl}
         aria-hidden={!reveal}
-        className={`fixed inset-0 backdrop-blur-md transition-opacity duration-300 ${
+        className={`fixed inset-0 transition-opacity duration-300 ${
+          // The blur only exists while the scrim is showing or fading out: a full-screen blur layer
+          // left on at rest costs paint time on every page that draws this control.
+          reveal || scrimBlur ? 'backdrop-blur-md' : ''
+        } ${
           pinned ? 'z-[65] bg-foreground/55' : 'z-30 bg-foreground/20'
         } ${reveal ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
       />

@@ -33,6 +33,10 @@
         {
           "key": "X-Frame-Options",
           "value": "SAMEORIGIN"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=()"
         }
       ]
     }
@@ -43,7 +47,7 @@
       "destination": "/api/$1"
     },
     {
-      "source": "/(.*)",
+      "source": "/((?:(?:accounts|act|all|bengali|biology|business-studies|ca|cat|cbse-ncert|cfa|chemistry|clat|commerce|commercial-studies|computer|drawing|economics|english|environmental-science|geography|gmat|hindi|history|icse|igcse|international-board|maths|nmat|physics|political-science|psychology|sat|science|social-studies|sociology|state-board)-tuition-teachers-in-(?:kolkata|alipore|baguihati|ballygunge|behala|bhowanipore|camac-street|dum-dum|elgin|garia|gariahat|howrah|jadavpur|kankurgachi|kasba|laketown|minto-park|nagarbazar|new-alipore|park-street|phoolbagan|salt-lake|sealdah|shyam-bazar|southern-avenue|tollygunge|ultadanga)|(?:about|account|auth|browse|contact|faq|help|liked-teachers|more|my-teachers|privacy-policy|recommend-teacher|schools|select-role|signup-success|subjects|submit-a-paper|teacher-dashboard|teacher-review|teacher-terms-agreement|terms-of-service|updates)|tuition-teachers/[^/]+(?:/whatsapp-click)?|teacher/[^/]+|school/[^/]+|blog(?:/[^/]+)?|join(?:/apply)?|past-papers(?:/[^/]+)?|checker(?:/practice|/help)?|hod(?:/pipeline)?|admin(?:/.*)?|games(?:/.*)?|dashboard/(?:student|guardian|teacher))/?)",
       "destination": "/app-shell.html"
     }
   ]

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, ChevronDown, MapPin, Wrench } from 'lucide-react';
 
 import { BentoPanel, BentoStack } from '@/components/layout/PageContainer';
@@ -14,6 +14,7 @@ import {
   AREA_LABEL, formatUpdateDate, visibleUpdates,
   type SiteUpdate, type UpdateArea, type UpdateFeature,
 } from '@/lib/site-updates';
+import { UPDATES_AREA_PARAM, areaFromParam, withAreaParam } from '@/lib/updates-area-param';
 import { cn } from '@/lib/utils';
 
 /* /updates: what changed on Shikshaq, newest first (owner, 30 Nov 2026).
@@ -114,7 +115,8 @@ export default function UpdatesPage() {
   const viewer = useUpdatesViewer();
   const all = useMemo(() => visibleUpdates(SITE_UPDATES, viewer), [viewer]);
   const areas = useMemo(() => [...new Set(all.map((u) => u.area))], [all]);
-  const [area, setArea] = useState<UpdateArea | 'all'>('all');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const area: UpdateArea | 'all' = areaFromParam(searchParams.get(UPDATES_AREA_PARAM), areas);
   const [shown, setShown] = useState(PAGE_SIZE);
 
   const list = area === 'all' ? all : all.filter((u) => u.area === area);
@@ -141,7 +143,7 @@ export default function UpdatesPage() {
                   key={a}
                   type="button"
                   aria-pressed={area === a}
-                  onClick={() => { setArea(a); setShown(PAGE_SIZE); }}
+                  onClick={() => { setSearchParams(withAreaParam(searchParams, a), { replace: true }); setShown(PAGE_SIZE); }}
                   className={cn(
                     'h-9 rounded-full px-4 text-[14px] font-semibold transition-colors',
                     area === a ? 'bg-foreground text-background' : 'bg-muted text-foreground hover:bg-muted/70',

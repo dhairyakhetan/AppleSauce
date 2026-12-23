@@ -25,6 +25,7 @@ import { formatDistanceToNow } from 'date-fns';
 import { timeWords } from '@/lib/history-labels';
 import { PREVIEW_TOOLS } from '@/lib/preview-tools';
 import { isDummyMode } from '@/lib/dummy-mode';
+import { readAllPages } from '@/lib/read-all-pages';
 import {
   CONTACTS_FAILED_WORDS,
   TEACHER_VIEWS,
@@ -103,13 +104,17 @@ export const realTeachersApi: TeachersAdminApi = {
      purpose). admin_teacher_contacts() still supplies Phone Number, Link and
      Email ID. */
   async list() {
-    const [rowsResult, { contacts, failed }] = await Promise.all([
-      (supabase.from('Shikshaqmine').select(SHIKSHAQMINE_ADMIN_COLUMNS) as any).order('Title', { ascending: true }),
+    // Read in pages: one request stops at 1,000 rows without saying so. id is the last sort key so pages never overlap.
+    const [data, { contacts, failed }] = await Promise.all([
+      readAllPages<Record<string, unknown>>((from, to) =>
+        (supabase.from('Shikshaqmine').select(SHIKSHAQMINE_ADMIN_COLUMNS) as any)
+          .order('Title', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to),
+      ),
       readContacts(),
     ]);
-    const { data, error } = rowsResult;
-    if (error) throw error;
-    return (data || []).map((row: Record<string, unknown>) => mergeContact(row, contacts, failed));
+    return data.map((row) => mergeContact(row, contacts, failed));
   },
   async fetchOne(id) {
     const [{ data, error }, { contacts, failed }] = await Promise.all([

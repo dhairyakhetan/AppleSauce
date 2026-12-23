@@ -8,6 +8,8 @@ import { getSubjectPalette } from "@/lib/subject-palette";
 import { IconDisc } from "@/components/ui/icon-disc";
 import { paperSourceName } from "@/lib/school-display";
 import { isComingSoon } from "@/lib/readable-papers";
+import { usePaperLinkState } from "@/lib/paper-back";
+import { countNoun } from "@/lib/count-noun";
 
 /* Redesign C3 (components.md §2).
 
@@ -42,6 +44,8 @@ export interface PaperSheetCardProps {
 function PaperSheetCard({ paper, locked = false, className }: PaperSheetCardProps) {
   const palette = getSubjectPalette(paper.subject);
   const navigate = useNavigate();
+  /* The page this card sits on, so the paper's back arrow can return here. */
+  const linkState = usePaperLinkState();
   const href = `/past-papers/${paper.id}`;
   const [leaving, setLeaving] = React.useState(false);
   const [justDownloaded, setJustDownloaded] = React.useState(false);
@@ -50,7 +54,7 @@ function PaperSheetCard({ paper, locked = false, className }: PaperSheetCardProp
      It is not a year, so it is not printed. */
   const year = Number.isFinite(paper.year) && paper.year > 0 ? paper.year : null;
   const source = paperSourceName(paper.school);
-  const under = [source, paper.questionCount ? `${paper.questionCount} question${paper.questionCount === 1 ? '' : 's'}` : null]
+  const under = [source, paper.questionCount ? countNoun(paper.questionCount, 'question') : null]
     .filter(Boolean)
     .join(' · ');
 
@@ -62,11 +66,11 @@ function PaperSheetCard({ paper, locked = false, className }: PaperSheetCardProp
      that message in a second place. */
   const openPaper = () => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      navigate(href);
+      navigate(href, { state: linkState });
       return;
     }
     setLeaving(true);
-    window.setTimeout(() => navigate(href), 150);
+    window.setTimeout(() => navigate(href, { state: linkState }), 150);
   };
 
   /* Download micro-interaction: icon swap on click. Shows checkmark briefly
@@ -187,6 +191,7 @@ function PaperSheetCard({ paper, locked = false, className }: PaperSheetCardProp
         >
           <Link
             to={href}
+            state={linkState}
             onClick={(e) => e.stopPropagation()}
             /* 32px painted, 44px hit box. C-013 spells out this exact remedy —
                keep the painted disc/pill size, widen the target with

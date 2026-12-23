@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { ThemeProvider, useTheme } from 'next-themes';
-import { THEME_COLOR, THEME_STORAGE_KEY, isStaffPath } from '@/lib/theme';
+import { THEME_COLOR, THEME_STORAGE_KEY, isLightForcedPath } from '@/lib/theme';
 
 /* The browser bar (the theme-color meta tags in index.html) follows the theme
    the page actually shows, so a visitor who picks Dark on a light phone does
@@ -45,7 +45,7 @@ export function AppThemeProvider({ children }: { children: ReactNode }) {
       enableColorScheme
       disableTransitionOnChange
       storageKey={THEME_STORAGE_KEY}
-      forcedTheme={isStaffPath(pathname) ? 'light' : undefined}
+      forcedTheme={isLightForcedPath(pathname) ? 'light' : undefined}
     >
       <ThemeColorSync />
       {children}

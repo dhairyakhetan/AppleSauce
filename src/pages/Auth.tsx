@@ -14,6 +14,9 @@ import { WhatsAppIcon } from '@/components/BrandIcons';
 import { getSubjectPalette } from '@/lib/subject-palette';
 import { readAuthIntent, clearAuthIntent, heroIntentFor } from '@/lib/auth-intent';
 import { resolveAuthHero } from '@/components/auth/AuthHero';
+import { InAppBrowserNote } from '@/components/auth/InAppBrowserNote';
+import { runningInAppBrowser } from '@/lib/in-app-browser';
+import { plainSignUpError } from '@/lib/signup-errors';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { useSiteCounts } from '@/hooks/useSiteCounts';
 
@@ -95,7 +98,9 @@ export default function Auth() {
   // full form directly under Google, matching its visual weight. Google is
   // now the sole primary CTA (bug 1) and email sign-in is a de-emphasized
   // entry point below it — the form only mounts once this is toggled on.
-  const [showEmailForm, setShowEmailForm] = useState(false);
+  // Inside Instagram or Facebook's own browser Google turns sign-in away, so email comes first and is already open there.
+  const [inAppBrowser] = useState(runningInAppBrowser);
+  const [showEmailForm, setShowEmailForm] = useState(inAppBrowser);
   const [processingOAuth, setProcessingOAuth] = useState(false);
   // After sign-in the profile could not be read (a bad connection). That is not "no role yet": say so, with a retry,
   // and never send the person to the role chooser, where a teacher could answer it and lose the teacher role.
@@ -306,7 +311,7 @@ export default function Auth() {
         if (error.message.includes('already exists') || error.message.includes('already registered')) {
           setErrors({ email: 'An account with this email already exists. Please sign in or use a different email.' });
         } else {
-          toast.error(error.message || 'Failed to create account. Please try again.');
+          toast.error(plainSignUpError({ message: error.message }));
         }
         setLoading(false);
       } else {
@@ -317,7 +322,8 @@ export default function Auth() {
         setLoading(false);
       }
     } catch (error: any) {
-      toast.error('Something went wrong. Please try again.');
+      // A thrown error is usually a lost connection; plainSignUpError says so, and is plain for anything else.
+      toast.error(plainSignUpError({ message: error?.message }));
       setLoading(false);
     }
   };
@@ -538,6 +544,16 @@ export default function Auth() {
   /* AU-004a variant A takes the real published paper count for its third
      pill. Variant F's counts are deliberately not passed — see AuthHero. */
   const hero = resolveAuthHero(authIntent, { papers: paperCount });
+  const googleButton = (
+    <button
+      type="button"
+      onClick={handleGoogleSignIn}
+      className="shikshaq-tap flex min-h-[54px] w-full items-center justify-center gap-[10px] rounded-[18px] bg-background text-[15px] font-bold text-foreground transition-transform duration-150 hover:-translate-y-0.5 active:scale-press-card"
+    >
+      <GoogleIcon size={20} />
+      Continue with Google
+    </button>
+  );
 
   return (
     <div className="flex min-h-screen flex-col bg-background max-lg:h-[100dvh] max-lg:overflow-hidden lg:h-screen lg:overflow-hidden">
@@ -658,16 +674,11 @@ export default function Auth() {
                 h1/sentence; email sign-in is a small link beneath it (see
                 showEmailForm), and switching sign-in/create-account is a
                 small inline link near the email form's submit button. */}
-            {!showResetPassword && (
+            {inAppBrowser && !showResetPassword && <InAppBrowserNote />}
+
+            {!showResetPassword && !inAppBrowser && (
               <div className="flex flex-col gap-[10px]">
-                <button
-                  type="button"
-                  onClick={handleGoogleSignIn}
-                  className="shikshaq-tap flex min-h-[54px] w-full items-center justify-center gap-[10px] rounded-[18px] bg-background text-[15px] font-bold text-foreground transition-transform duration-150 hover:-translate-y-0.5 active:scale-press-card"
-                >
-                  <GoogleIcon size={20} />
-                  Continue with Google
-                </button>
+                {googleButton}
                 {!showForgotPassword && (
                   <button
                     type="button"
@@ -732,6 +743,8 @@ export default function Auth() {
                  password?") has been used; see showEmailForm above. */
               <form
                 onSubmit={(e) => {
+                  // Enter in the forgot-password box sends the reset email, as its own button does.
+                  if (showForgotPassword) return handleForgotPassword(e);
                   if (magicLinkMode) {
                     e.preventDefault();
                     handleMagicLink();
@@ -989,6 +1002,14 @@ export default function Auth() {
                   {isLogin ? 'Create an account' : 'Sign in'}
                 </button>
               </p>
+            )}
+
+            {/* In an app's built-in browser the email form comes first; Google stays, last, in case the guess was wrong. */}
+            {inAppBrowser && !showResetPassword && !showForgotPassword && (
+              <div className="flex flex-col gap-2">
+                <p className="text-center text-[13px] text-background/60">Or try Google here anyway</p>
+                {googleButton}
+              </div>
             )}
 
             {/* Handoff AU-007 (new): names what signing in actually unlocks —

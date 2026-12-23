@@ -9,7 +9,8 @@ vi.mock('@/integrations/supabase/client', () => ({
 import { PaperSheet } from '@/components/hod/PaperSheet';
 import { PaperRowEditor, rowKindWords } from '@/components/hod/PaperRowEditor';
 import { createFakeHodApi } from '@/dummy/hod-fake-api';
-import { normalisePreview, normalisePreviewQuestion } from '@/lib/hod-publish';
+import { buildRowChanges, normalisePreview, normalisePreviewQuestion } from '@/lib/hod-publish';
+import { toEditable } from '@/lib/option-editing';
 
 /* Owner, 25 Nov 2026: every line of the paper must be editable before it goes live: headings, instruction lines,
    the general instructions and each question's own instructions and heading. Rendered to markup (node, no DOM). */
@@ -195,6 +196,24 @@ describe('PaperRowEditor', () => {
     );
     expect(out).toContain('data-testid="row-live-note"');
     expect(out).toContain('Saving shows these words on the live site as the heading.');
+  });
+
+  it('a question whose lines are all options (no words) can still be saved; one with nothing at all cannot', () => {
+    const saveDisabled = (out: string) => /<button[^>]*disabled=""[^>]*>Save<\/button>/.test(out);
+    const optionsOnly = html(row({ body: '', options: ['alpha', 'beta'] }));
+    expect(saveDisabled(optionsOnly)).toBe(false);
+    expect(optionsOnly).toContain('>Save</button>');
+    const nothing = html(row({ body: '', options: [] }));
+    expect(saveDisabled(nothing)).toBe(true);
+    // A question with words is saveable as before.
+    expect(saveDisabled(html(row({ body: 'Words', options: ['a'] })))).toBe(false);
+  });
+
+  it('changing only the options of such a question builds a change with the options and nothing else', () => {
+    const r = row({ body: '', options: ['alpha', 'beta'] });
+    const edited = toEditable(r.options_raw).map((o, i) => (i === 1 ? { ...o, text: 'BETA' } : o));
+    const out = buildRowChanges({ ...r, options: r.options_raw }, { body: '', number: '', marks: '', instructions: '', sectionLabel: '', options: edited });
+    expect(out).toEqual({ changes: { options: ['alpha', 'BETA'] } });
   });
 
   it('names each kind of line in plain words', () => {

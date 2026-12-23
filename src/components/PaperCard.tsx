@@ -1,4 +1,6 @@
 import { Link } from 'react-router-dom';
+import { usePaperLinkState } from '@/lib/paper-back';
+import { countNoun } from '@/lib/count-noun';
 import { examLabel } from '@/lib/paper-cover-mapping';
 import { HelpCircle, Award } from 'lucide-react';
 import { getSubjectPalette } from '@/lib/subject-palette';
@@ -45,6 +47,7 @@ interface PaperCardProps {
  * is the one sanctioned inline-style exception.
  */
 export function PaperCard({ paper, variant = 'result', sticker }: PaperCardProps) {
+  const linkState = usePaperLinkState();
   const colors = getSubjectPalette(paper.subject);
   const isCompact = variant === 'compact';
   const isRecent = variant === 'recent';
@@ -54,7 +57,7 @@ export function PaperCard({ paper, variant = 'result', sticker }: PaperCardProps
 
   const stats = isResult
     ? [
-        paper.question_count ? { icon: HelpCircle, label: `${paper.question_count} questions` } : null,
+        paper.question_count ? { icon: HelpCircle, label: countNoun(paper.question_count, 'question') } : null,
         paper.total_marks ? { icon: Award, label: `${paper.total_marks} marks` } : null,
       ].filter((s): s is { icon: typeof HelpCircle; label: string } => s !== null)
     : [];
@@ -62,6 +65,7 @@ export function PaperCard({ paper, variant = 'result', sticker }: PaperCardProps
   return (
     <Link
       to={`/past-papers/${paper.id}`}
+      state={linkState}
       className={`shikshaq-paper-card relative flex h-full flex-col rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
         isCompact ? 'p-4' : 'p-4 sm:p-6'
       }`}

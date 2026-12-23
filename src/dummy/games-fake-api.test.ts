@@ -334,6 +334,26 @@ describe('the dummy games database', () => {
     expect(await api.keepClaims()).toEqual([]);
   });
 
+  it('a page left open is renewed for 3 hours in all, as in the database: after that renewing stops', async () => {
+    const api = createFakeGamesApi(false, true);
+    api.setRole('admin');
+    const got = await api.claimBatches({ board: 'ISC', grade: 12, subjects: ['Physics'] }, 1);
+    expect(got.claimed).toHaveLength(1);
+    api.ageHoldsTaken(2 * 3_600_000);
+    expect(await api.keepClaims()).toEqual(got.claimed);
+    api.ageHoldsTaken(2 * 3_600_000);
+    expect(await api.keepClaims()).toEqual([]);
+  });
+
+  it('the Skip and Edit buttons hide when the database has not had their SQL (the probes can be switched)', async () => {
+    const api = createFakeGamesApi(false, true);
+    expect([await api.hasSkip(), await api.hasEdit()]).toEqual([true, true]);
+    api.setHas({ edit: false });
+    expect([await api.hasSkip(), await api.hasEdit()]).toEqual([true, false]);
+    api.setHas({ skip: false });
+    expect([await api.hasSkip(), await api.hasEdit()]).toEqual([false, false]);
+  });
+
   it('the team page numbers: HoDs and admins see what each person approved and rejected, last 7 days and all time; members do not', async () => {
     const api = createFakeGamesApi(false, true);
     api.setRole('member');

@@ -10,15 +10,13 @@ import { PreFooter, preFooterFor, type PreFooterVariant, type B2Counts } from '@
 import { isChromelessLocation, isFooterlessPath } from '@/lib/chromeless-routes';
 
 /* Footer is always below the fold (it is, by definition, the LAST thing on
-   every page) and its own `sanitize()` helper pulls in DOMPurify (~23KB) at
-   module scope -- but AppShell used to import it eagerly, which put that
-   whole dependency into the SAME static graph every route's entry HTML
-   preloads before its own page code, on a component nothing above the fold
-   ever needs. Lazy here costs nothing visible: `fallback={null}` renders
-   nothing while the chunk loads, exactly like the floating overlays in
-   App.tsx (Chatbot/ProductTourHost) that already use the same pattern, and
-   the footer fills in a moment later, below whatever the visitor is looking
-   at. */
+   every page), so AppShell loads it lazily rather than putting it in the static
+   graph every route's entry HTML preloads. `fallback={null}` renders nothing
+   while the chunk loads, exactly like the floating overlays in App.tsx
+   (ProductTourHost and friends) that already use the same pattern, and the
+   footer fills in a moment later, below whatever the visitor is looking at.
+   Its HTML cleaner (DOMPurify) is itself loaded only when some footer text has
+   markup to clean (components/SafeHtml.tsx). */
 const Footer = lazy(() => import('@/components/Footer').then((m) => ({ default: m.Footer })));
 
 /* AppShell — the single place shell config for every route is decided.

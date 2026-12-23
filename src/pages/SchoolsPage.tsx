@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, School, Search } from 'lucide-react';
 
-import { supabase } from '@/integrations/supabase/client';
+import { loadSubmittedPapersOrNone } from '@/lib/submitted-papers';
 import { schoolSlug } from '@/lib/school-slug';
 import { displaySchool, isRealSchoolLabel, schoolSearchTerms } from '@/lib/school-display';
 import { ROUTE_META } from '@/content/route-meta';
@@ -61,14 +61,19 @@ export default function SchoolsPage() {
     queryFn: async () => {
       /* Two sources, one index. The table was the only one wired in, so
          every school that exists solely in the question bank was missing
-         from the page that claims to list them all. A bank failure must not
-         empty the index, and vice versa — each is caught on its own and the
-         query only fails if neither source answered. */
-      const [dbResult, bank] = await Promise.all([
-        supabase.from('papers').select('school,board').eq('is_published', true),
-        loadPaperIndex().catch(() => [] as BankPaper[]),
+         from the page that claims to list them all. The submitted-papers list
+         (shared with the rest of the site, empty today) can only come back
+         empty, never fail. When the bank fails and that list is empty there is
+         nothing to show, and that is an error with a retry, not "no papers". */
+      let bankFailed = false;
+      const [submitted, bank] = await Promise.all([
+        loadSubmittedPapersOrNone(),
+        loadPaperIndex().catch(() => {
+          bankFailed = true;
+          return [] as BankPaper[];
+        }),
       ]);
-      if (dbResult.error && bank.length === 0) throw dbResult.error;
+      if (bankFailed && submitted.length === 0) throw new Error('bank papers did not load');
 
       /* Keyed on the DISPLAY LABEL (school-display.ts), not on the raw name
          or its slug: several raw spellings/abbreviations can share one label
@@ -94,7 +99,7 @@ export default function SchoolsPage() {
         bySchool.set(label, entry);
       };
 
-      (dbResult.data || []).forEach((p) => add(p.school, p.board));
+      submitted.forEach((p) => add(p.school, p.board));
       schoolsOfPapers(bank).forEach((school) => {
         school.papers.forEach((paper) => add(school.name, paper.board, isComingSoon(paper)));
       });
@@ -192,7 +197,7 @@ export default function SchoolsPage() {
               <p role="status" className={shownSchools.length === 0 ? 'py-6 text-[15px] text-warm-prose' : 'sr-only'}>
                 {shownSchools.length === 0
                   ? `No school matches "${find.trim()}". Try a shorter part of its name.`
-                  : needle ? `${shownSchools.length} schools match` : ''}
+                  : needle ? `${shownSchools.length} ${shownSchools.length === 1 ? 'school matches' : 'schools match'}` : ''}
               </p>
               <div className="stagger-children grid grid-cols-1 gap-2 lg:grid-cols-2 lg:gap-[10px]">
                 {shownSchools.map(({ slug, school, board, count, otherBoardCount, comingSoon }) => {

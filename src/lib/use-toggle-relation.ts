@@ -44,6 +44,20 @@ export function setCachedIds(cacheKey: string, ids: Set<string>) {
   setCache(cacheKey, Array.from(ids), CACHE_TTL.RELATION_IDS);
 }
 
+/** A press the person made: the id, whether it is now on, and which change number it was. */
+export type Press = { on: boolean; gen: number };
+
+/** Pure: the server's answer with every press made AFTER the request was sent (change number above `sentAtGen`) laid back over it. */
+export function overlayPresses(server: ReadonlySet<string>, pressed: ReadonlyMap<string, Press>, sentAtGen: number): Set<string> {
+  const out = new Set(server);
+  pressed.forEach(({ on, gen }, id) => {
+    if (gen <= sentAtGen) return;
+    if (on) out.add(id);
+    else out.delete(id);
+  });
+  return out;
+}
+
 // --- Shared focus bus -------------------------------------------------------
 // Previously two of the three providers each registered their own
 // `window.addEventListener('focus', ...)`, so a single tab refocus fired two
@@ -117,9 +131,29 @@ export interface UseToggleRelationResult {
 export function useToggleRelation(opts: UseToggleRelationOptions): UseToggleRelationResult {
   const { table, ownerColumn, targetColumn, userId, cacheKeyPrefix, messages, guard, handlePermissionDenied } = opts;
 
-  const [ids, setIds] = useState<Set<string>>(new Set());
+  const [ids, setRawIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const idsRef = useRef(ids);
+  /* Every press is numbered, and what it changed is remembered. A load that was
+     sent before a press and answers after it is older than that press, so the
+     press is laid back over the answer (a heart pressed while the first load
+     was on its way used to flip back to what the load said). */
+  const changeGenRef = useRef(0);
+  const pressedRef = useRef(new Map<string, Press>());
+  const setIds = useCallback((updater: Set<string> | ((prev: Set<string>) => Set<string>)) => {
+    changeGenRef.current += 1;
+    const gen = changeGenRef.current;
+    setRawIds((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      next.forEach((id) => {
+        if (!prev.has(id)) pressedRef.current.set(id, { on: true, gen });
+      });
+      prev.forEach((id) => {
+        if (!next.has(id)) pressedRef.current.set(id, { on: false, gen });
+      });
+      return next;
+    });
+  }, []);
   const failedToastRef = useRef(false);
   idsRef.current = ids;
 
@@ -128,15 +162,16 @@ export function useToggleRelation(opts: UseToggleRelationOptions): UseToggleRela
   const load = useCallback(
     async (forceRefresh = false) => {
       if (!userId) {
-        setIds(new Set());
+        setRawIds(new Set());
         setLoading(false);
         return;
       }
 
       const key = cacheKey(userId);
+      const sentAtGen = changeGenRef.current;
       const cached = forceRefresh ? null : getCachedIds(key);
       if (cached) {
-        setIds(cached);
+        setRawIds(cached);
         setLoading(false);
       }
 
@@ -154,12 +189,12 @@ export function useToggleRelation(opts: UseToggleRelationOptions): UseToggleRela
           }
 
           if (isMissingTableError(error)) {
-            setIds(new Set());
+            setRawIds(new Set());
             setLoading(false);
             return;
           }
           if (handlePermissionDenied && isPermissionError(error)) {
-            setIds(new Set());
+            setRawIds(new Set());
             setLoading(false);
             return;
           }
@@ -168,12 +203,14 @@ export function useToggleRelation(opts: UseToggleRelationOptions): UseToggleRela
         }
 
         const newIds = new Set<string>((data ?? []).map((row: any) => row[targetColumn]).filter(Boolean));
-        setIds(newIds);
-        setCachedIds(key, newIds);
+        // A press made after this was sent is newer than this answer: it wins.
+        const merged = overlayPresses(newIds, pressedRef.current, sentAtGen);
+        setRawIds(merged);
+        setCachedIds(key, merged);
       } catch (error) {
         if (import.meta.env.DEV) console.error(`Error fetching ${table}:`, error);
         if (!cached) {
-          setIds(new Set());
+          setRawIds(new Set());
           // An empty set reads as "you have saved nothing". Say it is a failed load instead, once.
           if (!failedToastRef.current) {
             failedToastRef.current = true;
@@ -285,16 +322,15 @@ export function useToggleRelation(opts: UseToggleRelationOptions): UseToggleRela
           const { error } = await (supabase as any).from(table).insert({ [ownerColumn]: userId, [targetColumn]: targetId });
 
           if (error) {
-            revert();
             if (import.meta.env.DEV) console.error(`Error toggling ${table} (insert):`, error);
 
             if (isDuplicateError(error)) {
-              // Matches original behaviour exactly: local state is still
-              // reverted above (like any other error), but the call is
-              // reported as successful since the row already exists server-side.
+              // The row already exists server-side, so the control stays ON.
+              // Reverting here turned the heart off while the row was still there.
               if (messages.duplicateSuccess) toast.error(messages.duplicateSuccess);
               return true;
             }
+            revert();
             if (isMissingTableError(error)) {
               toast.error(messages.tableMissing ?? `Table not found. Check if ${table} exists in Supabase.`);
               return currentlyRelated;
@@ -321,7 +357,7 @@ export function useToggleRelation(opts: UseToggleRelationOptions): UseToggleRela
         return currentlyRelated;
       }
     },
-    [userId, table, ownerColumn, targetColumn, cacheKey, guard, isRelated, messages]
+    [userId, table, ownerColumn, targetColumn, cacheKey, guard, isRelated, messages, setIds]
   );
 
   /* Keep the ref pointing at the latest toggle so a Retry pressed on an old

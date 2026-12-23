@@ -3,6 +3,30 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-183",
+    pr: 183,
+    date: "2026-12-23",
+    title: "A quicker, steadier Shikshaq",
+    summary: "Pages open faster on slow phones, lists stay where you left them, and forms keep what you typed.",
+    area: "site",
+    audience: "everyone",
+    features: [],
+    fixes: [
+      "On a slow phone, a page used to start as plain bare text and then go blank for a moment. Now it looks like Shikshaq from the first second, and most pages open one to two seconds sooner.",
+      "The class size filter used to show no teachers. Now it works.",
+      "Going back from a teacher used to lose your place in the list. Now your filters and your place are kept.",
+      "Teachers who are not taking new students used to appear in lists and totals. Now they are left out, and their own page says so and offers similar teachers.",
+      "Going back from a past paper used to shorten the list to the start. Now it stays as long as you made it.",
+      "Long maths formulas used to run off the side of a phone. Now they wrap or slide.",
+      "When a list could not load, some pages used to keep showing grey boxes. Now they say so, with a button to try again.",
+      "The Contact, Join and Submit a paper forms used to lose your words if you left the page. Now they are kept.",
+      "Signing in with Google from inside Instagram or Facebook used to fail without a reason. Now the page tells you how to open Shikshaq in your normal browser.",
+      "For checkers: words typed on a question used to be lost when the tab was closed. Now they are kept for a week on that device.",
+      "For checkers: your list of papers used to take a while to appear. Now it opens much faster.",
+      "For HODs: a question that has only answer options could not be saved. Now it can.",
+    ],
+  },
+  {
     id: "pr-182",
     pr: 182,
     date: "2026-12-23",
