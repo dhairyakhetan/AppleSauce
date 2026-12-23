@@ -337,7 +337,7 @@ export default function TeacherDashboard() {
   }, [user, loading, authProfileQuery.data, navigate]);
 
   // Real "Upvotes"/"Reviews" stat-card counts, plus the reviews list itself,
-  // as one query: teacher_upvotes/teacher_comments both key off
+  // as one query: teacher_upvote_stats/teacher_comments both key off
   // teachers_list.id (not the Shikshaqmine row), so this looks that id up by
   // slug first, then reads counts and the review rows off it. Was two
   // separate effects (fetchCounts calling fetchReviewsList inline) plus a
@@ -356,8 +356,9 @@ export default function TeacherDashboard() {
 
       if (!listRow) return { upvoteCount: null, reviewCount: null, reviews: [] as ReviewCardData[] };
 
-      const [{ count: upvotes }, { count: reviewsCount }] = await Promise.all([
-        supabase.from('teacher_upvotes').select('id', { count: 'exact', head: true }).eq('teacher_id', listRow.id),
+      // The total only. Who liked whom is private, so a teacher cannot read the list itself.
+      const [{ data: upvoteRow, error: upvoteError }, { count: reviewsCount }] = await Promise.all([
+        supabase.from('teacher_upvote_stats').select('upvote_count').eq('teacher_id', listRow.id).maybeSingle(),
         supabase.from('teacher_comments').select('id', { count: 'exact', head: true }).eq('teacher_id', listRow.id).eq('approved', true),
       ]);
 
@@ -417,7 +418,7 @@ export default function TeacherDashboard() {
         };
       });
 
-      return { upvoteCount: upvotes ?? 0, reviewCount: reviewsCount ?? 0, reviews: cards };
+      return { upvoteCount: upvoteError ? null : upvoteRow?.upvote_count ?? 0, reviewCount: reviewsCount ?? 0, reviews: cards };
     },
     enabled: !!teacherData?.Slug,
   });

@@ -3,6 +3,20 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-179",
+    pr: 179,
+    date: "2026-12-23",
+    title: "Your likes and your teachers stay private",
+    summary: "Other people cannot see which teachers you like or study with. The number of likes on each teacher stays the same.",
+    area: "teachers",
+    audience: "everyone",
+    features: [],
+    fixes: [
+      "Teachers you like: other visitors see only the total for each teacher, never the names behind it.",
+      "My Teachers: the teachers you add there are for you, and other visitors cannot see them.",
+    ],
+  },
+  {
     id: "pr-178",
     pr: 178,
     date: "2026-12-22",
