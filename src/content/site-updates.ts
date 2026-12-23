@@ -3,6 +3,20 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-182",
+    pr: 182,
+    date: "2026-12-23",
+    title: "The HOD desk opens faster",
+    summary: "The numbers on the tabs, the Ready to go live list and the progress trail no longer keep you waiting.",
+    area: "hod",
+    audience: "hod",
+    features: [],
+    fixes: [
+      "The numbers on the HOD desk tabs used to take 6 to 15 seconds to appear. Now they take about 2 seconds after a quiet spell, and well under a second when the desk is in use.",
+      "The Ready to go live list used to take 7 to 10 seconds, because every paper's checks ran twice. Now each check runs once and the list takes about a second at most.",
+    ],
+  },
+  {
     id: "pr-181",
     pr: 181,
     date: "2026-12-23",
