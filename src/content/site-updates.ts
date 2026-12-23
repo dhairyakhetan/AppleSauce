@@ -3,6 +3,19 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-181",
+    pr: 181,
+    date: "2026-12-23",
+    title: "Question counts in search results are up to date again",
+    summary: "The copy of each paper page made for search engines now carries the number of questions you can read.",
+    area: "papers",
+    audience: "team",
+    features: [],
+    fixes: [
+      "Building the website used to give up on counting questions when the database had been quiet, so 28 papers showed search engines a number that was too high. Now the count is quick every time.",
+    ],
+  },
+  {
     id: "pr-180",
     pr: 180,
     date: "2026-12-23",

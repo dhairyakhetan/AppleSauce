@@ -3,9 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { read } from './handout-speed-harness';
 
-/* 20261223100000_paper_counts_faster.sql. The function has two paths (one paper, all papers) that must never disagree, so
+/* 20261223110000_paper_counts_cold.sql (first written in 20261223100000_paper_counts_faster.sql). The function has two paths (one paper, all papers) that must never disagree, so
    both run here on an in-memory database full of awkward papers and are compared with a plain count written below. */
-const MIGRATION = 'supabase/migrations/20261223100000_paper_counts_faster.sql';
+const MIGRATION = 'supabase/migrations/20261223110000_paper_counts_cold.sql';
 const FLAGS = ['figure_missing', 'ocr_junk'];
 
 type Rec = { status: string; flags: string[]; aside: boolean; age: number; kind: string };
@@ -97,6 +97,20 @@ describe('how many questions a paper says it has', () => {
       expect(await ask(p.id), p.id).toEqual(p.live ? [{ paper_id: p.id, visible: all.get(p.id) }] : []);
     }
     expect(await ask('no-such-paper')).toEqual([]);
+  });
+
+  /* The count runs cold in every build. Without the small index it opens thousands of pages and passes the 3 second
+     limit, and nothing else fails, so the plan itself is checked here. */
+  it('finds the held questions through the small index, not by reading the whole table', async () => {
+    const sql = read(MIGRATION);
+    const flagged = sql.slice(sql.indexOf('with flagged as materialized (') + 30, sql.indexOf('), held as'));
+    await db.exec(`
+      insert into public.audit_questions (live_bank_question_id, kind, status, flag_reasons, updated_at)
+      select 'x' || i, 'question', 'passed', '{}', now() from generate_series(1, 20000) i;
+      analyze public.audit_questions;`);
+    const plan = (await db.query<{ 'QUERY PLAN': string }>(`explain ${flagged}`)).rows.map((row) => row['QUERY PLAN']).join('\n');
+    expect(plan).toContain('audit_questions_live_flagged_idx');
+    expect(plan).not.toContain('Seq Scan');
   });
 
   it('keeps the door as it was: definer, pinned search path, closed by name, then opened to readers', () => {
