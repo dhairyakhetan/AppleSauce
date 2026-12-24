@@ -6,6 +6,7 @@ import {
   extractTextFilters,
   filtersEqual,
   filtersToParams,
+  leftoverQueryText,
   mergeTextAndPicked,
   parseFilterParams,
   resolveTeacherRequest,
@@ -143,5 +144,37 @@ describe('the request key: the same ask is the same key', () => {
 
   it('text read against the subject list is asked again when the list arrives', () => {
     expect(key('q=maths', [])).not.toBe(key('q=maths', subjects));
+  });
+});
+
+describe('leftoverQueryText: words that became filters do not stay behind', () => {
+  const all = [...subjects, { name: 'English', slug: 'english' }, { name: 'Science', slug: 'science' }, { name: 'Commerce', slug: 'commerce' }];
+  const rest = (q: string) => leftoverQueryText(q, extractTextFilters(q, all), all);
+
+  it.each([
+    'online maths',
+    'offline classes',
+    'solo maths',
+    'group maths',
+    '2nd language',
+    'third language tutor',
+    'competitive exams',
+    'humanities',
+    'literature',
+    'science class 8',
+    'commerce',
+    'sst',
+    'maths coaching classes',
+    'phyics online',
+  ])('"%s" leaves nothing that would hand the chip straight back', (q) => {
+    expect(textHasFilters(extractTextFilters(rest(q), all))).toBe(false);
+    expect(rest(q)).toBe('');
+  });
+
+  it("keeps a teacher's name", () => {
+    expect(rest('online maths sharma')).toBe('sharma');
+    expect(rest('Aparna Sen 2nd language')).toBe('aparna sen');
+    // The words only go when the text really was read as filters.
+    expect(leftoverQueryText('groupta', {}, all)).toBe('groupta');
   });
 });

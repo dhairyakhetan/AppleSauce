@@ -1,6 +1,8 @@
 import { useRef } from 'react';
 import { useLocation, useSearchParams, Navigate } from 'react-router-dom';
 import Browse from './Browse';
+// eslint-disable-next-line react-refresh/only-export-components
+export { firstReads } from './Browse';
 import { BOARD_PATH_TO_FILTER } from '@/utils/boardMapping';
 import { BOARD_CONTENT } from '@/content/subject-seo';
 
@@ -26,6 +28,17 @@ const BOARD_SEO: Record<string, { title: string; description: string }> = {
     description: 'Find West Bengal State Board tuition teachers in Kolkata for Secondary and Higher Secondary. Connect directly for free on Shikshaq.',
   },
 };
+
+/** The address this page really shows: the bare one with its own filter added. Null when that is already there.
+ *  lib/first-page.ts asks for it too, before the first draw of a visit. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function firstAddress(pathname: string, search: string): string | null {
+  const filter = BOARD_PATH_TO_FILTER[pathname];
+  const params = new URLSearchParams(search);
+  if (!filter || params.has('filter_boards')) return null;
+  params.set('filter_boards', filter);
+  return `${pathname}?${params.toString()}`;
+}
 
 export default function BoardPage() {
   const location = useLocation();
@@ -65,12 +78,10 @@ export default function BoardPage() {
     return <Navigate to="/all-tuition-teachers-in-kolkata" replace />;
   }
 
-  if (!filterBoardsExists) {
-    const newSearchParams = new URLSearchParams(searchParams);
-    newSearchParams.set('filter_boards', filterValue);
-    const newUrl = `${pathname}?${newSearchParams.toString()}`;
+  const address = firstAddress(pathname, location.search);
+  if (address) {
     hasSetInitialFilterRef.current = true;
-    return <Navigate to={newUrl} replace />;
+    return <Navigate to={address} replace />;
   }
 
   if (!hasSetInitialFilterRef.current) {

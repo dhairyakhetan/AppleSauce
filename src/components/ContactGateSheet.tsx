@@ -6,6 +6,7 @@ import { StripePlaceholder } from "@/components/ui/stripe-placeholder";
 import { validateImageSrc } from "@/utils/imageSanitizer";
 import { useAuth } from "@/lib/auth-context";
 import { saveAuthRedirect } from "@/utils/authRedirect";
+import { runningInAppBrowser } from "@/lib/in-app-browser";
 
 /* pages.md §9 "WhatsApp gate" + design.md §3 — "WhatsApp tap (signed out):
    soft sheet slides up — never a route change; after auth, continue straight
@@ -95,6 +96,8 @@ export function ContactGateSheet({
   const location = useLocation();
   const { signInWithGoogle } = useAuth();
   const [googleBusy, setGoogleBusy] = React.useState(false);
+  // Google turns sign-in away inside Instagram's and Facebook's own browsers: there, go to the sign-in page, which says so.
+  const inApp = runningInAppBrowser();
 
   const firstName = teacherName ? teacherName.trim().split(/\s+/)[0] : null;
   const safeImage = teacherImageUrl ? validateImageSrc(teacherImageUrl) : null;
@@ -147,25 +150,27 @@ export function ContactGateSheet({
           {gateHeading(intent, firstName)}
         </SheetTitle>
         <SheetDescription className="mt-2.5 text-[15px] leading-[1.55] text-warm-prose">
-          One tap with Google. We&rsquo;ll take you straight to {intent === 'review' ? 'the review form' : intent === 'save' ? 'your shortlist' : 'the chat'}.
+          {inApp ? 'It takes a minute.' : 'One tap with Google.'} We&rsquo;ll take you straight to {intent === 'review' ? 'the review form' : intent === 'save' ? 'your shortlist' : 'the chat'}.
         </SheetDescription>
 
         <button
           type="button"
           disabled={googleBusy}
-          onClick={handleGoogle}
+          onClick={inApp ? handleSignIn : handleGoogle}
           className="mt-5 flex h-14 w-full items-center justify-center gap-2.5 rounded-[18px] bg-panel text-[16px] font-extrabold text-background transition-transform duration-tap active:scale-press-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-disabled"
         >
-          <GoogleIcon size={20} />
-          {googleBusy ? 'Signing in…' : 'Continue with Google'}
+          {inApp ? null : <GoogleIcon size={20} />}
+          {inApp ? 'Continue to sign in' : googleBusy ? 'Signing in…' : 'Continue with Google'}
         </button>
-        <button
-          type="button"
-          onClick={handleSignIn}
-          className="mt-2 flex h-11 w-full items-center justify-center rounded-[14px] text-[14px] font-semibold text-warm-prose focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        >
-          Other ways to sign in
-        </button>
+        {inApp ? null : (
+          <button
+            type="button"
+            onClick={handleSignIn}
+            className="mt-2 flex h-11 w-full items-center justify-center rounded-[14px] text-[14px] font-semibold text-warm-prose focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            Other ways to sign in
+          </button>
+        )}
         <p className="mt-1.5 text-center text-[12px] text-warm-label">Free. We never take a commission.</p>
       </SheetContent>
     </Sheet>

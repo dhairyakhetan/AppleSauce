@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { BodyEditor } from '@/components/checker/BodyEditor';
 import { OptionsEditor } from '@/components/checker/OptionsEditor';
+import { useDiscardGuard } from '@/components/hod/HodConfirm';
 import { quietButton } from '@/components/hod/HodShared';
 import { actionToneClass } from '@/lib/checker-button-styles';
 import { marksTextInvalid } from '@/lib/hod-desk';
@@ -51,6 +52,8 @@ export function QuestionFixForm({
   // Words OR at least one option / sub-part: a question like "Make sentences with: a) ... d) ..." keeps its lines as
   // options and has an empty body, and must still be saveable (owner, 4 Dec 2026: "I can't edit the options").
   const nothingToSave = !body.trim() && opts.length === 0;
+  const draft = buildQuestionChanges(target, { body, number, marks, options: opts });
+  const { cancel, discardDialog } = useDiscardGuard('error' in draft || Object.keys(draft.changes).length > 0, onCancel);
 
   function build(then: (changes: Record<string, unknown>) => void) {
     const built = buildQuestionChanges(target, { body, number, marks, options: opts });
@@ -127,10 +130,11 @@ export function QuestionFixForm({
             {secondary.label}
           </button>
         ) : null}
-        <button type="button" className={quietButton} disabled={busy} onClick={onCancel}>
+        <button type="button" className={quietButton} disabled={busy} onClick={cancel}>
           Cancel
         </button>
       </div>
+      {discardDialog}
     </div>
   );
 }

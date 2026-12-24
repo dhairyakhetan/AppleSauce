@@ -3,7 +3,7 @@ import type Fuse from 'fuse.js';
 import { supabase } from '@/integrations/supabase/client';
 import { pageAllTeachers } from '@/lib/teachers';
 import { loadPausedSlugs, withoutPaused } from '@/lib/paused-teachers';
-import { loadSubmittedPapers } from '@/lib/submitted-papers';
+import { loadSubmittedPapers, type SubmittedPaper } from '@/lib/submitted-papers';
 import { loadPaperIndex, hasYear } from '@/lib/question-bank';
 import { bankSubjectToSite } from '@/lib/subject-vocabulary';
 import { parsePaperQuery, paperQueryHasFacets, paperMatchesParsedQuery } from '@/lib/paper-query';
@@ -81,6 +81,10 @@ const PAPER_INDEX_LIMIT = 500;
    teachers do not stay in the search for the whole visit. */
 let pauseKnown = true;
 
+/* The same for the submitted papers: false while they could not be read. A failed read of that short list must not take
+   teacher search away with it, and must not stand as "there are none" for the rest of the visit either. */
+let submittedKnown = true;
+
 async function loadIndex(): Promise<void> {
   const [teachersPaged, submittedRows, bankRes] = await Promise.all([
     pageAllTeachers({
@@ -89,9 +93,9 @@ async function loadIndex(): Promise<void> {
       maxPages: TEACHER_INDEX_PAGES,
     }),
     /* The submitted `papers` list is one shared read (lib/submitted-papers.ts, no file_url: the
-       column is closed to signed-out visitors and naming it fails the whole request). It rejects
-       when it fails, so a failure is a failed index, never an index with no papers in it. */
-    loadSubmittedPapers(),
+       column is closed to signed-out visitors and naming it fails the whole request). null = the read
+       failed: the index is built without them and ensureLoaded asks again. */
+    loadSubmittedPapers().catch(() => null),
     /* The question bank was invisible to search: 193 papers you could reach
        from /past-papers but could not find by typing their school's name.
        It is the light 31KB index, not the 2.5MB bank, and it is caught on its
@@ -166,15 +170,20 @@ async function loadIndex(): Promise<void> {
       year: hasYear(b.year) ? Number(String(b.year).slice(0, 4)) : 0,
     };
   });
-  const submittedHits: PaperHit[] = [...submittedRows]
+  submittedKnown = submittedRows !== null;
+  papersCache = [...submittedPaperHits(submittedRows ?? []), ...bankHits];
+}
+
+function submittedPaperHits(rows: SubmittedPaper[]): PaperHit[] {
+  return [...rows]
     .sort((x, y) => y.year - x.year || x.id.localeCompare(y.id))
     .slice(0, PAPER_INDEX_LIMIT)
     .map(({ id, title, school, subject, class: cls, board, exam_type, year }) => ({ id, title, school, subject, class: cls, board, exam_type, year }));
-  papersCache = [...submittedHits, ...bankHits];
 }
 
 export function invalidateSearchIndexCache() {
   pauseKnown = true;
+  submittedKnown = true;
   teachersCache = null;
   papersCache = null;
   loadPromise = null;
@@ -228,6 +237,8 @@ export function useSearchIndex() {
     papersCache ? Array.from(new Set(papersCache.map((p) => displaySchool(p.school)))).filter(isRealSchoolLabel).sort() : []
   );
   const papersFuse = useRef<Fuse<PaperHit> | null>(null);
+  /** The list papersFuse was built from, so a list that grew since is noticed. */
+  const builtFrom = useRef<PaperHit[] | null>(null);
   const searchByNameRef = useRef<typeof SearchByNameFn | null>(null);
   const building = useRef(false);
 
@@ -236,6 +247,7 @@ export function useSearchIndex() {
     searchByNameRef.current = searchByNameFn;
     /* board/exam_type/year were not searchable at all, so "ICSE 2024" and
        "prelim" matched nothing however many such papers existed. */
+    builtFrom.current = papersCache;
     papersFuse.current = new FuseCtor(papersCache ?? [], {
       includeScore: true,
       threshold: 0.35,
@@ -285,7 +297,19 @@ export function useSearchIndex() {
           /* still unknown: the next call tries again */
         }
       }
-      if (!papersFuse.current) await buildFuseIndexes();
+      if (!submittedKnown) {
+        try {
+          const rows = await loadSubmittedPapers();
+          // Another search box may have added them while this one waited.
+          if (!submittedKnown) {
+            submittedKnown = true;
+            if (rows.length > 0) papersCache = [...submittedPaperHits(rows), ...papersCache];
+          }
+        } catch {
+          /* still unknown: the next call tries again */
+        }
+      }
+      if (!papersFuse.current || builtFrom.current !== papersCache) await buildFuseIndexes();
       setReady(true);
       return;
     }

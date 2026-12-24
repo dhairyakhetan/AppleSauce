@@ -113,7 +113,7 @@ export function SEOContentBlock({
             <Link
               key={link.href}
               to={link.href}
-              className="shikshaq-tap inline-flex min-h-11 items-center rounded-full bg-panel/[0.06] px-4 text-sm font-semibold text-foreground transition-colors duration-150 hover:bg-panel/[0.1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="shikshaq-tap inline-flex min-h-11 items-center rounded-full bg-foreground/[0.06] px-4 text-sm font-semibold text-foreground transition-colors duration-150 hover:bg-foreground/[0.1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               {link.label}
             </Link>

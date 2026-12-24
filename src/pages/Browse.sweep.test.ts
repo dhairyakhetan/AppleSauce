@@ -23,6 +23,19 @@ describe('Browse teacher fetch', () => {
     expect(browse).toContain('const requestKey = `${req.key}|${retryToken}`;');
   });
 
+  it('asks for its first list at once, and only waits for quick taps after that', () => {
+    expect(browse).toContain('const debounceMs = firstListRef.current ? 0 : req.searchQuery ? 300 : 250;');
+    expect(browse).toMatch(/setTimeout\(\(\) => \{\s+firstListRef\.current = false;\s+fetchTeachers\(\);/);
+  });
+
+  it('a filter added and taken away again leaves nothing "still loading" behind', () => {
+    // 24 Dec 2026: the shortcut for "this list is already here" left the abandoned request marked as running, so the page
+    // stayed dimmed and picking the same filter again fetched nothing.
+    const start = browse.indexOf('if (lastFetchKeyRef.current === requestKey && lastEnrichedRef.current) {');
+    const shortcut = browse.slice(start, browse.indexOf('return;', start));
+    for (const line of ['inFlightKeyRef.current = null;', 'setLoading(false);', 'setFetchError(false);']) expect(shortcut).toContain(line);
+  });
+
   it('the address-to-filters effect and the fetch use the same merge rule', () => {
     expect(browse).toContain('mergeTextAndPicked(extractTextFilters(searchQuery, subjects), urlFilters)');
     expect(browse).toContain('effective: effectiveFilters');
@@ -30,10 +43,15 @@ describe('Browse teacher fetch', () => {
   });
 
   it('a name search reads the kept full list, and every kept list is short-lived', () => {
-    expect(browse).toContain('const cachedTeachers = getCache<{ rows: any[]; truncated: boolean }>(listCacheKey);');
-    expect(browse).toContain('setCache(listCacheKey, { rows: teachersData, truncated }, BROWSE_CACHE_MS);');
+    // The list itself, kept five minutes and shared: lib/browse-list.test.ts.
+    expect(browse).toContain('const list = await loadBrowseList();');
+    expect(browse).toContain('forgetBrowseList();');
     expect(browse).not.toContain('CACHE_TTL.TEACHERS_LIST');
-    expect(browse).toContain('prefilterCache.get(req.key)');
+    expect(browse).toContain('prefilterCache.get(key)');
+    expect(browse).toContain('await loadFiltered(req.key, effectiveFilters);');
+    // A filtered list takes its cards from the kept list, each teacher once, and asks only for the ones it lacks.
+    expect(browse).toContain('const missing = slugs.filter((slug) => !kept.has(slug));');
+    expect(browse).toMatch(/const slugs = \[\s+\.\.\.new Set\(/);
   });
 
   it('says so when some teachers did not load, and when the upvote counts did not', () => {
@@ -79,13 +97,15 @@ describe('other files in this batch', () => {
     expect(sc).not.toContain('fixed inset-0 backdrop-blur-md');
   });
 
-  it('search reads the shared lists, and a failed papers list fails the index loudly', () => {
+  it('search reads the shared lists, and a failed papers list costs the papers only, until the next try', () => {
     const idx = read('../hooks/useSearchIndex.ts');
     expect(idx).toContain('loadSubmittedPapers()');
     expect(idx).toContain('loadPausedSlugs()');
     expect(idx).not.toContain("from('papers')");
     expect(idx).not.toContain(".eq('is_paused'");
     expect(idx).toContain('if (!pauseKnown)');
+    expect(idx).toContain('loadSubmittedPapers().catch(() => null)');
+    expect(idx).toContain('if (!submittedKnown)');
   });
 
   it('the papers nudge reads the shared submitted list', () => {

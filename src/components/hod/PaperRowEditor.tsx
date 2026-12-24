@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BodyEditor } from '@/components/checker/BodyEditor';
 import { OptionsEditor } from '@/components/checker/OptionsEditor';
+import { useDiscardGuard } from '@/components/hod/HodConfirm';
 import { quietButton } from '@/components/hod/HodShared';
 import { actionToneClass } from '@/lib/checker-button-styles';
 import { marksTextInvalid } from '@/lib/hod-desk';
@@ -67,6 +68,7 @@ export function PaperRowEditor({
   const built = buildRowChanges({ ...row, options: row.options_raw }, draft);
   const dirty = 'error' in built || Object.keys(built.changes).length > 0;
   useUnsavedMark(`row-${row.id}`, dirty);
+  const { cancel, discardDialog } = useDiscardGuard(dirty, onCancel);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -177,10 +179,11 @@ export function PaperRowEditor({
             Remove this line
           </button>
         ) : null}
-        <button type="button" className={quietButton} disabled={busy} onClick={onCancel}>
+        <button type="button" className={quietButton} disabled={busy} onClick={cancel}>
           Cancel
         </button>
       </div>
+      {discardDialog}
     </div>
   );
 }

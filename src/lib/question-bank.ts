@@ -307,6 +307,14 @@ export async function fetchLatestPublishedPapers(limit = 12): Promise<BankPaper[
    re-ask for the same paper and get all of it, rather than being handed the
    preview questions cached a moment earlier while signed out. */
 const questionCache = new Map<string, Promise<BankQuestion[]>>();
+/** The same answers once they are in, for a page that can draw them in its first frame. */
+const questionRows = new Map<string, BankQuestion[]>();
+const questionKey = (paperId: string, signedIn: boolean) => `${paperId}:${signedIn ? 'full' : 'free'}`;
+
+/** A paper's questions if they have already arrived. */
+export function peekPaperQuestions(paperId: string, signedIn = false): BankQuestion[] | undefined {
+  return questionRows.get(questionKey(paperId, signedIn));
+}
 
 /**
  * One paper's questions, in printed order.
@@ -321,7 +329,7 @@ const questionCache = new Map<string, Promise<BankQuestion[]>>();
  *   server-side from auth.uid(); passing true here cannot unlock anything.
  */
 export function loadPaperQuestions(paperId: string, signedIn = false): Promise<BankQuestion[]> {
-  const key = `${paperId}:${signedIn ? 'full' : 'free'}`;
+  const key = questionKey(paperId, signedIn);
   const hit = questionCache.get(key);
   if (hit) return hit;
 
@@ -357,6 +365,10 @@ export function loadPaperQuestions(paperId: string, signedIn = false): Promise<B
         }),
       );
     })
+    .then((rows) => {
+      questionRows.set(key, rows);
+      return rows;
+    })
     .catch((err: unknown) => {
       questionCache.delete(key);
       throw err;
@@ -372,6 +384,34 @@ export function loadPaperQuestions(paperId: string, signedIn = false): Promise<B
  *  loadPaperVisibleCount) is a second call that used to be awaited in here, so
  *  every paper page waited for it before showing even its title. */
 export function loadPaper(paperId: string): Promise<BankPaper | null> {
+  const kept = paperRows.get(paperId);
+  if (kept && Date.now() - kept.at < PAPER_KEPT_MS) return kept.promise;
+  const mine: KeptPaper = { at: Date.now(), promise: readPaper(paperId) };
+  paperRows.set(paperId, mine);
+  mine.promise.then(
+    (row) => { mine.row = row; },
+    () => { if (paperRows.get(paperId) === mine) paperRows.delete(paperId); }, // a failure is never kept
+  );
+  return mine.promise;
+}
+
+/* Kept for half a minute, so the first page of a visit can ask for its paper before the page that shows it has been
+   drawn (lib/first-page.ts), and the page then finds the answer instead of asking again. */
+const PAPER_KEPT_MS = 30 * 1000;
+interface KeptPaper {
+  at: number;
+  promise: Promise<BankPaper | null>;
+  row?: BankPaper | null;
+}
+const paperRows = new Map<string, KeptPaper>();
+
+/** A paper's row if it has already arrived. */
+export function peekPaper(paperId: string): BankPaper | undefined {
+  const kept = paperRows.get(paperId);
+  return kept && Date.now() - kept.at < PAPER_KEPT_MS ? kept.row ?? undefined : undefined;
+}
+
+function readPaper(paperId: string): Promise<BankPaper | null> {
   return Promise.resolve(
     supabase
       .from('bank_papers')

@@ -136,6 +136,7 @@ export default function SubjectsPage() {
               <ListError onRetry={() => query.refetch()} />
             ) : subjects.length > 0 ? (
               <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                <h2 className="sr-only">All subjects</h2>
                 {subjects.map((s) => (
                   <SubjectCard key={s.id} name={s.name} slug={s.slug} context="teachers" teacherCount={s.teacherCount} />
                 ))}

@@ -57,6 +57,25 @@ function vercelApiDevPlugin(): Plugin {
   };
 }
 
+interface ModuleGraph {
+  getModuleIds: () => IterableIterator<string>;
+  getModuleInfo: (id: string) => { isEntry: boolean; importedIds: readonly string[] } | null;
+}
+
+/** Every module the main file imports straight away, itself or through others; not what it loads later. */
+let firstDownloadIds: Set<string> | null = null;
+function firstDownload(graph: ModuleGraph): Set<string> {
+  if (firstDownloadIds) return firstDownloadIds;
+  const seen = new Set<string>();
+  const queue = [...graph.getModuleIds()].filter((id) => graph.getModuleInfo(id)?.isEntry);
+  for (let id = queue.pop(); id !== undefined; id = queue.pop()) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    queue.push(...(graph.getModuleInfo(id)?.importedIds ?? []));
+  }
+  return (firstDownloadIds = seen);
+}
+
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   // GEMINI_API_KEY is deliberately unprefixed (server-only, never shipped to
@@ -104,7 +123,7 @@ export default defineConfig(({ mode }) => {
          security override intact and touches nothing outside dev: this target
          governs prebundled dependencies only, and those only ever run in the
          browser of whoever is running the dev server. `build.target` is
-         'es2015' and is set separately below, so what ships is unchanged. */
+         'es2018' and is set separately below, so what ships is unchanged. */
       target: 'es2020',
     },
   },
@@ -115,7 +134,11 @@ export default defineConfig(({ mode }) => {
   },
   build: {
     // Optimize for mobile devices
-    target: 'es2015', // Support older devices
+    // es2015 let nobody in that this shuts out: the built files are modules loaded with import(), and a browser that can
+    // load those (Chrome 63, Safari 11.1, Firefox 67) reads es2018 as it is. Lowering further only made the files longer
+    // and slower to run on the old phones it was meant for. The one exception is a "look behind" pattern, (?<= or (?<!,
+    // which Safari reads from 16.4 on: keep them out of the public pages (components/papers/emphasis-same.test.ts).
+    target: 'es2018',
     minify: 'esbuild', // Faster than terser
     cssMinify: true,
     // Read by scripts/prerender.ts to name each route's own chunk in its page (scripts/route-chunks.ts).
@@ -149,7 +172,7 @@ export default defineConfig(({ mode }) => {
            the 454kB main chunk are named here too: @tanstack/react-query,
            lucide-react, sonner, and the Radix packages beyond the original
            four (tooltip, label, slot). */
-        manualChunks(id: string) {
+        manualChunks(id: string, graph: ModuleGraph) {
           if (!id.includes('node_modules')) return;
 
           // Order matters: react-dom and scheduler must be tested before the
@@ -163,7 +186,11 @@ export default defineConfig(({ mode }) => {
           if (id.includes('katex')) return 'katex-vendor';
           if (id.includes('dompurify')) return 'dompurify-vendor';
           if (id.includes('fuse.js')) return 'search-vendor';
-          if (id.includes('@radix-ui') || id.includes('lucide-react') || id.includes('sonner')) return 'ui-vendor';
+          if (id.includes('lucide-react') || id.includes('sonner')) return 'ui-vendor';
+          // Only the Radix parts the first screen of every page needs (the sheet and dialog base). Menus, selects,
+          // checkboxes and the rest go with the pages that use them; all of them together were in every visitor's
+          // first download.
+          if (id.includes('@radix-ui') && firstDownload(graph).has(id)) return 'ui-vendor';
         },
       },
     },

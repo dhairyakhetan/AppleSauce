@@ -1,6 +1,6 @@
 /* Where "Back to results" goes from a teacher's page.
 
-   A card on a list of teachers (Browse, a subject page) passes the list's own
+   A card on a list of teachers (Browse, a subject page, an area page) passes the list's own
    path and search in the link state, so the page behind a profile can be
    found again with the search and filters intact. When the visitor came from
    such a list, going back through the browser's own history also keeps the
@@ -12,7 +12,7 @@ export interface ProfileLinkState {
 
 /** The link state a card on `pathname` gives the profile it links to, or undefined off a teacher list. */
 export function profileLinkState(pathname: string, search: string): ProfileLinkState | undefined {
-  const isTeacherList = pathname === '/browse' || pathname.endsWith('-tuition-teachers-in-kolkata');
+  const isTeacherList = pathname === '/browse' || /-tuition-teachers-in-[a-z0-9-]+\/?$/.test(pathname);
   return isTeacherList ? { fromBrowse: `${pathname}${search}` } : undefined;
 }
 

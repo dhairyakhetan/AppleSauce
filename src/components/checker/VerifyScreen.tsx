@@ -108,7 +108,7 @@ import { cardEnterClass, cardId, isPaperChange, paperStripInfo } from '@/lib/che
 import { clearPrefetch, dropWarm, prefetchNext, warmAhead, WARM_ENOUGH, type WarmQuestion } from '@/lib/checker-prefetch';
 import { offlinePrefetchDeps } from '@/lib/checker-prefetch-fallback';
 import { clearPictureCache, primePicture, withPictureCache } from '@/lib/checker-picture-cache';
-import type { OutboxEntry, VerdictKind, VerdictPayload } from '@/lib/checker-outbox';
+import { ASK_HELP_NO_REASON, type OutboxEntry, type VerdictKind, type VerdictPayload } from '@/lib/checker-outbox';
 import { decideAck, isConfirmedNotSaved } from '@/lib/checker-advance';
 import type { VerdictAndNext } from '@/lib/checker-verdict-next';
 import '@/components/checker/checker-motion.css';
@@ -1036,7 +1036,7 @@ export function VerifyScreen({
 
   function doAskForHelp(reason: string) {
     if (!question || submitting) return;
-    submitVerdict('ask_help', { reason: reason.trim() || 'Not sure how to fix this' }, 'Sent to your HOD.', includeSkipped, () => setHelpOpen(false));
+    submitVerdict('ask_help', { reason: reason.trim() || ASK_HELP_NO_REASON }, 'Sent to your HOD.', includeSkipped, () => setHelpOpen(false));
   }
 
   // "Send back to the computer": for a question that is badly wrong. It does NOT go to the AI at once: it goes to the

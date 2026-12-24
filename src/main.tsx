@@ -2,7 +2,8 @@ import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
 import { claimStaleChunkReload } from "@/components/ErrorBoundary";
-import { holdForPrerender } from "@/lib/prerender-handoff";
+import { firstPageReady } from "@/lib/first-page";
+import { holdForPrerender, PRERENDER_ID } from "@/lib/prerender-handoff";
 
 /* Vite's own signal that a dynamic import (a lazy route's chunk) failed to
    load, fired on `window` BEFORE the same failure reaches React as a thrown
@@ -28,6 +29,10 @@ window.addEventListener("vite:preloadError", () => {
    app never draws. Absent on a dev server and on any route that was not
    prerendered; holdForPrerender then does nothing. See lib/prerender-handoff.ts. */
 const rootElement = document.getElementById("root")!;
-holdForPrerender(rootElement);
-
-createRoot(rootElement).render(<App />);
+const draw = () => {
+  holdForPrerender(rootElement);
+  createRoot(rootElement).render(<App />);
+};
+// No ready-made page on screen (a staff page, a dev server): draw at once, there is nothing to keep showing.
+if (document.getElementById(PRERENDER_ID)) void firstPageReady(window.location.pathname).then(draw, draw);
+else draw();

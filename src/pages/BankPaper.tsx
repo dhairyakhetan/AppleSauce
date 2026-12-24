@@ -43,7 +43,7 @@ import {
 } from '@/components/papers/printed-paper';
 
 import {
-  loadPaper, loadPaperQuestions, loadPaperVisibleCount, hasYear, paperTitle,
+  loadPaper, loadPaperQuestions, loadPaperVisibleCount, peekPaper, peekPaperQuestions, hasYear, paperTitle,
   type BankPaper as BankPaperMeta, type BankQuestion,
 } from '@/lib/question-bank';
 
@@ -405,12 +405,36 @@ const QuestionCard = memo(function QuestionCard({
 
 /** The longest a paper's words wait for the list of picture sizes. */
 const FIGURE_SIZES_WAIT_MS = 400;
+/** The longest the sign-in box waits for the count of questions a reader can see. */
+const COUNT_WAIT_MS = 2500;
+
+/** Questions that can be drawn this instant: already here, and none with a picture whose size is still to come. */
+function questionsNow(id: string | undefined, signedIn: boolean): BankQuestion[] | null {
+  const rows = id ? peekPaperQuestions(id, signedIn) : undefined;
+  return rows && !rows.some((r) => r.f) ? rows : null;
+}
+
+/** What is already known about a paper (lib/first-page.ts asks before the page is drawn). Until the session is known
+ *  only the free questions count: everybody may see those. */
+function paperNow(id: string | undefined): { row: BankPaperMeta | null; questions: BankQuestion[]; loading: boolean } {
+  const row = (id ? peekPaper(id) : undefined) ?? null;
+  const questions = row && !row.needsReview ? questionsNow(id, false) : null;
+  return { row, questions: questions ?? [], loading: !(row?.needsReview || questions) };
+}
 
 export default function BankPaper() {
   const { id } = useParams<{ id: string }>();
-  const [paper, setPaper] = useState<BankPaperMeta | null>(null);
-  const [questions, setQuestions] = useState<BankQuestion[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [atStart] = useState(() => paperNow(id));
+  const [row, setRow] = useState<BankPaperMeta | null>(atStart.row);
+  /* How many of its questions a reader can see. `n` is null when that could not be read. Kept beside the row, not
+     written into it, so a Retry that reads the row again does not put the higher raw count back. */
+  const [seen, setSeen] = useState<{ id: string; n: number | null } | null>(null);
+  const paper = useMemo(
+    () => (row && seen?.id === row.id && seen.n !== null && seen.n !== row.questionCount ? { ...row, questionCount: seen.n } : row),
+    [row, seen],
+  );
+  const [questions, setQuestions] = useState<BankQuestion[]>(atStart.questions);
+  const [loading, setLoading] = useState(atStart.loading);
   const [failed, setFailed] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
   const [chapter, setChapter] = useState('');
@@ -458,16 +482,17 @@ export default function BankPaper() {
      content nobody is meant to see yet. */
   useEffect(() => {
     let cancelled = false;
-    setPaper(null);
-    setQuestions([]);
+    const now = paperNow(id);
+    setRow(now.row);
+    setQuestions(now.questions);
     setFigureDims(null);
     setFailed(false);
-    setLoading(true);
+    setLoading(now.loading);
     if (!id) { setLoading(false); return; }
     loadPaper(id)
       .then((meta) => {
         if (cancelled) return;
-        setPaper(meta);
+        setRow(meta);
         if (!meta || meta.needsReview) setLoading(false);
       })
       .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
@@ -484,20 +509,16 @@ export default function BankPaper() {
      change. `signedIn` rather than `user` so a new object identity for the
      same person does not re-request the paper.
 
-     The visible count is asked for alongside and arrives whenever it arrives:
-     until then the row's own question_count is drawn. */
+     The visible count is a call of its own, below. */
   const paperId = paper?.id;
   const signedIn = Boolean(user);
   const paperOpen = Boolean(paper && !paper.needsReview);
   useEffect(() => {
     if (!id || authLoading || !paperOpen || paperId !== id) return;
     let cancelled = false;
-    setQuestions([]);
-    setLoading(true);
-    loadPaperVisibleCount(id).then((visible) => {
-      if (cancelled || visible === null) return;
-      setPaper((cur) => (cur && cur.id === id && cur.questionCount !== visible ? { ...cur, questionCount: visible } : cur));
-    });
+    const now = questionsNow(id, signedIn);
+    setQuestions(now ?? []);
+    setLoading(!now);
     loadPaperQuestions(id, signedIn)
       .then(async (rows) => {
         if (cancelled) return;
@@ -516,6 +537,20 @@ export default function BankPaper() {
       .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
     return () => { cancelled = true; };
   }, [id, signedIn, authLoading, paperOpen, paperId, retryTick]);
+
+  /* The visible count, for every paper (one still under review holds questions back too). Until it is in, the row's own
+     count is drawn; the sign-in box waits for it, because "38 more questions" that turns into 35 reads as a trick. It
+     waits COUNT_WAIT_MS at the most, so a slow answer never hides the way to sign in. */
+  useEffect(() => {
+    if (!id || paperId !== id) return;
+    let cancelled = false;
+    const giveUp = setTimeout(() => { if (!cancelled) setSeen((cur) => (cur?.id === id ? cur : { id, n: null })); }, COUNT_WAIT_MS);
+    loadPaperVisibleCount(id).then((n) => {
+      clearTimeout(giveUp);
+      if (!cancelled) setSeen((cur) => (n === null && cur?.id === id ? cur : { id, n }));
+    });
+    return () => { cancelled = true; clearTimeout(giveUp); };
+  }, [id, paperId, retryTick]);
 
   useEffect(() => { setChapter(''); setQ(''); setReportFor(''); }, [id]);
 
@@ -702,11 +737,11 @@ export default function BankPaper() {
 
      The old "not applied while filtering" exemption is gone with the rows it
      protected: filtering cannot reveal a question the client never received. */
-  /* Counted only once the session is known and the rows have arrived: before
+  /* Counted only once the session is known and the rows and the count have arrived: before
      that the reader is not "signed out", the questions are just not here yet,
      and a signed-in reader must never be shown the lock in that gap. */
   const withheld =
-    paper && !user && !authLoading && !loading
+    paper && !user && !authLoading && !loading && seen?.id === paper.id
       ? Math.max(0, paper.questionCount - questions.filter((row) => !row.held).length)
       : 0;
   const filtering = Boolean(chapter || needle);
@@ -902,10 +937,11 @@ export default function BankPaper() {
       <main id="main-content" className={`flex-1 ${CONTAINER} pb-14 pt-4`}>
         {/* The way to a teacher, near the top: until now it sat after the
             whole paper. The slot is held open while the paper loads and the
-            link fills it, so nothing below moves when it appears. */}
-        {(loading || (paper && !paper.needsReview)) && (
+            link fills it, so nothing below moves when it appears. A paper
+            that is not open yet gets it too: its reader still needs a teacher. */}
+        {(loading || paper) && (
           <div className="mb-3 min-h-11">
-            {paper && !paper.needsReview && (
+            {paper && (
               <PaperTutorLink to={teacherPath} subject={displaySubject} />
             )}
           </div>
@@ -1061,7 +1097,7 @@ export default function BankPaper() {
 
         {paper && !paper.needsReview && (
           <div className="mt-4 rounded-[24px] bg-brand p-[18px]">
-            <p className="text-[17px] font-extrabold tracking-[-0.03em] text-foreground">
+            <p className="text-[17px] font-extrabold tracking-[-0.03em] text-brand-foreground">
               Stuck on one of these?
             </p>
             {/* Was hardcoded to Maths in both the label and the href, which
@@ -1073,7 +1109,7 @@ export default function BankPaper() {
             <Link
               to={teacherPath}
               onClick={() => recordPaperTutorLinkClicked(displaySubject, 'bottom')}
-              className="mt-3 inline-flex h-[46px] items-center rounded-full bg-panel px-5 text-[14px] font-bold text-card transition-transform duration-tap hover:-translate-y-0.5 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="mt-3 inline-flex h-[46px] items-center rounded-full bg-panel px-5 text-[14px] font-bold text-background transition-transform duration-tap hover:-translate-y-0.5 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               Find {displaySubject} teachers
             </Link>

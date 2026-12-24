@@ -18,15 +18,15 @@ export function papersReader(
   api: Pick<CheckerApi, 'myPapers' | 'myPapersProgressive'>,
   qc: Pick<QueryClient, 'getQueryData' | 'setQueryData'>,
   scope: string,
-): (ctx?: { signal?: AbortSignal }) => Promise<MyPaper[]> {
+): () => Promise<MyPaper[]> {
   const key = ['verifier-papers', scope] as const;
-  return async (ctx) => {
+  return async () => {
     const progressive = api.myPapersProgressive;
     if (!progressive) return api.myPapers();
-    // Reading the signal marks it as used, so a read that was cancelled (a newer one started) is told apart below.
-    const signal = ctx?.signal;
+    // Never read the query's abort signal here. Reading it makes React Query cancel this read when the list closes, and
+    // because the plain rows were already put in the cache it then files the list as failed: "Could not load your
+    // papers" over a list that did load. The check below is enough to keep an old read from replacing newer rows.
     return progressive((rows) => {
-      if (signal?.aborted) return;
       if (qc.getQueryData(key) === undefined) qc.setQueryData(key, rows);
     });
   };

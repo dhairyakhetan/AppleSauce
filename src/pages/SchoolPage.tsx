@@ -498,7 +498,7 @@ export default function SchoolPage() {
             <div className="relative mx-auto w-full max-w-6xl">
               <Link
                 to="/schools"
-                className="mb-4 inline-flex min-h-11 items-center gap-1.5 text-[13px] font-semibold text-white/80 transition-colors duration-tap hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="mb-4 inline-flex min-h-11 items-center gap-1.5 text-[13px] font-semibold text-white/90 transition-colors duration-tap hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 All schools
@@ -509,7 +509,7 @@ export default function SchoolPage() {
                   return base ? <>{base} <span className="font-black">{payoff}</span></> : <span className="font-black">{payoff}</span>;
                 })()}
               </h1>
-              {summary && <p className="mt-2.5 text-[14px] leading-[1.55] tabular-nums text-white/80">{summary}</p>}
+              {summary && <p className="mt-2.5 text-[14px] leading-[1.55] tabular-nums text-white/90">{summary}</p>}
             </div>
           </BentoPanel>
 

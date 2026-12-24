@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { PaperSheetCard } from '@/components/papers/paper-sheet-card';
 import { SearchControl } from '@/components/SearchControl';
 import { loadPaperIndex, hasYear } from '@/lib/question-bank';
+import { countNoun } from '@/lib/count-noun';
 import { countPapers, paperCountLabel } from '@/lib/readable-papers';
 import { loadSubmittedPapersOrNone } from '@/lib/submitted-papers';
 import { filterSubmittedPapers } from '@/lib/submitted-paper-filter';
@@ -708,7 +709,7 @@ export default function PaperResults() {
                     onClick={showMore}
                     className={`inline-flex min-h-[44px] items-center justify-center rounded-full bg-foreground px-6 text-[14px] font-bold text-background transition-transform duration-tap ease-tap active:scale-press ${FOCUS}`}
                   >
-                    Show {Math.min(BANK_STEP, allMatches.length - shownCount).toLocaleString('en-IN')} more papers
+                    Show {countNoun(Math.min(BANK_STEP, allMatches.length - shownCount), 'more paper')}
                   </button>
                 ) : (
                   <p className="text-meta text-muted-foreground">That's every paper matching these filters.</p>

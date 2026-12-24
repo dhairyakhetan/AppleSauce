@@ -327,8 +327,8 @@
     --muted-foreground: 228 6% 65%;        /* #A1A3AB, 6.7:1 on card */
     --accent: 230 7% 17.6%;
     --accent-foreground: 220 8% 93%;
-    /* Text on card 4.8:1; as a fill it carries the page ink (5.0:1), not white. */
-    --destructive: 0 75% 66%;
+    /* Text on card 5.3:1, and 4.6:1 or better on its own faint tint; as a fill it carries the page ink, not white. */
+    --destructive: 0 78% 69%;
     --destructive-foreground: 0 0% 12.2%;
     --border: 231 7% 19.8%;               /* #2F3036 */
     --input: 231 7% 19.8%;
@@ -368,6 +368,8 @@
     --brand-deep: 30 100% 68%;           /* #FFAD5C, 7.9:1 on its tint */
     --brand-blue-subtle: 235 22% 16%;    /* a hint of indigo */
     --brand-blue-deep: 236 100% 77%;     /* #8B93FF, 5.5:1 on its tint */
+    /* The near-black slab is lighter here than in light mode, where #8B93FF was 4.44:1. */
+    --indigo-link-on-dark: #9AA1FF;
     --brand-blue-hover: 235 62% 58%;
 
     --mosaic-blue-bg: 210 18% 16%;

@@ -269,6 +269,7 @@ export default function SubmitPaper() {
                 type="file"
                 accept={ACCEPT}
                 multiple
+                aria-label="Photos or a PDF of the paper"
                 className="sr-only"
                 /* The visible Choose files button is the one keyboard stop;
                    this input has no focus ring, so tabbing onto it highlighted
@@ -404,6 +405,7 @@ export default function SubmitPaper() {
                   <FieldInput
                     {...controlProps}
                     name="name"
+                    autoComplete="name"
                     value={form.name}
                     placeholder="So we can thank you"
                     onChange={(e) => set('name')(e.target.value)}
@@ -417,6 +419,7 @@ export default function SubmitPaper() {
                     <FieldInput
                       {...controlProps}
                       name="contact"
+                      autoComplete="email"
                       value={form.contact}
                       placeholder="Only if you want a reply"
                       onChange={(e) => set('contact')(e.target.value)}

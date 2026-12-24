@@ -37,9 +37,10 @@ describe('retry: a read that timed out is not tried again', () => {
   });
 
   it('is what the whole app uses instead of a flat retry of 1', () => {
-    const app = read('src/App.tsx');
-    expect(app).toContain('retry: retryUnlessTimeout');
-    expect(app).not.toMatch(/retry: 1\b/);
+    const client = read('src/lib/query-client.ts');
+    expect(client).toContain('retry: retryUnlessTimeout');
+    expect(client).not.toMatch(/retry: 1\b/);
+    expect(read('src/App.tsx')).toContain('import { queryClient } from "@/lib/query-client"');
   });
 });
 

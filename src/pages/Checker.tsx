@@ -480,9 +480,11 @@ function WaitingAnswers({ api, scope, userId }: { api: CheckerApi; scope: string
     () => () => {
       if (!settle.pending()) return;
       settle.cancel();
-      for (const key of [['checker-my-stats', scope], ['checker-my-paper-stats', scope], ['verifier-papers', scope], ['verifier-paper-questions', scope]]) {
-        void qc.invalidateQueries({ queryKey: key, refetchType: 'none' });
-      }
+      // The two counters stay on screen after the list closes, so they are read now; the two lists are not on screen.
+      void qc.invalidateQueries({ queryKey: ['checker-my-stats', scope] });
+      void qc.invalidateQueries({ queryKey: ['checker-my-paper-stats', scope] });
+      void qc.invalidateQueries({ queryKey: ['verifier-papers', scope], refetchType: 'none' });
+      void qc.invalidateQueries({ queryKey: ['verifier-paper-questions', scope], refetchType: 'none' });
     },
     [settle, qc, scope],
   );

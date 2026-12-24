@@ -9,6 +9,10 @@ describe('profileLinkState', () => {
     expect(profileLinkState('/maths-tuition-teachers-in-kolkata', '')).toEqual({
       fromBrowse: '/maths-tuition-teachers-in-kolkata',
     });
+    // The subject and area pages end in the area's name, not in "kolkata".
+    expect(profileLinkState('/maths-tuition-teachers-in-salt-lake', '')).toEqual({
+      fromBrowse: '/maths-tuition-teachers-in-salt-lake',
+    });
   });
 
   it('remembers nothing off a list of teachers', () => {

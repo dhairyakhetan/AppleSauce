@@ -15,7 +15,7 @@ import {
  * to reveal its label next to the icon on a solid mode-color background —
  * brand orange for teacher-mode destinations, brand blue for the papers
  * destination (VISUAL_LANGUAGE §2.2's two-mode color system) — built on the
- * shared `ExpandableTabs` primitive (framer-motion width/opacity animation,
+ * shared `ExpandableTabs` primitive (a CSS width/opacity transition,
  * active state driven by route via `useLocation()`).
  */
 export function BottomNav() {

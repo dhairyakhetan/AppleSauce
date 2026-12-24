@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { pageForRoute, routeChunkTags, type Manifest } from '../../scripts/route-chunks';
+import { pageForRoute } from './page-for-route';
+import { routeChunkTags, type Manifest } from '../../scripts/route-chunks';
 
 /* Each prerendered page names the code its route needs (scripts/route-chunks.ts). A wrong name costs a visitor a
    download they do not need, so the table is held against App.tsx here. */
@@ -62,6 +63,17 @@ describe('routeChunkTags', () => {
   it('asks for the home page code at normal priority, unlike every other page', () => {
     const home: Manifest = { 'src/pages/Index.tsx': { file: 'assets/Index-1.js' } };
     expect(routeChunkTags(home, '/', template)).toBe('<link rel="modulepreload" crossorigin href="/assets/Index-1.js" />');
+  });
+
+  it('finds a page that other pages import too, which the manifest files under its built name', () => {
+    const shared: Manifest = {
+      '_Browse-1.js': { file: 'assets/Browse-1.js', name: 'Browse', isDynamicEntry: true, imports: ['index.html', '_card-1.js'] },
+      '_card-1.js': { file: 'assets/card-1.js', name: 'card' },
+      'index.html': { file: 'assets/index-1.js', name: 'index', isEntry: true },
+    };
+    const tags = routeChunkTags(shared, '/all-tuition-teachers-in-kolkata', template);
+    expect(tags).toContain('href="/assets/Browse-1.js"');
+    expect(tags).toContain('href="/assets/card-1.js"');
   });
 
   it('adds nothing without a manifest, for an unknown route, or for a page the build does not have', () => {

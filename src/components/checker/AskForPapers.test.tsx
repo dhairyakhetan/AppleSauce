@@ -36,10 +36,11 @@ describe('AskForPapersView', () => {
     expect(out).not.toContain('<button');
   });
 
-  it('says it is not switched on yet, with no button and no error', () => {
+  it('says what to do instead, with no button and no error', () => {
     const out = renderToStaticMarkup(<AskForPapersView state={{ kind: 'off' }} onAsk={noop} />);
     expect(out).toContain('data-testid="ask-off"');
-    expect(out).toContain('not switched on yet');
+    expect(out).toContain('Your HOD gives the papers out.');
+    expect(out).not.toContain('switched on');
     expect(out).not.toContain('<button');
     expect(out).not.toContain('role="alert"');
   });

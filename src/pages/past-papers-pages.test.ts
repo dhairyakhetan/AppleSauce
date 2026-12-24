@@ -127,6 +127,10 @@ describe('BankPaper', () => {
 
   it('the paper row loads at once and the visible count never holds the page up', () => {
     expect(code).toContain('loadPaperVisibleCount(id)');
+    // Every loaded paper gets it, not only an open one, and the sign-in box waits for it (but never for ever).
+    expect(code).toContain('if (!id || paperId !== id) return;');
+    expect(code).toContain('!loading && seen?.id === paper.id');
+    expect(code).toContain('COUNT_WAIT_MS);');
     // The questions are asked for only after the row says the paper is open.
     expect(code).toContain('const paperOpen = Boolean(paper && !paper.needsReview);');
   });

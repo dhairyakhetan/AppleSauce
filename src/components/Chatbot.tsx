@@ -1,6 +1,7 @@
 import { useState, useEffect, type ComponentType } from 'react';
 import { useLocation } from 'react-router-dom';
-import { MessageSquare } from 'lucide-react';
+import { Loader2, MessageSquare } from 'lucide-react';
+import { toast } from 'sonner';
 import { useIsChromelessRoute } from '@/components/layout/AppShell';
 
 /* The chat's launcher. Only this button is part of the app's first load; the
@@ -24,7 +25,7 @@ export function Chatbot() {
   const [isOpen, setIsOpen] = useState(false);
   // The panel component, once its chunk has arrived. It is then kept mounted
   // (it draws nothing while closed) so its thread is not lost. A chunk that
-  // cannot be fetched just leaves the chat closed; the visitor can tap again.
+  // cannot be fetched leaves the chat closed and says so; the visitor can tap again.
   const [Panel, setPanel] = useState<ComponentType<PanelProps> | null>(null);
   // The launcher is fixed to the bottom-right on every page. On Home, the
   // overhanging SearchDesk's submit button lives in that same corner near
@@ -68,7 +69,10 @@ export function Chatbot() {
     if (Panel) return;
     loadChatPanel().then(
       (m) => setPanel(() => m.default),
-      () => setIsOpen(false),
+      () => {
+        setIsOpen(false);
+        toast.error('The chat did not load. Check your connection and tap it again.');
+      },
     );
   };
 
@@ -81,8 +85,10 @@ export function Chatbot() {
 
   // While the chat is open the page does not scroll sideways or zoom. Both are put back the way they were when it
   // closes: the page's own setting is read before it is changed, so pinch-zoom works again after a chat.
+  const showing = isOpen && Panel !== null;
+  const arriving = isOpen && Panel === null;
   useEffect(() => {
-    if (!isOpen) return;
+    if (!showing) return;
     const viewport = document.querySelector('meta[name="viewport"]');
     const before = viewport?.getAttribute('content') ?? null;
     document.body.style.overflowX = 'hidden';
@@ -91,7 +97,7 @@ export function Chatbot() {
       document.body.style.overflowX = '';
       if (viewport && before !== null) viewport.setAttribute('content', before);
     };
-  }, [isOpen]);
+  }, [showing]);
 
   return (
     <>
@@ -105,7 +111,12 @@ export function Chatbot() {
           brand-blue, because the button itself is brand orange and an orange
           ring on orange is not a ring. */}
       <button
-        onClick={() => (isOpen ? setIsOpen(false) : open())}
+        // A second tap while the panel is still on its way must not cancel the first one.
+        onClick={() => {
+          if (showing) setIsOpen(false);
+          else if (!arriving) open();
+        }}
+        aria-busy={arriving || undefined}
         onPointerEnter={() => { void loadChatPanel().catch(() => {}); }}
         onFocus={() => { void loadChatPanel().catch(() => {}); }}
         onTouchStart={() => { void loadChatPanel().catch(() => {}); }}
@@ -120,7 +131,11 @@ export function Chatbot() {
         aria-hidden={!launcherVisible}
         tabIndex={launcherVisible ? 0 : -1}
       >
-        <MessageSquare className="h-[22px] w-[22px]" />
+        {arriving ? (
+          <Loader2 className="h-[22px] w-[22px] animate-spin" aria-hidden="true" />
+        ) : (
+          <MessageSquare className="h-[22px] w-[22px]" aria-hidden="true" />
+        )}
       </button>
 
       {Panel && <Panel open={isOpen} onClose={() => setIsOpen(false)} />}

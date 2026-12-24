@@ -3,6 +3,27 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-184",
+    pr: 184,
+    date: "2026-12-24",
+    title: "Smoother first page, and papers on older iPhones",
+    summary: "Pages arrive in one step on slow phones, and past papers now open on older iPhones.",
+    area: "site",
+    audience: "everyone",
+    features: [],
+    fixes: [
+      "On an older iPhone (before iOS 16.4) every past paper showed Something went wrong. Now papers open there too.",
+      "On a slow phone, a page used to show its words, then grey boxes, then fill in. Now the words stay until the real page is ready.",
+      "On the teacher list, taking a filter away quickly could leave the list stuck on loading. Now it always finishes.",
+      "On Windows computers, some maths formulas showed a small scroll bar. Now they do not.",
+      "In dark mode, the Find teachers button under a paper was dark on dark. Now you can read it.",
+      "My papers could say it did not load when you had only left it early. Now it does not.",
+      "If a browser blocks saved data, the site used to stay blank. Now it opens.",
+      "For HODs: pressing Cancel used to throw away typed changes without asking. Now it asks first.",
+      "For HODs: the publish screen used to show an error on a weak signal. Now it waits.",
+    ],
+  },
+  {
     id: "pr-183",
     pr: 183,
     date: "2026-12-23",

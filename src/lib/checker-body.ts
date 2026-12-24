@@ -55,7 +55,7 @@ export function looksGarbled(body: string | null | undefined, subject?: string |
     .replace(/\$\$[\s\S]*?\$\$|\$[^$]*\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/g, ' ')
     .replace(/\(\s*[a-z]{1,4}\s*\)/gi, ' ')
     .replace(/(^|\s)[a-z]{1,4}[.)](?=\s)/gi, ' ');
-  const words = prose.match(/[A-Za-z]+/g) ?? [];
+  const words: string[] = prose.match(/[A-Za-z]+/g) ?? [];
   if (words.length < 12) return { garbled: false, fragmentShare: 0 };
   const fragments = words.filter((w) => w.length <= 2 && !SHORT_WORDS.has(w.toLowerCase())).length;
   const share = fragments / words.length;

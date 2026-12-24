@@ -4,12 +4,12 @@
 
 type Headers = Record<string, string | string[] | undefined>;
 
-/** Messages one visitor may send in one window. */
-export const CHAT_LIMIT = { max: 20, windowMs: 10 * 60 * 1000 } as const;
+/** Messages one internet connection may send in one window. A school or a home shares one connection, so this is set for a group, not one person. */
+export const CHAT_LIMIT = { max: 60, windowMs: 10 * 60 * 1000 } as const;
 
 export const CHAT_REFUSED_SITE = 'This chat only answers requests that come from the Shikshaq site.';
 export const CHAT_REFUSED_BUSY =
-  'You have sent a lot of messages in a short time. Please wait a few minutes and try again.';
+  'The chat is getting a lot of messages from your connection right now. Please wait a few minutes and try again.';
 
 function first(value: string | string[] | undefined): string {
   return (Array.isArray(value) ? value[0] : value) ?? '';

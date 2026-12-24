@@ -15,7 +15,8 @@
      downloads cost the reader real money
    - `pointerenter` and `touchstart`, so it covers mouse and touch alike */
 
-type Importer = () => Promise<unknown>;
+/** A page's name in App.tsx's lazyPage list. */
+type PageName = string;
 /** Warms the FIRST query a route's chunk will run, not just the chunk itself
  *  (P1-6) — see warmBrowseTeachersList/warmPastPapersBank below. Fire-and-
  *  forget: never throws, never awaited by the caller. */
@@ -24,34 +25,35 @@ type DataWarmer = () => void;
 /* Paths are matched longest-first, so '/past-papers/results' wins over
    '/past-papers'. Keep in step with the lazy imports in App.tsx — a missing
    entry costs nothing but the prefetch. */
-const ROUTES: [string, Importer, DataWarmer?][] = [
-  ['/all-tuition-teachers-in-kolkata', () => import('@/pages/Browse'), () => warmBrowseTeachersList()],
-  ['/past-papers/results', () => import('@/pages/PaperResults')],
-  ['/past-papers', () => import('@/pages/PastPapers'), () => warmPastPapersBank()],
-  ['/submit-a-paper', () => import('@/pages/SubmitPaper')],
-  ['/tuition-teachers/', () => import('@/pages/TeacherProfile')],
-  ['/recommend-teacher', () => import('@/pages/RecommendTeacher')],
-  ['/auth', () => import('@/pages/Auth')],
-  ['/about', () => import('@/pages/About')],
-  ['/help', () => import('@/pages/Help')],
-  ['/contact', () => import('@/pages/Contact')],
-  ['/join', () => import('@/pages/Join')],
-  ['/faq', () => import('@/pages/FAQ')],
+const ROUTES: [string, PageName, DataWarmer?][] = [
+  ['/all-tuition-teachers-in-kolkata', 'Browse', () => warmBrowseTeachersList()],
+  ['/past-papers/results', 'PaperResults'],
+  ['/past-papers', 'PastPapers', () => warmPastPapersBank()],
+  ['/past-papers/', 'BankPaper'],
+  ['/submit-a-paper', 'SubmitPaper'],
+  ['/tuition-teachers/', 'TeacherProfile'],
+  ['/recommend-teacher', 'RecommendTeacher'],
+  ['/auth', 'Auth'],
+  ['/about', 'About'],
+  ['/help', 'Help'],
+  ['/contact', 'Contact'],
+  ['/join', 'Join'],
+  ['/faq', 'FAQ'],
   /* Added — every one of these is a real, commonly-hovered nav/footer/card
      destination that was silently missing from this table (a missing entry
      costs nothing but the prefetch, so nothing broke; it just meant these
      routes never got the warm-chunk treatment the rest of the app has had
      since this file was written). */
-  ['/account', () => import('@/pages/Account')],
-  ['/dashboard/teacher', () => import('@/pages/TeacherDashboard')],
-  ['/subjects', () => import('@/pages/SubjectsPage')],
-  ['/schools', () => import('@/pages/SchoolsPage')],
-  ['/school/', () => import('@/pages/SchoolPage')],
-  ['/blog/', () => import('@/pages/BlogPost')],
-  ['/blog', () => import('@/pages/Blog')],
-  ['/select-role', () => import('@/pages/SelectRole')],
-  ['/teacher-terms-agreement', () => import('@/pages/TeacherTermsAgreement')],
-  ['/signup-success', () => import('@/pages/SignUpSuccess')],
+  ['/account', 'Account'],
+  ['/dashboard/teacher', 'TeacherDashboard'],
+  ['/subjects', 'SubjectsPage'],
+  ['/schools', 'SchoolsPage'],
+  ['/school/', 'SchoolPage'],
+  ['/blog/', 'BlogPost'],
+  ['/blog', 'Blog'],
+  ['/select-role', 'SelectRole'],
+  ['/teacher-terms-agreement', 'TeacherTermsAgreement'],
+  ['/signup-success', 'SignUpSuccess'],
 ];
 
 /* The ~30 subject and 5 board landing pages (`/maths-tuition-teachers-in-
@@ -67,51 +69,26 @@ const BOARD_SLUGS = new Set([
 ]);
 
 /* Home, matched exactly: as a prefix, '/' would match every address. */
-const HOME: [string, Importer] = ['/', () => import('@/pages/Index')];
+const HOME: [string, PageName] = ['/', 'Index'];
 
-function subjectOrBoardImport(pathname: string): [string, Importer] | null {
+function subjectOrBoardImport(pathname: string): [string, PageName] | null {
   const m = /^\/([a-z-]+)-tuition-teachers-in-kolkata\/?$/.exec(pathname);
   if (!m || m[1] === 'all') return null; // '/all-...' is Browse, already in ROUTES
   return BOARD_SLUGS.has(m[1])
-    ? ['board-page', () => import('@/pages/BoardPage')]
-    : ['subject-page', () => import('@/pages/SubjectPage')];
+    ? ['board-page', 'BoardPage']
+    : ['subject-page', 'SubjectPage'];
 }
 
 import { isSafeRedirect } from '@/lib/safe-redirect';
 import { isMeteredConnection } from '@/lib/net-conditions';
-import { pageAllTeachers } from '@/lib/teachers';
-import { getCache, setCache, getTeachersListCacheKey } from '@/utils/cache';
+import { loadBrowseList } from '@/lib/browse-list';
+import { preloadPage } from '@/lib/lazy-page';
 import { loadPaperIndex } from '@/lib/question-bank';
 
-/* Same shape Browse.tsx's own unfiltered fetch uses (selectCols, page size,
-   page cap, cache key) — matched deliberately so a warm arrives in the exact
-   cache slot Browse.tsx's own `getCache(getTeachersListCacheKey(limit))` call
-   reads on mount. Only the unfiltered default list is worth warming here: a
-   hover carries no filter state, so that's the query the vast majority of
-   Browse visits actually run first. */
-const BROWSE_SELECT_COLS = 'id, name, slug, image_url, location, is_featured, subjects(name, slug)';
-const BROWSE_PAGE_SIZE = 500;
-const BROWSE_MAX_PAGES = 6;
-/** Kept as long as Browse keeps its own copy (BROWSE_CACHE_MS there). */
-const BROWSE_WARM_MS = 5 * 60 * 1000;
-let browseWarmAttempted = false;
-
-/** Fire-and-forget: pre-populates the localStorage cache Browse.tsx's own
- *  unfiltered fetch reads on mount, so a warm hover means Browse opens
- *  straight from cache instead of waiting on the same network round trip
- *  its chunk import already started warming in parallel. */
+/** The unfiltered teacher list, the one most visits to it open with (a hover carries no filter). Browse finds it kept,
+ *  or joins the request already on its way (lib/browse-list.ts). */
 function warmBrowseTeachersList(): void {
-  if (browseWarmAttempted) return;
-  browseWarmAttempted = true;
-  const limit = BROWSE_PAGE_SIZE * BROWSE_MAX_PAGES;
-  const cacheKey = getTeachersListCacheKey(limit);
-  if (getCache(cacheKey)) return; // already warm from an earlier visit this session
-  pageAllTeachers({ selectCols: BROWSE_SELECT_COLS, pageSize: BROWSE_PAGE_SIZE, maxPages: BROWSE_MAX_PAGES })
-    .then((paged) => {
-      if (paged.failed) return;
-      setCache(cacheKey, { rows: paged.rows, truncated: paged.truncated }, BROWSE_WARM_MS);
-    })
-    .catch(() => { browseWarmAttempted = false; }); // let a later hover retry
+  void loadBrowseList().catch(() => {});
 }
 
 /** loadPaperIndex() memoises its own result module-wide (question-bank.ts),
@@ -136,10 +113,10 @@ export function prefetchRoute(pathname: string): void {
     .sort((a, b) => b[0].length - a[0].length)[0];
   const match = pathname === '/' ? HOME : staticMatch ?? subjectOrBoardImport(pathname);
   if (!match) return;
-  const [key, load, warmData] = match;
+  const [key, page, warmData] = match;
   if (done.has(key)) return;
   done.add(key);
-  void load().catch(() => { done.delete(key); });
+  void preloadPage(page).catch(() => { done.delete(key); });
   warmData?.();
 }
 

@@ -27,11 +27,8 @@ export interface ExpandableTab {
  * click/tap via `useOnClickOutside` so a touch tap elsewhere always closes
  * any open peek instead of leaving it stuck expanded.
  *
- * Width/opacity of the revealed label animate with framer-motion. This
- * reverses the original BottomNav decision (see HANDOFF.md) to avoid an
- * animation library — an explicit, owner-approved exception for this one
- * component. DESIGN_SYSTEM.md §6 does not itself mention framer-motion;
- * don't cite it as blanket cover for using the library elsewhere.
+ * Width/opacity of the revealed label animate in CSS; the app has no
+ * animation library.
  */
 export function ExpandableTabs({
   tabs,
@@ -47,12 +44,8 @@ export function ExpandableTabs({
   const [peekIndex, setPeekIndex] = useState<number | null>(null);
   const containerRef = useRef<HTMLUListElement>(null);
   useOnClickOutside(containerRef as React.RefObject<HTMLElement>, () => setPeekIndex(null));
-  /* DESIGN_SYSTEM §6: no exceptions for reduced-motion. This used to need a
-     useReducedMotion() hook because framer-motion does not auto-honor the
-     media query for arbitrary animate props. Now that the label animates in
-     CSS, `motion-reduce:transition-none` handles it at the same layer as the
-     rest of the codebase, and the hook is gone with the dependency. */
-
+  /* DESIGN_SYSTEM §6: no exceptions for reduced-motion; the label carries
+     `motion-reduce:transition-none`. */
   const isDark = theme === 'dark';
 
   return (

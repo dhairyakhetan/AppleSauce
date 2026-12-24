@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { PAPERS_STALE_MS, papersReader } from '@/lib/checker-papers-read';
 import type { MyPaper } from '@/lib/verifier-papers';
 
@@ -20,7 +20,7 @@ describe('papersReader', () => {
       return full;
     });
     const read = papersReader({ myPapers: vi.fn(), myPapersProgressive: progressive } as never, qc, 'live');
-    const pending = read({});
+    const pending = read();
     await Promise.resolve();
     expect(qc.getQueryData(['verifier-papers', 'live'])).toBe(plain);
     releaseHints();
@@ -36,27 +36,35 @@ describe('papersReader', () => {
       qc,
       'live',
     );
-    await read({});
+    await read();
     expect(qc.getQueryData(['verifier-papers', 'live'])).toBe(shown);
   });
 
-  it('a read that was cancelled (a newer one started) puts nothing in the cache', async () => {
+  it('leaving the list before the hints are back does not leave it marked as failed', async () => {
+    // 24 Dec 2026: the papers were drawn, the checker opened one, came back, and read "Could not load your papers".
     const qc = new QueryClient();
-    const controller = new AbortController();
-    controller.abort();
-    const read = papersReader(
-      { myPapers: vi.fn(), myPapersProgressive: async (onRows?: (rows: MyPaper[]) => void) => (onRows?.([row('p1')]), [row('p1')]) } as never,
-      qc,
-      'live',
-    );
-    await read({ signal: controller.signal });
-    expect(qc.getQueryData(['verifier-papers', 'live'])).toBeUndefined();
+    let releaseHints: () => void = () => undefined;
+    const progressive = async (onRows?: (rows: MyPaper[]) => void) => {
+      onRows?.([row('p1')]);
+      await new Promise<void>((r) => (releaseHints = r));
+      return [row('p1', { held_back: 2 })];
+    };
+    const key = ['verifier-papers', 'live'];
+    const observer = new QueryObserver(qc, { queryKey: key, queryFn: papersReader({ myPapers: vi.fn(), myPapersProgressive: progressive } as never, qc, 'live'), retry: false });
+    const leave = observer.subscribe(() => undefined);
+    await vi.waitFor(() => expect(qc.getQueryData(key)).toEqual([row('p1')]));
+    leave();
+    await Promise.resolve();
+    expect(qc.getQueryState(key)?.status).toBe('success');
+    releaseHints();
+    await vi.waitFor(() => expect(qc.getQueryData(key)).toEqual([row('p1', { held_back: 2 })]));
+    expect(qc.getQueryState(key)).toMatchObject({ status: 'success', error: null });
   });
 
   it('without the progressive read (the practice fake) it is the plain list', async () => {
     const qc = new QueryClient();
     const myPapers = vi.fn(async () => [row('p1')]);
-    expect(await papersReader({ myPapers } as never, qc, 'dummy')({})).toEqual([row('p1')]);
+    expect(await papersReader({ myPapers } as never, qc, 'dummy')()).toEqual([row('p1')]);
     expect(qc.getQueryData(['verifier-papers', 'dummy'])).toBeUndefined();
   });
 });

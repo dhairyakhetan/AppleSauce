@@ -697,7 +697,7 @@ export default function JoinApply() {
         <h1 ref={stepHeadingRef} tabIndex={-1} className="mt-1.5 font-display text-[30px] font-black leading-[1.02] tracking-[-0.04em] text-background focus:outline-none">{currentStep.head}</h1>
         <p className="mt-2 text-[15px] leading-[1.5] text-background/65">{currentStep.lede}</p>
         <p className="mt-2 text-[13px] leading-[1.5] text-background/60" data-testid="draft-note">
-          {draftRestored ? `We put back what you had typed.${selectedImageFile ? ' ' : ' Your photo could not be kept, so please add it again. '}` : ''}Your answers are kept in this browser tab until you send the form. Closing the tab clears them.
+          {draftRestored ? `We put back what you had typed.${selectedImageFile ? ' ' : ' If you had added a photo, please add it again: a photo cannot be kept. '}` : ''}Your answers are kept in this browser tab until you send the form. Closing the tab clears them.
         </p>
       </BentoPanel>
 

@@ -33,6 +33,9 @@ import { checkerErrorAdvice } from '@/lib/checker-errors';
 import { CHECKER_REQUEST_TIMEOUT_MS, withTimeout } from '@/lib/checker-timeout';
 import type { VerdictAndNext } from '@/lib/checker-verdict-next';
 
+/** What the HOD reads when a checker asks for help with an empty box. It used to say "Not sure how to fix this", words the checker never wrote. */
+export const ASK_HELP_NO_REASON = 'No reason given';
+
 export type VerdictKind = 'pass' | 'fix' | 'skip' | 'ask_help' | 'ask_ai_redo';
 
 /** Everything a verdict needs to be sent again later, as plain JSON. */
@@ -418,7 +421,7 @@ export async function sendVerdict(
       typoNote: p.typoNote,
       reason:
         e.kind === 'ask_help'
-          ? p.reason ?? 'Not sure how to fix this'
+          ? p.reason ?? ASK_HELP_NO_REASON
           : e.kind === 'ask_ai_redo'
             ? p.reason ?? ''
             : undefined,

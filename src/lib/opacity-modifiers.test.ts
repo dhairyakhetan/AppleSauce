@@ -97,8 +97,9 @@ function strippedSources(): { file: string; text: string }[] {
   return out;
 }
 
-function opacityClasses(): { file: string; cls: string; token: string; value: number }[] {
-  const re = new RegExp(`\\b(${PREFIXES.join('|')})-([a-z0-9-]+)\\/(\\d{1,3})\\b`, 'g');
+function opacityClasses(): { file: string; cls: string; token: string; value: number | null }[] {
+  // The number may also be written in brackets, `/[0.06]`: any value is allowed there, but the token rule is the same.
+  const re = new RegExp(`\\b(${PREFIXES.join('|')})-([a-z0-9-]+)\\/(?:(\\d{1,3})\\b|\\[[\\d.]+%?\\])`, 'g');
   return strippedSources().flatMap(({ file, text }) =>
     [...text.matchAll(re)]
       /* A slash after a utility is not always an alpha. Tailwind writes
@@ -110,7 +111,7 @@ function opacityClasses(): { file: string; cls: string; token: string; value: nu
         file,
         cls: m[0],
         token: m[2],
-        value: Number(m[3]),
+        value: m[3] === undefined ? null : Number(m[3]),
       })),
   );
 }
@@ -125,7 +126,7 @@ describe('opacity modifiers', () => {
 
   it('only use values that exist on the scale', () => {
     const offenders = opacityClasses()
-      .filter((c) => !OPACITY_SCALE.includes(c.value))
+      .filter((c) => c.value !== null && !OPACITY_SCALE.includes(c.value))
       .map((c) => `${c.file}: ${c.cls} (/${c.value} is not a step; the scale runs 0-100 by fives)`);
     expect([...new Set(offenders)]).toEqual([]);
   });
