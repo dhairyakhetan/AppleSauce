@@ -3,6 +3,19 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-185",
+    pr: 185,
+    date: "2026-12-24",
+    title: "Behind the scenes: the team's notes keep up with the site",
+    summary: "Nothing on the site looks different. The owners' notes about Shikshaq now get updated whenever the site changes.",
+    area: "site",
+    audience: "hod",
+    features: [],
+    fixes: [
+      "The owners' notes about how Shikshaq works used to fall weeks behind the site. Now they are updated each time a change goes live.",
+    ],
+  },
+  {
     id: "pr-184",
     pr: 184,
     date: "2026-12-24",

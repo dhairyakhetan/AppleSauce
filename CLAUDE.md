@@ -95,6 +95,14 @@ fails on a duplicate id, wrong order, an em or en dash, or a button to a page th
 - `popup: true` when an HOD or admin should be walked through it: they then see a one-time "What's new" pop-up
   (newest 3 unseen, from the last 21 days) the next time they open the site.
 
+## After pushing to main: update the AQ Data Bank
+
+When your work in this session has been pushed or merged to `main`, finish by updating the AQ Data Bank
+(private repo `kaxx4/aq-data-bank`). Do it once, after the last push. Clone it into a temporary folder and
+follow `tools/code-sync/CODE-SYNC.md` there. The owner has approved this push, to that repo only.
+If you cannot open that repo, say so in one line and stop: the next sync catches up.
+Never copy anything from the data bank into this repo.
+
 ## Remotes and branches (current since 5 Nov 2026; older text said `shikshaq-2.0`)
 
 ```
