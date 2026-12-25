@@ -683,22 +683,21 @@ begin
   );
 end $$;
 
--- Every rejected question with its reason and who rejected it, for admins only: the Rejected tab's "Copy for the AI",
--- so a chatbot can fix them and they are sent again (owner, 25 December 2026). One already sent again with the same
--- words (waiting or approved) is left out. In chapter and question order, at most 5000.
+-- Every rejected question of the team with its reason and who rejected it, for admins only: their Rejected tab, and its
+-- "Copy all for the AI" so a chatbot can fix them (owner, 25 December 2026). `resent` says one with the same words was
+-- sent again and waits or is approved (Copy leaves those out). Newest first, at most 5000.
 create function games.all_rejected() returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
 begin
   if games.team_role() is distinct from 'admin' then raise exception 'Only admins can see every rejected question.'; end if;
   return (
-    select coalesce(jsonb_agg((to_jsonb(q) - 'seen_at') || jsonb_build_object('sent_at', b.sent_at)
-                              order by q.chapter_id, q.topic_no nulls first, q.question_no, q.question_id), '[]')
+    select coalesce(jsonb_agg((to_jsonb(q) - 'seen_at') || jsonb_build_object('sent_at', b.sent_at) order by q.reviewed_at desc, q.question_id desc), '[]')
     from (
-      select * from games.questions x
+      select x.*, exists (select 1 from games.questions y
+                          where y.chapter_id = x.chapter_id and y.status <> 'rejected' and games.norm(y.question) = games.norm(x.question)) as resent
+      from games.questions x
       where x.status = 'rejected'
-        and not exists (select 1 from games.questions y
-                        where y.chapter_id = x.chapter_id and y.status <> 'rejected' and games.norm(y.question) = games.norm(x.question))
-      order by x.chapter_id, x.topic_no nulls first, x.question_no, x.question_id
+      order by x.reviewed_at desc, x.question_id desc
       limit 5000
     ) q join games.batches b on b.batch_id = q.batch_id
   );

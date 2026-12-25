@@ -524,7 +524,7 @@ export function blockOf(r: Written): string {
  * question's block, with a blank line between. Reading the text again gives the same rows. "Fix it" uses it to put a
  * question into the Questions box.
  */
-export function asText(rows: Written[]): string {
+export function asText<R extends Written>(rows: R[], after?: (r: R) => string): string {
   const out: string[] = [];
   const last: Partial<Record<'board' | 'class' | 'subject' | 'chapter' | 'topic', string>> = {};
   const put = (k: keyof typeof last, line: string, force = false) => {
@@ -541,7 +541,7 @@ export function asText(rows: Written[]): string {
     const chapter = r.chapter_no !== null ? `Chapter ${r.chapter_no}: ${r.chapter}` : `Chapter: ${r.chapter}`;
     if (last.chapter !== chapter || (!topic && last.topic)) { put('chapter', chapter, true); delete last.topic; }
     if (topic) put('topic', topic);
-    out.push('', blockOf(r));
+    out.push('', after ? `${blockOf(r)}\n${after(r)}` : blockOf(r));
   }
   return out.join('\n') + '\n';
 }

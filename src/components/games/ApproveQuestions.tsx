@@ -14,6 +14,7 @@ import { btn, chip, copyText, download, FIELD, lessMotion, LINKISH, plural, useE
 import { keepUndo, offerUndo } from './Undo';
 import { Empty, FadeAway, Loading, LoadFailed, Morph, Reveal, RowsTable, SlidingPill } from './shared';
 import { MyProgress } from './TargetBar';
+import { showToast } from './Toast';
 import { asText, doubts } from '@/lib/games/format';
 import { rejectedPrompt } from '@/lib/games/prompt';
 import { ACTIVITY_EVENTS, holdLost, unsavedMessage, unsavedWords, type EditDraft, type Unsaved } from '@/lib/games/unsaved';
@@ -127,6 +128,8 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
   const [getting, setGetting] = useState(false);
   const [gotNote, setGotNote] = useState('');
   const [copyingAll, setCopyingAll] = useState(false);
+  /** The database has no games.all_rejected yet: the Rejected tab is the person's own, and Copy all says so. */
+  const noAllRejected = useRef(false);
   /** Skip batch: whether the database can give one batch back, and the batch whose "skip it?" question is open. */
   const [canSkip, setCanSkip] = useState(false);
   const [skipAsk, setSkipAsk] = useState<string | null>(null);
@@ -288,10 +291,23 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
     return () => window.clearTimeout(t);
   }, [getting, detailsOpen, bank, holding]);
 
-  /** The next page of what the person approved or rejected (the first when the tab opens). */
+  /** The next page of what the person approved or rejected (the first when the tab opens). An admin's Rejected tab is
+   * everyone's, all at once (owner, 25 December 2026); without games.all_rejected it is their own, page by page. */
   const loadMore = (status: Decided) => {
     const page = pages[status];
     setPages((p) => ({ ...p, [status]: { ...p[status], started: true, loading: true } }));
+    if (canSeeAll && status === 'rejected' && !page.last && !noAllRejected.current) {
+      api.loadAllRejected().then((got) => {
+        if (!got) { noAllRejected.current = true; loadMore(status); return; }
+        const ids = new Set(got.questions.map((q) => q.id));
+        setBank((b) => b && merge({ ...b, questions: b.questions.filter((q) => !ids.has(q.id)) }, got));
+        setPages((p) => ({ ...p, rejected: { started: true, loading: false, done: true, last: got.questions.at(-1) } }));
+      }, (e: Error) => {
+        setPages((p) => ({ ...p, rejected: { ...p.rejected, loading: false } }));
+        setSaveError(`Couldn't load the rejected questions: ${e.message}`);
+      });
+      return;
+    }
     api.loadDecided(status, page.last).then((got) => {
       setBank((b) => b && merge(b, got));
       setPages((p) => ({ ...p, [status]: { started: true, loading: false, done: got.questions.length < APPROVED_PAGE, last: got.questions.at(-1) ?? page.last } }));
@@ -513,21 +529,17 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
   /** Rejected tab, admins: every rejected question (the ones the search finds, while it is open), with its reason, as one
    * prompt for the AI to fix; its answer is pasted into Write questions and sent again. */
   const copyAllRejected = async () => {
+    if (noAllRejected.current) { setSaveError('Copying every rejected question needs the latest games_pending.sql to be run first.'); return; }
+    // what the tab already holds: everyone's rejected questions, less those sent again with the same words
+    const words = search.open ? search.text.trim() : '';
+    const pick = (bank?.questions ?? []).filter((q) => q.status === 'rejected' && !q.resent && (!words || matchesSearch(q, words)));
+    if (!pick.length) { showToast(words ? `No rejected question has "${words}"` : 'No rejected questions to fix'); return; }
     setCopyingAll(true);
     setSaveError('');
-    try {
-      const all = await api.loadAllRejected();
-      if (!all) { setSaveError('Copying every rejected question needs the latest games_pending.sql to be run first.'); return; }
-      const words = search.open ? search.text.trim() : '';
-      const pick = words ? all.filter((q) => matchesSearch(q, words)) : all;
-      if (!pick.length) { setGotNote(words ? `No rejected question has "${words}".` : 'There are no rejected questions to fix.'); return; }
-      if (!(await copyText(rejectedPrompt(pick)))) { setSaveError("Couldn't copy the rejected questions. Try again."); return; }
-      setGotNote(`Copied ${plural(pick.length, 'rejected question')} with their reasons. Paste it into the AI, then paste its answer into Write questions and send it.`);
-    } catch (e) {
-      setSaveError(`Couldn't load the rejected questions: ${(e as Error).message}`);
-    } finally {
-      setCopyingAll(false);
-    }
+    const ok = await copyText(rejectedPrompt(pick));
+    setCopyingAll(false);
+    if (!ok) { setSaveError("Couldn't copy the rejected questions. Try again."); return; }
+    showToast(`Copied ${plural(pick.length, 'rejected question')}`);
   };
   const copyBatch = async (batch: string, qs: BankQuestion[]) => {
     if (!(await copyText(asText(qs)))) { setSaveError("Couldn't copy the batch. Select the questions and copy them instead."); return; }
@@ -642,7 +654,7 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
   /** The first question of the first batch, for the tour to point at. */
   const firstRow = byBatch[0]?.qs[0]?.id;
   const page = tab === 'pending' ? null : pages[tab];
-  const hint = TABS.find((t) => t.key === tab)?.hint;
+  const hint = canSeeAll && tab === 'rejected' && !noAllRejected.current ? 'Every rejected question on the team, with its reason.' : TABS.find((t) => t.key === tab)?.hint;
 
   return (
     <div className="flex flex-col gap-5">
@@ -813,7 +825,7 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
             <div className="flex flex-wrap items-center gap-2 px-1">
               {hint && <p className="min-w-0 flex-1 basis-52 text-[13px] text-warm-secondary">{hint}</p>}
               {canSeeAll && tab === 'rejected' && (
-                <button type="button" className={chip('card', 'ml-auto h-9 shrink-0 gap-1.5 px-3 text-[13px]')} disabled={copyingAll}
+                <button type="button" className={chip('card', 'ml-auto h-9 shrink-0 gap-1.5 px-3 text-[13px]')} disabled={copyingAll || (!noAllRejected.current && !pages.rejected.done)}
                   title="Every rejected question with its reason, as a prompt for the AI to fix. With the search open, only the ones it finds."
                   onClick={() => void copyAllRejected()}>
                   {copyingAll ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Copy className="size-4" aria-hidden />}

@@ -371,7 +371,7 @@ describe('the fixed list and sending', () => {
     expect(await count(`games.questions where chapter_id = 'CBSE10SCI01'`)).toBe(126);
   });
 
-  it('admins see every rejected question with its reason and who rejected it, less any sent again with the same words; nobody else does', async () => {
+  it('admins see every rejected question with its reason and who rejected it, and which were sent again with the same words; nobody else does', async () => {
     const r = await sent('ann@x.in', [Q('Gas given off when zinc meets acid?', 'Oxygen'), Q('Salt in sea water?', 'Sodium chloride'), Q('Rust is which oxide?', 'Iron oxide')]);
     const [a, b] = r.question_ids;
     await admin(`update games.questions set status = 'rejected', note = 'The answer is wrong: it is hydrogen.', reviewed_by = 'hod@x.in', reviewed_at = now() where question_id = $1`, [a]);
@@ -379,10 +379,11 @@ describe('the fixed list and sending', () => {
     refused(await as('hod@x.in', 'select games.all_rejected()'), /Only admins can see every rejected question/);
     refused(await as('ann@x.in', 'select games.all_rejected()'), /Only admins/);
     const got = await value('mod@x.in', 'select games.all_rejected()');
-    expect(got.map((q: Json) => [q.question_id, q.note, q.reviewed_by])).toEqual([[a, 'The answer is wrong: it is hydrogen.', 'hod@x.in'], [b, 'Too easy.', 'hod@x.in']]);
-    // fixed and sent again with the same question: it drops off the list
+    // newest first, whoever rejected them
+    expect(got.map((q: Json) => [q.question_id, q.note, q.reviewed_by, q.resent])).toEqual([[b, 'Too easy.', 'hod@x.in', false], [a, 'The answer is wrong: it is hydrogen.', 'hod@x.in', false]]);
+    // fixed and sent again with the same question: still listed, marked as sent again (Copy for the AI leaves it out)
     await sent('ann@x.in', [Q('Gas given off when zinc meets acid?', 'Hydrogen')]);
-    expect((await value('mod@x.in', 'select games.all_rejected()')).map((q: Json) => q.question_id)).toEqual([b]);
+    expect((await value('mod@x.in', 'select games.all_rejected()')).map((q: Json) => [q.question_id, q.resent])).toEqual([[b, false], [a, true]]);
   });
 
   it('a chapter the list gives no topics takes topics of its own: the first question under a new one adds it', async () => {

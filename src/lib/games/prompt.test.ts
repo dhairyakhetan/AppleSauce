@@ -279,16 +279,18 @@ describe('the skill: how the site works, the checker, saving files, sources and 
 });
 
 describe('the Rejected tab\'s "Copy for the AI" (admins)', () => {
-  it('lists each rejected question with its reason, and the text in the page\'s own format', () => {
+  it('is short: one line to the AI, then each question once, its reason on a Rejected line under it', () => {
     const rows = format(`Board: CBSE\nClass: 7\nSubject: Science\nChapter 4: Heat\nTopic 1: Hot and Cold\n\nQ: Instrument that measures temperature\nA: Barometer\nFill: A ___ measures how hot something is.\nWrong: Ammeter; Hygrometer; Odometer\nLevel: easy\n\nQ: Heat flows from a hot body to a cold one\nA: True\nLevel: easy\n`).rows;
-    const qs = rows.map((r, i) => ({ ...r, id: `q${i}`, batch: 'b', status: 'rejected' as const, reviewedAt: null, note: i ? 'Too easy.' : 'The answer is wrong: it is a thermometer.' }));
+    const qs = rows.map((r, i) => ({ ...r, id: `q${i}`, batch: 'b', status: 'rejected' as const, reviewedAt: null, note: i ? 'Too easy.' : 'The answer is wrong:\n it is a thermometer.' }));
     const prompt = rejectedPrompt(qs);
-    expect(prompt).toContain('1. CBSE07SCI04, Q: Instrument that measures temperature\n   A: Barometer\n   - Rejected because: The answer is wrong: it is a thermometer.');
-    expect(prompt).toContain('2. CBSE07SCI04, Q: Heat flows from a hot body to a cold one');
-    expect(prompt).toContain(INSTRUCTIONS_URL);
-    expect(prompt).toContain('Never send the same question back unchanged');
-    // the text in it reads back as the same questions, with nothing for the page to fix
-    const text = prompt.match(/```\n([\s\S]*?)\n```/)![1];
+    expect(prompt.split('\n')[0]).toBe(`Fix these rejected questions by CLAUDE.md and ${INSTRUCTIONS_URL}. Each Rejected line says why. Remove the Rejected lines and reply with all of it in one code block.`);
+    expect(prompt).toContain('Level: easy\nRejected: The answer is wrong: it is a thermometer.\n');
+    expect(prompt).toContain('A: True\nLevel: easy\nRejected: Too easy.\n');
+    // each question once, and the header lines once
+    expect(prompt.match(/Instrument that measures temperature/g)).toHaveLength(1);
+    expect(prompt.match(/^Board: /gm)).toHaveLength(1);
+    // without the Rejected lines the text reads back as the same questions
+    const text = prompt.match(/```\n([\s\S]*?)\n```/)![1].replace(/^Rejected: .*\n?/gm, '');
     expect(format(text).rows.map((r) => r.question)).toEqual(rows.map((r) => r.question));
   });
 });

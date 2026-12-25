@@ -11,6 +11,7 @@ import { WriteQuestions } from '@/components/games/WriteQuestions';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Popup } from '@/components/games/Popup';
 import { UndoBar } from '@/components/games/Undo';
+import { ToastBar } from '@/components/games/Toast';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { useAuth } from '@/lib/auth-context';
 import { isDummyMode } from '@/lib/dummy-mode';
@@ -299,6 +300,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
         </Popup>
       </Dialog>
       <UndoBar />
+      <ToastBar />
     </Shell>
   );
 }

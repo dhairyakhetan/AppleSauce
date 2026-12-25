@@ -183,13 +183,19 @@ test('pressing Get questions before there are details asks for them in the popup
 test('a person sees only what they approved and rejected themselves, never the whole pile', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page, '/games');
-  // Rejected: only theirs (the dummy "you" rejected two chapters; the others' rejections are never loaded)
+  // an admin's Rejected tab is everyone's (25 December 2026)
+  await page.getByRole('tab', { name: 'Rejected', exact: true }).click();
+  await expect(page.getByText('Every rejected question on the team, with its reason.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Chapter/ }).first()).toBeVisible();
+  const all = await page.getByRole('button', { name: /Chapter/ }).count();
+  // an HoD's is only theirs (the dummy "you" rejected two chapters; the others' rejections are never loaded)
+  await page.getByRole('button', { name: 'HoD', exact: true }).click();
   await page.getByRole('tab', { name: 'Rejected', exact: true }).click();
   await expect(page.getByText('The questions you rejected, with the reason you gave.')).toBeVisible();
   await expect(page.getByRole('button', { name: /Chapter/ }).first()).toBeVisible();
   const own = await page.getByRole('button', { name: /Chapter/ }).count();
   expect(own).toBeGreaterThan(0);
-  expect(own).toBeLessThan(5);
+  expect(own).toBeLessThan(all);
   await expect(page.locator('body')).not.toContainText(/\d+ (questions? )?waiting/i);
 });
 
@@ -376,15 +382,17 @@ test('an admin copies every rejected question with its reason for the AI; nobody
   await open(page, '/games');
   await page.getByRole('tab', { name: 'Rejected', exact: true }).click();
   const copy = page.getByRole('button', { name: 'Copy all for the AI' });
+  // the tab is everyone's rejected questions, not only the admin's own
+  await expect(page.getByText('Every rejected question on the team, with its reason.')).toBeVisible();
   await copy.click();
-  await expect(page.getByText(/^Copied \d+ rejected questions? with their reasons/)).toBeVisible();
+  // a small popup at the bottom says so, and goes
+  const toast = page.locator('[data-toast]');
+  await expect(toast).toHaveText(/^Copied \d+ rejected questions?$/);
+  await expect(toast).toHaveAttribute('data-state', 'closed', { timeout: 6_000 });
   const text = await page.evaluate(() => navigator.clipboard.readText());
-  expect(text).toContain('# Fix these rejected revision questions');
-  expect(text).toContain('https://www.shikshaq.in/games/instructions.md');
-  // more than the admin's own: everyone's rejections, each with its reason
-  const reasons = text.match(/- Rejected because: /g)?.length ?? 0;
-  const own = await page.getByRole('button', { name: /Chapter/ }).count();
-  expect(reasons).toBeGreaterThan(own);
+  expect(text.split('\n')[0]).toContain('Fix these rejected questions by CLAUDE.md and https://www.shikshaq.in/games/instructions.md');
+  const reasons = text.match(/^Rejected: /gm)?.length ?? 0;
+  expect(reasons).toBe(Number((await toast.textContent())!.match(/\d+/)![0]));
   expect(text).toMatch(/```\nBoard: .+\nClass: \d+\nSubject: .+\nChapter \d+: .+/);
   // with the search open, only what it finds
   await page.getByRole('button', { name: /Search your rejected questions/ }).click();
@@ -392,7 +400,7 @@ test('an admin copies every rejected question with its reason for the AI; nobody
   await page.getByRole('searchbox').fill(words);
   await page.getByRole('button', { name: 'Copy found for the AI' }).click();
   const found = await page.evaluate(() => navigator.clipboard.readText());
-  expect(found.match(/- Rejected because: /g)?.length ?? 0).toBeLessThanOrEqual(reasons);
+  expect(found.match(/^Rejected: /gm)?.length ?? 0).toBeLessThanOrEqual(reasons);
   expect(found).toContain(words);
   // an HoD or a member sees only their own, with no such button
   for (const role of ['HoD', 'Member']) {

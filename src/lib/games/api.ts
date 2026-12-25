@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
-import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type QuestionEdit, type RejectedQuestion, type RoleCheck, type ReviewerDetails, type Target, type TargetPeriod, type TargetUnit, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
+import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type QuestionEdit, type RoleCheck, type ReviewerDetails, type Target, type TargetPeriod, type TargetUnit, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
 
 /*
  * Everything the games pages ask the database, as one object, so the same pages run against the real database or,
@@ -62,9 +62,9 @@ export interface GamesApi {
   loadChecked(): Promise<number | undefined>;
   /** HoDs and admins: takes the target away. */
   clearTarget(): Promise<void>;
-  /** Admins: every rejected question (with its reason and who rejected it), less any sent again with the same words;
-   * undefined when the database doesn't have games.all_rejected yet. */
-  loadAllRejected(): Promise<RejectedQuestion[] | undefined>;
+  /** Admins: every rejected question of the team, newest first, each marked `resent` once one with the same words was
+   * sent again; undefined when the database doesn't have games.all_rejected yet. */
+  loadAllRejected(): Promise<Bank | undefined>;
   /** Admins: the team. */
   loadPeople(): Promise<Person[]>;
   /** Admins: add someone, or change their role. */
@@ -238,7 +238,10 @@ export const realGamesApi: GamesApi = {
   loadAllRejected: async () => {
     const r = await db().rpc('all_rejected');
     if (r.error && NOT_THERE.test(r.error.message)) return undefined;
-    return (await ask<(DbQuestion & { reviewed_by?: string | null })[]>(Promise.resolve(r))).map((q) => ({ ...fromDb(q), rejectedBy: q.reviewed_by ?? null }));
+    const rows = await ask<(DbQuestion & { resent?: boolean })[]>(Promise.resolve(r));
+    const bank = toBank(rows);
+    bank.questions.forEach((q, i) => { if (rows[i].resent) q.resent = true; });
+    return bank;
   },
   loadPeople: () => ask<Person[]>(db().rpc('admin_people')),
   setPersonRole: async (email, role) => { await ask<null>(db().rpc('admin_set_role', { person: email, new_role: role })); },

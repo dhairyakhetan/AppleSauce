@@ -1550,11 +1550,12 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
       await wait();
       need('team');
       if (roleOf() !== 'admin') throw new Error('Only admins can see every rejected question.');
-      // as games.all_rejected: less any sent again with the same words, in chapter and question order
-      return s.questions
-        .filter((q) => q.status === 'rejected' && !s.questions.some((y) => y.chapter_id === q.chapter_id && y.status !== 'rejected' && norm(y.question) === norm(q.question)))
-        .sort((a, b) => a.chapter_id.localeCompare(b.chapter_id) || (a.topic_no ?? -1) - (b.topic_no ?? -1) || a.question_no - b.question_no || a.id.localeCompare(b.id))
-        .map((q) => ({ ...strip(q), rejectedBy: q.reviewedBy }));
+      // as games.all_rejected: everyone's, newest first, each saying whether one with the same words was sent again
+      const all = s.questions.filter((q) => q.status === 'rejected')
+        .sort((a, b) => (b.reviewedAt ?? '').localeCompare(a.reviewedAt ?? '') || b.id.localeCompare(a.id));
+      const bank = bankOf(all);
+      bank.questions.forEach((q) => { if (s.questions.some((y) => y.chapter_id === q.chapter_id && y.status !== 'rejected' && norm(y.question) === norm(q.question))) q.resent = true; });
+      return bank;
     },
     async loadChecked() {
       await wait();

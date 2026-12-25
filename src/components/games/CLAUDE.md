@@ -251,15 +251,20 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   with two of them. With few different answers a game is simply smaller, down to its least size (`distinctFor`, which
   Try the games' `playable` uses); How it plays (`one-question.ts`) never joins a question to others with its answer. Tests:
   `engine/one-each.test.ts`, the stress test (it checks against `gamePool`).
-- **Copy all for the AI, on Rejected (25 December 2026, owner: "feed the rejected questions back with their reason to the AI so it can correct them and send them back"):**
-  admins only (`canSeeAll`): a small button beside the search on the Rejected tab copies every rejected question of the
-  whole team, or only those the open search finds, as one prompt (`rejectedPrompt` in `prompt.ts`): each question with
-  its chapter code and "Rejected because: <reason>", the rules link, then the whole text in the page's format, asking for
-  it back in one code block to paste into Write questions and send. `games.all_rejected()` (admins only, at most 5000,
-  in chapter order) leaves out a rejected question once one with the same words was sent again and waits or is approved,
-  so a fixed question drops off. It is in `games_pending.sql`; until that is run the button says so. The tab's own list
-  still shows only what the person rejected. Tests: "admins see every rejected question" in `database.test.ts`, the
-  Rejected test in `prompt.test.ts`, "an admin copies every rejected question" in `getquestions.e2e.ts`.
+- **An admin's Rejected tab is everyone's, and Copy all for the AI (25 December 2026, owner: "feed the rejected questions
+  back with their reason to the AI so it can correct them and send them back"; "for admin, Rejected shows ALL questions rejected"):**
+  for admins (`canSeeAll`) the Rejected tab loads every rejected question of the team at once from `games.all_rejected()`
+  (admins only, newest first, at most 5000, each with `resent` true once a question with the same words was sent again and
+  waits or is approved), saying "Every rejected question on the team, with its reason."; HoDs and members still see only their
+  own. A small button beside the search copies what the tab already holds (no second load), less the `resent` ones, or only
+  what the open search finds, as one short prompt (`rejectedPrompt` in `prompt.ts`, owner: "the AI reads it, not me; no
+  instructions, no repeats"): one line ("Fix these rejected questions by CLAUDE.md and <rules link>. Each Rejected line says
+  why. Remove the Rejected lines and reply with all of it in one code block.") and the questions in the page's format, each
+  once, with its reason on a `Rejected:` line under its block (`asText`'s `after`). "Copied N rejected questions" shows in
+  a small popup at the bottom that goes by itself (`showToast` and `ToastBar` in `Toast.tsx`, where the Undo bar sits).
+  Without the SQL the tab is the person's own and the button says to run it. `games.all_rejected` is in `games_pending.sql`.
+  Tests: "admins see every rejected question" in `database.test.ts`, the Rejected test in `prompt.test.ts`, "an admin copies
+  every rejected question" and "only what they approved and rejected themselves" in `getquestions.e2e.ts`.
 - **No limit on how many questions (25 December 2026, owner):** the 30 per topic and 80 per chapter are gone from the
   checker (`format.ts`, so `check.mjs` too), the guide and the rules page (version 2.1). The database never had them: a
   send adds to the chapter's stored questions, numbered after them (`max(question_no) + 1`, up to 999 per topic, the
