@@ -1,4 +1,4 @@
--- Games: Edit on Approve questions, each chapter's question count, and the team's target. Backup first, paste all, Run. All three rows should say ok.
+-- Games: Edit on Approve questions, each chapter's question count, the team's target, and every rejected question for admins. Backup first, paste all, Run. All four rows should say ok.
 begin;
 alter table games.questions add column if not exists edited boolean not null default false;
 create table if not exists games.question_edits (
@@ -165,6 +165,28 @@ begin
 end $$;
 revoke execute on function games.target_done(text, games.target), games.target_round(games.target), games.target(), games.set_target(text, int, text, timestamptz, boolean, timestamptz), games.clear_target(), games.my_checked() from public, anon, authenticated;
 grant execute on function games.target(), games.set_target(text, int, text, timestamptz, boolean, timestamptz), games.clear_target(), games.my_checked() to authenticated;
+-- Every rejected question with its reason and who rejected it, for admins only: the Rejected tab's "Copy for the AI",
+-- so a chatbot can fix them and they are sent again (owner, 25 December 2026). One already sent again with the same
+-- words (waiting or approved) is left out. In chapter and question order, at most 5000.
+create or replace function games.all_rejected() returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if games.team_role() is distinct from 'admin' then raise exception 'Only admins can see every rejected question.'; end if;
+  return (
+    select coalesce(jsonb_agg((to_jsonb(q) - 'seen_at') || jsonb_build_object('sent_at', b.sent_at)
+                              order by q.chapter_id, q.topic_no nulls first, q.question_no, q.question_id), '[]')
+    from (
+      select * from games.questions x
+      where x.status = 'rejected'
+        and not exists (select 1 from games.questions y
+                        where y.chapter_id = x.chapter_id and y.status <> 'rejected' and games.norm(y.question) = games.norm(x.question))
+      order by x.chapter_id, x.topic_no nulls first, x.question_no, x.question_id
+      limit 5000
+    ) q join games.batches b on b.batch_id = q.batch_id
+  );
+end $$;
+revoke execute on function games.all_rejected() from public, anon, authenticated;
+grant execute on function games.all_rejected() to authenticated;
 commit;
 select 'edit' as what, case when to_regprocedure('games.edit_question(text,text,text,text[],text,text[])') is not null
   and has_function_privilege('authenticated', 'games.edit_question(text,text,text,text[],text,text[])', 'EXECUTE')
@@ -179,4 +201,7 @@ union all select 'target', case when to_regclass('games.target') is not null
   and not has_function_privilege('authenticated', 'games.target_done(text,games.target)', 'EXECUTE')
   and not has_function_privilege('authenticated', 'games.target_round(games.target)', 'EXECUTE')
   and not has_table_privilege('authenticated', 'games.target', 'SELECT')
+  then 'ok' else 'NOT OK' end
+union all select 'rejected for admins', case when to_regprocedure('games.all_rejected()') is not null
+  and has_function_privilege('authenticated', 'games.all_rejected()', 'EXECUTE') and not has_function_privilege('anon', 'games.all_rejected()', 'EXECUTE')
   then 'ok' else 'NOT OK' end;

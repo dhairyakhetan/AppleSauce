@@ -98,6 +98,8 @@ export interface BankQuestion extends Row { id: string; batch: string; status: S
 /** What Edit on Approve questions can change in a waiting question. */
 export type QuestionEdit = Pick<Row, 'question' | 'answer' | 'also' | 'fill' | 'wrong_options'>;
 export interface Bank { batches: Batch[]; questions: BankQuestion[] }
+/** A rejected question as an admin sees it (games.all_rejected): with who rejected it. */
+export interface RejectedQuestion extends BankQuestion { rejectedBy: string | null }
 
 /** Approve, reject (with a reason) or move back to waiting, on the page's copy of the bank. */
 export function setStatus(bank: Bank, ids: string[], status: Status, note: string, at: string): Bank {

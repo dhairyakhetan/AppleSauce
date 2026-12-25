@@ -23,7 +23,7 @@ to, so anything changed there stays changed.
 
 **Run on 19 December 2026 (owner):** the live database is now as `install.sql` was at AppleSauce 84f83514 (kept as
 `archive/install_as_live_20261219.sql`); the file that was run (Skip batch and Skip question, the from-memory flag, 2 minute holds) is
-`archive/games_pending_run_20261219.sql`, and `games_pending.sql` started again from it. **Waiting to be run:** part 1, Edit, part 2, each chapter's question count in `catalog()` (both 19 December 2026), and part 3, the team's target (`games.target`, 20 December 2026). It is ONE short file with no comments (owner, 19 December 2026: the shorter version became `games_pending.sql` and the long one with comments was dropped; no `games_pending_short.sql`): one line at the top says what is in it, then `begin;` ... `commit;` and the check rows. **Every new database change goes into
+`archive/games_pending_run_20261219.sql`, and `games_pending.sql` started again from it. **Waiting to be run:** part 1, Edit, part 2, each chapter's question count in `catalog()` (both 19 December 2026), part 3, the team's target (`games.target`, 20 December 2026), and part 4, every rejected question for admins (`games.all_rejected`, 25 December 2026). It is ONE short file with no comments (owner, 19 December 2026: the shorter version became `games_pending.sql` and the long one with comments was dropped; no `games_pending_short.sql`): one line at the top says what is in it, then `begin;` ... `commit;` and the check rows. **Every new database change goes into
 `games_pending.sql`** (added to its one-line summary at the top, and its own rows in the check), never into a separate
 paste file, and the file is sent to the owner after every change to it. It stays one transaction, safe to run twice, games schema only, no
 row changed, with "The check" after `commit;` (every row ok). `database.test.ts` ("games_pending.sql takes the live database...") installs
@@ -250,6 +250,15 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   with two of them. With few different answers a game is simply smaller, down to its least size (`distinctFor`, which
   Try the games' `playable` uses); How it plays (`one-question.ts`) never joins a question to others with its answer. Tests:
   `engine/one-each.test.ts`, the stress test (it checks against `gamePool`).
+- **Copy all for the AI, on Rejected (25 December 2026, owner: "feed the rejected questions back with their reason to the AI so it can correct them and send them back"):**
+  admins only (`canSeeAll`): a small button beside the search on the Rejected tab copies every rejected question of the
+  whole team, or only those the open search finds, as one prompt (`rejectedPrompt` in `prompt.ts`): each question with
+  its chapter code and "Rejected because: <reason>", the rules link, then the whole text in the page's format, asking for
+  it back in one code block to paste into Write questions and send. `games.all_rejected()` (admins only, at most 5000,
+  in chapter order) leaves out a rejected question once one with the same words was sent again and waits or is approved,
+  so a fixed question drops off. Part 4 of `games_pending.sql`; until it is run the button says so. The tab's own list
+  still shows only what the person rejected. Tests: "admins see every rejected question" in `database.test.ts`, the
+  Rejected test in `prompt.test.ts`, "an admin copies every rejected question" in `getquestions.e2e.ts`.
 - **No limit on how many questions (25 December 2026, owner):** the 30 per topic and 80 per chapter are gone from the
   checker (`format.ts`, so `check.mjs` too), the guide and the rules page (version 2.1). The database never had them: a
   send adds to the chapter's stored questions, numbered after them (`max(question_no) + 1`, up to 999 per topic, the

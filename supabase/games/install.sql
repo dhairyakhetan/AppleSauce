@@ -683,6 +683,27 @@ begin
   );
 end $$;
 
+-- Every rejected question with its reason and who rejected it, for admins only: the Rejected tab's "Copy for the AI",
+-- so a chatbot can fix them and they are sent again (owner, 25 December 2026). One already sent again with the same
+-- words (waiting or approved) is left out. In chapter and question order, at most 5000.
+create function games.all_rejected() returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if games.team_role() is distinct from 'admin' then raise exception 'Only admins can see every rejected question.'; end if;
+  return (
+    select coalesce(jsonb_agg((to_jsonb(q) - 'seen_at') || jsonb_build_object('sent_at', b.sent_at)
+                              order by q.chapter_id, q.topic_no nulls first, q.question_no, q.question_id), '[]')
+    from (
+      select * from games.questions x
+      where x.status = 'rejected'
+        and not exists (select 1 from games.questions y
+                        where y.chapter_id = x.chapter_id and y.status <> 'rejected' and games.norm(y.question) = games.norm(x.question))
+      order by x.chapter_id, x.topic_no nulls first, x.question_no, x.question_id
+      limit 5000
+    ) q join games.batches b on b.batch_id = q.batch_id
+  );
+end $$;
+
 -- Approve (approved), reject with a reason (rejected) or move back to waiting (pending). Returns what changed and what was
 -- skipped. Everyone on the team, but only for waiting questions in a batch Get questions gave them, or questions they decided themselves
 -- (to change their mind), never their own questions (an admin can step in anywhere).
@@ -1483,7 +1504,7 @@ grant execute on function games.my_role(), games.catalog(), games.submit_batch(j
   games.hod_set_status(text[], text, text), games.admin_people(), games.admin_set_role(text, text), games.admin_remove(text),
   games.admin_list(), games.admin_save_chapters(jsonb), games.admin_topic_questions(text, int),
   games.claim_batches(text, int, text[], int, boolean, text[]), games.release_batch(text), games.edit_question(text, text, text, text[], text, text[]), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity(),
-  games.target(), games.set_target(text, int, text, timestamptz, boolean, timestamptz), games.clear_target(), games.my_checked() to authenticated;
+  games.target(), games.set_target(text, int, text, timestamptz, boolean, timestamptz), games.clear_target(), games.my_checked(), games.all_rejected() to authenticated;
 
 -- ---------------------------------------------------------------- the moderator
 
@@ -2115,7 +2136,7 @@ begin
   where p.pronamespace = 'games'::regnamespace and has_function_privilege('authenticated', p.oid, 'EXECUTE')
     and p.proname not in ('my_role', 'catalog', 'submit_batch', 'bank', 'my_waiting', 'my_decided', 'hod_set_status', 'admin_people', 'admin_set_role', 'admin_remove',
                           'admin_list', 'admin_save_chapters', 'admin_topic_questions', 'claim_batches', 'claim_stats', 'claims_keepalive', 'release_claims', 'release_batch', 'edit_question', 'team_activity',
-                          'target', 'set_target', 'clear_target', 'my_checked');
+                          'target', 'set_target', 'clear_target', 'my_checked', 'all_rejected');
   if bad is not null then raise exception 'Stopped: signed-in people could call %. Nothing was kept.', bad; end if;
   select string_agg(c.oid::regclass::text, ', ') into bad from pg_class c
   where c.relnamespace = 'games'::regnamespace and c.relkind = 'r'

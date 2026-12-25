@@ -15,6 +15,7 @@ import { keepUndo, offerUndo } from './Undo';
 import { Empty, FadeAway, Loading, LoadFailed, Morph, Reveal, RowsTable, SlidingPill } from './shared';
 import { MyProgress } from './TargetBar';
 import { asText, doubts } from '@/lib/games/format';
+import { rejectedPrompt } from '@/lib/games/prompt';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Popup } from './Popup';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -89,7 +90,9 @@ const flag = (key: string) => { try { return !!localStorage.getItem(key); } catc
 const setFlag = (key: string) => { try { localStorage.setItem(key, '1'); } catch { /* private window: asked again next visit */ } };
 
 /** `canDownload`: admins can download a chapter's approved questions. */
-export function ApproveQuestions({ api, canDownload, catalog, active = true }: { api: GamesApi; canDownload: boolean;
+export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog, active = true }: { api: GamesApi; canDownload: boolean;
+  /** An admin: the Rejected tab copies every rejected question, with its reason, as a prompt for the AI to fix. */
+  canSeeAll?: boolean;
   /** The fixed list of chapters, for the boards, grades and subjects in "Your details" (without it, what the questions here have). */
   catalog?: ListChapter[];
   /** On screen (it stays mounted under the other parts): the target is read again each time it comes back. */
@@ -122,6 +125,7 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
   const [detailsAuto, setDetailsAuto] = useState(false);
   const [getting, setGetting] = useState(false);
   const [gotNote, setGotNote] = useState('');
+  const [copyingAll, setCopyingAll] = useState(false);
   /** Skip batch: whether the database can give one batch back, and the batch whose "skip it?" question is open. */
   const [canSkip, setCanSkip] = useState(false);
   const [skipAsk, setSkipAsk] = useState<string | null>(null);
@@ -475,6 +479,25 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
     clearNotes([q.id], false); // the notes are worked out again for the new words
     load();
   });
+  /** Rejected tab, admins: every rejected question (the ones the search finds, while it is open), with its reason, as one
+   * prompt for the AI to fix; its answer is pasted into Write questions and sent again. */
+  const copyAllRejected = async () => {
+    setCopyingAll(true);
+    setSaveError('');
+    try {
+      const all = await api.loadAllRejected();
+      if (!all) { setSaveError('Copying every rejected question needs the latest games_pending.sql to be run first.'); return; }
+      const words = search.open ? search.text.trim() : '';
+      const pick = words ? all.filter((q) => matchesSearch(q, words)) : all;
+      if (!pick.length) { setGotNote(words ? `No rejected question has "${words}".` : 'There are no rejected questions to fix.'); return; }
+      if (!(await copyText(rejectedPrompt(pick)))) { setSaveError("Couldn't copy the rejected questions. Try again."); return; }
+      setGotNote(`Copied ${plural(pick.length, 'rejected question')} with their reasons. Paste it into the AI, then paste its answer into Write questions and send it.`);
+    } catch (e) {
+      setSaveError(`Couldn't load the rejected questions: ${(e as Error).message}`);
+    } finally {
+      setCopyingAll(false);
+    }
+  };
   const copyBatch = async (batch: string, qs: BankQuestion[]) => {
     if (!(await copyText(asText(qs)))) { setSaveError("Couldn't copy the batch. Select the questions and copy them instead."); return; }
     setCopied(batch);
@@ -743,14 +766,22 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
           <>
             <div className="flex flex-wrap items-center gap-2 px-1">
               {hint && <p className="min-w-0 flex-1 basis-52 text-[13px] text-warm-secondary">{hint}</p>}
+              {canSeeAll && tab === 'rejected' && (
+                <button type="button" className={chip('card', 'ml-auto h-9 shrink-0 gap-1.5 px-3 text-[13px]')} disabled={copyingAll}
+                  title="Every rejected question with its reason, as a prompt for the AI to fix. With the search open, only the ones it finds."
+                  onClick={() => void copyAllRejected()}>
+                  {copyingAll ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+                  {search.open && search.text.trim() ? 'Copy found for the AI' : 'Copy all for the AI'}
+                </button>
+              )}
               {shown.length > 0 && !search.open && (
-                <button ref={searchButton} type="button" className={chip('card', 'ml-auto size-9 shrink-0 justify-center px-0')} aria-label={`Search your ${tab} questions`} title="Search"
+                <button ref={searchButton} type="button" className={chip('card', cn(!(canSeeAll && tab === 'rejected') && 'ml-auto', 'size-9 shrink-0 justify-center px-0'))} aria-label={`Search your ${tab} questions`} title="Search"
                   onClick={() => setSearch({ open: true, text: '' })}>
                   <Search aria-hidden />
                 </button>
               )}
               {search.open && (
-                <div className={cn('games-search relative ml-auto w-full sm:w-72', searchShutting && 'games-search-shut')}>
+                <div className={cn('games-search relative w-full sm:w-72', !(canSeeAll && tab === 'rejected') && 'ml-auto', searchShutting && 'games-search-shut')}>
                   <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-warm-meta" />
                   <input autoFocus type="search" value={search.text} aria-label={`Search your ${tab} questions`} placeholder={`Search your ${tab} questions`} autoComplete="off" spellCheck={false}
                     onChange={(e) => setSearch({ open: true, text: e.target.value })}

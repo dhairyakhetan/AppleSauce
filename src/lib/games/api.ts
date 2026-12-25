@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
-import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type QuestionEdit, type RoleCheck, type ReviewerDetails, type Target, type TargetPeriod, type TargetUnit, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
+import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type QuestionEdit, type RejectedQuestion, type RoleCheck, type ReviewerDetails, type Target, type TargetPeriod, type TargetUnit, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
 
 /*
  * Everything the games pages ask the database, as one object, so the same pages run against the real database or,
@@ -62,6 +62,9 @@ export interface GamesApi {
   loadChecked(): Promise<number | undefined>;
   /** HoDs and admins: takes the target away. */
   clearTarget(): Promise<void>;
+  /** Admins: every rejected question (with its reason and who rejected it), less any sent again with the same words;
+   * undefined when the database doesn't have games.all_rejected yet. */
+  loadAllRejected(): Promise<RejectedQuestion[] | undefined>;
   /** Admins: the team. */
   loadPeople(): Promise<Person[]>;
   /** Admins: add someone, or change their role. */
@@ -232,6 +235,11 @@ export const realGamesApi: GamesApi = {
     return ask<number>(Promise.resolve(r));
   },
   clearTarget: async () => { await ask<null>(db().rpc('clear_target')); },
+  loadAllRejected: async () => {
+    const r = await db().rpc('all_rejected');
+    if (r.error && NOT_THERE.test(r.error.message)) return undefined;
+    return (await ask<(DbQuestion & { reviewed_by?: string | null })[]>(Promise.resolve(r))).map((q) => ({ ...fromDb(q), rejectedBy: q.reviewed_by ?? null }));
+  },
   loadPeople: () => ask<Person[]>(db().rpc('admin_people')),
   setPersonRole: async (email, role) => { await ask<null>(db().rpc('admin_set_role', { person: email, new_role: role })); },
   removePerson: async (email) => { await ask<null>(db().rpc('admin_remove', { person: email })); },

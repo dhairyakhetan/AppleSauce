@@ -369,3 +369,35 @@ test('a quick double click on Approve decides the question once, with one Undo',
   await expect(bar).not.toContainText('more');
   await expect(batches(page).first().getByRole('button', { name: `Approve all ${all - 1}`, exact: true })).toBeVisible();
 });
+
+test('an admin copies every rejected question with its reason for the AI; nobody else has the button', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, '/games');
+  await page.getByRole('tab', { name: 'Rejected', exact: true }).click();
+  const copy = page.getByRole('button', { name: 'Copy all for the AI' });
+  await copy.click();
+  await expect(page.getByText(/^Copied \d+ rejected questions? with their reasons/)).toBeVisible();
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toContain('# Fix these rejected revision questions');
+  expect(text).toContain('https://www.shikshaq.in/games/instructions.md');
+  // more than the admin's own: everyone's rejections, each with its reason
+  const reasons = text.match(/- Rejected because: /g)?.length ?? 0;
+  const own = await page.getByRole('button', { name: /Chapter/ }).count();
+  expect(reasons).toBeGreaterThan(own);
+  expect(text).toMatch(/```\nBoard: .+\nClass: \d+\nSubject: .+\nChapter \d+: .+/);
+  // with the search open, only what it finds
+  await page.getByRole('button', { name: /Search your rejected questions/ }).click();
+  const words = (text.match(/\nQ: (\S+)/)?.[1] ?? '').replace(/[^\p{L}\p{N}]/gu, '');
+  await page.getByRole('searchbox').fill(words);
+  await page.getByRole('button', { name: 'Copy found for the AI' }).click();
+  const found = await page.evaluate(() => navigator.clipboard.readText());
+  expect(found.match(/- Rejected because: /g)?.length ?? 0).toBeLessThanOrEqual(reasons);
+  expect(found).toContain(words);
+  // an HoD or a member sees only their own, with no such button
+  for (const role of ['HoD', 'Member']) {
+    await page.getByRole('button', { name: role, exact: true }).click();
+    await page.getByRole('tab', { name: 'Rejected', exact: true }).click();
+    await expect(page.getByRole('button', { name: /for the AI/ })).toHaveCount(0);
+  }
+});

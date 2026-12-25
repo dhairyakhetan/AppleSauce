@@ -17,8 +17,8 @@
  * it is. prompt.test.ts fails if instructions.md or these prompts drift from the checker.
  */
 import { isOpen } from './catalog';
-import { MAX_ANSWER_WORDS, MIN_OPTIONS, missing, problemsByRow, type Issue } from './format';
-import { DIFFICULTIES, type ListChapter, type Row } from './rows';
+import { asText, MAX_ANSWER_WORDS, MIN_OPTIONS, missing, problemsByRow, type Issue } from './format';
+import { DIFFICULTIES, type BankQuestion, type ListChapter, type Row } from './rows';
 
 const FENCE = '```';
 const block = (lines: string) => `${FENCE}\n${lines}\n${FENCE}`;
@@ -117,6 +117,39 @@ ${text.trimEnd()}
 ${fence}
 
 Write the entire text again, from the Board line to the last question, with these fixes and nothing else changed. Put all of it in ONE code block, so I can copy it at once.
+`;
+}
+
+/**
+ * The Rejected tab's "Copy for the AI" (admins, 25 December 2026): rejected questions, each with the reason it was
+ * rejected, and the whole text in the page's format, for a chatbot to fix so they can be sent again on Write questions.
+ * The reasons are listed apart from the text (the format has no line for them), numbered in the text's order.
+ */
+export function rejectedPrompt(qs: readonly BankQuestion[]): string {
+  const order = [...qs].sort((a, b) => a.chapter_id.localeCompare(b.chapter_id) || (a.topic_no ?? -1) - (b.topic_no ?? -1) || a.question_no - b.question_no);
+  const text = asText(order);
+  const fence = text.includes(FENCE) ? '````' : FENCE;
+  const listed = order.map((q, k) => `${k + 1}. ${q.chapter_id}, Q: ${q.question}\n   A: ${q.answer}\n   - Rejected because: ${q.note.trim() || '(no reason given)'}`);
+  return `# Fix these rejected revision questions
+
+A teacher checked these questions and rejected them. Each one is listed with the reason. Fix each question so that the reason no longer applies, and keep everything else as it is.
+
+${listed.join('\n\n')}
+
+How to fix them:
+- Make the smallest change that answers the reason. If the reason says the fact is wrong, put the right fact. If it says the question is off the chapter, too easy or not worth asking, write a better question on the same topic in its place.
+- Never send the same question back unchanged: each one must be different from what was rejected.
+- Keep the Board, Class, Subject, Chapter and Topic lines exactly as they are.
+- Every question follows the rules at ${INSTRUCTIONS_URL} (open it and read all of it, down to the heading "End of instructions"): Q, A, Also only for another right answer, Fill with one ___, ${MIN_OPTIONS} wrong options separated by ";", and Level (${or(DIFFICULTIES)}). A True/False question has only Q, A: True or A: False, and Level.
+- If a fact can't be checked in the textbook or an official board site, say so after the code block instead of guessing.
+
+The text:
+
+${fence}
+${text.trimEnd()}
+${fence}
+
+Write the entire text again, with the fixed questions and nothing else changed. Put all of it in ONE code block, so I can copy it at once and paste it into the page.
 `;
 }
 

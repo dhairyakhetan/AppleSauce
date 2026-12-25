@@ -239,7 +239,7 @@ describe('installing it', () => {
     const callable = async (role: string) => (await admin(`select p.proname from pg_proc p where p.pronamespace = 'games'::regnamespace and has_function_privilege('${role}', p.oid, 'EXECUTE') order by 1`)).map((r) => r.proname);
     expect(await callable('anon')).toEqual([]);
     expect(await callable('authenticated')).toEqual(['admin_list', 'admin_people', 'admin_remove', 'admin_save_chapters', 'admin_set_role',
-      'admin_topic_questions', 'bank', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'clear_target', 'edit_question', 'hod_set_status', 'my_checked', 'my_decided', 'my_role', 'my_waiting',
+      'admin_topic_questions', 'all_rejected', 'bank', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'clear_target', 'edit_question', 'hod_set_status', 'my_checked', 'my_decided', 'my_role', 'my_waiting',
       'release_batch', 'release_claims', 'set_target', 'submit_batch', 'target', 'team_activity']);
   });
 });
@@ -369,6 +369,20 @@ describe('the fixed list and sending', () => {
     const again = await sent('ann@x.in', [...many(1, 0), ...many(1, 125)]);
     expect([again.sent, again.already]).toEqual([1, 1]);
     expect(await count(`games.questions where chapter_id = 'CBSE10SCI01'`)).toBe(126);
+  });
+
+  it('admins see every rejected question with its reason and who rejected it, less any sent again with the same words; nobody else does', async () => {
+    const r = await sent('ann@x.in', [Q('Gas given off when zinc meets acid?', 'Oxygen'), Q('Salt in sea water?', 'Sodium chloride'), Q('Rust is which oxide?', 'Iron oxide')]);
+    const [a, b] = r.question_ids;
+    await admin(`update games.questions set status = 'rejected', note = 'The answer is wrong: it is hydrogen.', reviewed_by = 'hod@x.in', reviewed_at = now() where question_id = $1`, [a]);
+    await admin(`update games.questions set status = 'rejected', note = 'Too easy.', reviewed_by = 'hod@x.in', reviewed_at = now() where question_id = $1`, [b]);
+    refused(await as('hod@x.in', 'select games.all_rejected()'), /Only admins can see every rejected question/);
+    refused(await as('ann@x.in', 'select games.all_rejected()'), /Only admins/);
+    const got = await value('mod@x.in', 'select games.all_rejected()');
+    expect(got.map((q: Json) => [q.question_id, q.note, q.reviewed_by])).toEqual([[a, 'The answer is wrong: it is hydrogen.', 'hod@x.in'], [b, 'Too easy.', 'hod@x.in']]);
+    // fixed and sent again with the same question: it drops off the list
+    await sent('ann@x.in', [Q('Gas given off when zinc meets acid?', 'Hydrogen')]);
+    expect((await value('mod@x.in', 'select games.all_rejected()')).map((q: Json) => q.question_id)).toEqual([b]);
   });
 
   it('a chapter the list gives no topics takes topics of its own: the first question under a new one adds it', async () => {
