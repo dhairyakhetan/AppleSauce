@@ -3,6 +3,19 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-186",
+    pr: 186,
+    date: "2026-12-25",
+    title: "HOD desk: a student checks every question",
+    summary: "The computer will not clear questions by itself. That plan has ended for good.",
+    area: "hod",
+    audience: "hod",
+    features: [],
+    fixes: [
+      "The 19 December note said the computer would soon clear single questions by itself, and it popped up for HODs. Now the note is corrected and does not pop up.",
+    ],
+  },
+  {
     id: "pr-185",
     pr: 185,
     date: "2026-12-24",
@@ -266,38 +279,14 @@ export const SITE_UPDATES: SiteUpdate[] = [
     id: "pr-173",
     pr: 173,
     date: "2026-12-19",
-    title: "HOD desk: see what the computer cleared, and send it back",
-    summary: "The computer will soon be able to clear single questions by itself, never a whole paper. Each one carries a yellow Cleared by computer tag, and you can send any of them back to the student checkers. You still read the paper, edit its details and press Publish. No question has been cleared this way yet.",
+    title: "Ended: the computer clearing questions by itself",
+    summary: "This has ended for good. A student checks every question, so you will not see a yellow Cleared by computer tag on a paper.",
     area: "hod",
     audience: "hod",
-    popup: true,
-    features: [
-      {
-        title: "A yellow tag on questions the computer cleared",
-        body: "A question the computer cleared had no student check, so it is marked in yellow on the paper. The Checks step tells you how many there are and takes you to each one.",
-        steps: [
-          "Open a paper in Ready to go live and go to Checks.",
-          "Press Show me the questions the computer cleared.",
-          "Read each one, and press Next marked to move on.",
-        ],
-        where: "HOD desk, Ready to go live, inside a paper",
-        cta: { label: "Open Ready to go live", to: "/hod?tab=ready" },
-        mockup: { kind: "list", title: "Every question is checked", lines: ["2 cleared by the computer", "Question 1: Cleared by computer", "Question 3: Cleared by computer"], action: "Show me" },
-      },
-      {
-        title: "Send back to the checkers",
-        body: "Not sure about a question the computer cleared? Send it back, and a student checks it. A paper on the Ready list leaves it until that question is checked.",
-        steps: [
-          "Press Send back to the checkers under the question.",
-          "Write why, or leave the box empty.",
-          "Press Send it back, then give the paper to a checker with Auto assign all.",
-        ],
-        where: "HOD desk, Ready to go live, under each question with the yellow tag",
-        cta: { label: "Open Ready to go live", to: "/hod?tab=ready" },
-        mockup: { kind: "dialog", title: "Send back to the checkers", lines: ["The computer cleared this question.", "Why? (you can leave this empty)"], action: "Send it back" },
-      },
+    features: [],
+    fixes: [
+      "This note used to say the computer would soon clear single questions by itself. Now that will not happen, and every question it had cleared is back with the student checkers.",
     ],
-    fixes: [],
   },
   {
     id: "pr-172",
