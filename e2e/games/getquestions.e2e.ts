@@ -390,7 +390,7 @@ test('an admin copies every rejected question with its reason for the AI; nobody
   await expect(toast).toHaveText(/^Copied \d+ rejected questions?$/);
   await expect(toast).toHaveAttribute('data-state', 'closed', { timeout: 6_000 });
   const text = await page.evaluate(() => navigator.clipboard.readText());
-  expect(text.split('\n')[0]).toContain('Fix these rejected questions by CLAUDE.md and https://www.shikshaq.in/games/instructions.md');
+  expect(text.split('\n')[0]).toContain('Fix these rejected questions by CLAUDE.md and instructions.md.');
   const reasons = text.match(/^Rejected: /gm)?.length ?? 0;
   expect(reasons).toBe(Number((await toast.textContent())!.match(/\d+/)![0]));
   expect(text).toMatch(/```\nBoard: .+\nClass: \d+\nSubject: .+\nChapter \d+: .+/);

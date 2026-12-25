@@ -129,7 +129,7 @@ export function rejectedPrompt(qs: readonly BankQuestion[]): string {
   const order = [...qs].sort((a, b) => a.chapter_id.localeCompare(b.chapter_id) || (a.topic_no ?? -1) - (b.topic_no ?? -1) || a.question_no - b.question_no);
   const text = asText(order, (q) => `Rejected: ${q.note.replace(/\s+/g, ' ').trim() || '(no reason given)'}`);
   const fence = text.includes(FENCE) ? '````' : FENCE;
-  return `Fix these rejected questions by CLAUDE.md and ${INSTRUCTIONS_URL}. Each Rejected line says why. Remove the Rejected lines and reply with all of it in one code block.
+  return `Fix these rejected questions by CLAUDE.md and instructions.md. Each Rejected line says why. Remove the Rejected lines and reply with all of it in one code block.
 
 ${fence}
 ${text.trimEnd()}

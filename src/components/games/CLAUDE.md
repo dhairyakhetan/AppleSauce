@@ -258,8 +258,8 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   waits or is approved), saying "Every rejected question on the team, with its reason."; HoDs and members still see only their
   own. A small button beside the search copies what the tab already holds (no second load), less the `resent` ones, or only
   what the open search finds, as one short prompt (`rejectedPrompt` in `prompt.ts`, owner: "the AI reads it, not me; no
-  instructions, no repeats"): one line ("Fix these rejected questions by CLAUDE.md and <rules link>. Each Rejected line says
-  why. Remove the Rejected lines and reply with all of it in one code block.") and the questions in the page's format, each
+  instructions, no repeats"): one line, with no link as it is pasted in the question maker's folder where both files are ("Fix these rejected questions by
+  CLAUDE.md and instructions.md. Each Rejected line says why. Remove the Rejected lines and reply with all of it in one code block.") and the questions in the page's format, each
   once, with its reason on a `Rejected:` line under its block (`asText`'s `after`). "Copied N rejected questions" shows in
   a small popup at the bottom that goes by itself (`showToast` and `ToastBar` in `Toast.tsx`, where the Undo bar sits).
   Without the SQL the tab is the person's own and the button says to run it. `games.all_rejected` is in `games_pending.sql`.
