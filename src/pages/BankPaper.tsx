@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Clock, Flag, Search } from 'lucide-react';
 
 import { Footer } from '@/components/Footer';
@@ -16,7 +16,11 @@ import { PaperTutorLink } from '@/components/papers/paper-tutor-link';
 import { recordPaperTutorLinkClicked } from '@/lib/paper-funnel';
 import { supabase } from '@/integrations/supabase/client';
 import { logger } from '@/utils/logger';
-import { SUBJECT_PATH_TO_FILTER } from '@/utils/subjectMapping';
+import { reportLoadError } from '@/lib/load-error';
+import { paperTeacherPath } from '@/lib/paper-teacher-path';
+import { countNoun } from '@/lib/count-noun';
+import { readPaperBackFrom } from '@/lib/paper-back';
+import { figureBox } from '@/lib/figure-box';
 import { bankSubjectToSite } from '@/lib/subject-vocabulary';
 import { paperSourceName } from '@/lib/school-display';
 import { NOT_FOUND_TITLE, NOT_FOUND_DESCRIPTION } from '@/lib/not-found-copy';
@@ -38,19 +42,8 @@ import {
   QuestionRow, OptionList, QuestionMeta,
 } from '@/components/papers/printed-paper';
 
-/** The teachers route for a bank paper's subject, or the filtered browse
- *  when that subject has no page of its own. Never an invented slug. */
-function subjectTeacherPath(subject: string): string {
-  const siteName = bankSubjectToSite(subject);
-  const hit = Object.entries(SUBJECT_PATH_TO_FILTER).find(
-    ([, name]) => name.toLowerCase() === siteName.toLowerCase(),
-  );
-  return hit
-    ? hit[0]
-    : `/all-tuition-teachers-in-kolkata?filter_subjects=${encodeURIComponent(siteName)}`;
-}
 import {
-  loadPaper, loadPaperQuestions, hasYear, paperTitle,
+  loadPaper, loadPaperQuestions, loadPaperVisibleCount, peekPaper, peekPaperQuestions, hasYear, paperTitle,
   type BankPaper as BankPaperMeta, type BankQuestion,
 } from '@/lib/question-bank';
 
@@ -210,6 +203,11 @@ function FigureImage({ src, alt, dims }: { src: string; alt: string; dims?: [num
       </p>
     );
   }
+  /* With a recorded size the box is held from the first paint: the width is
+     the one the 300px height cap gives, the height follows by ratio, and the
+     padding (p-1.5, 12px in all) is taken off the room the picture may use. A
+     picture with no recorded size sizes itself, as it always did. */
+  const box = figureBox(dims);
   return (
     <img
       src={src}
@@ -218,52 +216,246 @@ function FigureImage({ src, alt, dims }: { src: string; alt: string; dims?: [num
       loading="lazy"
       decoding="async"
       onError={() => setBad(true)}
-      className="max-h-[300px] w-auto max-w-full rounded-[6px] bg-white p-1.5 shadow-border"
+      className={`${box ? '' : 'max-h-[300px] w-auto'} max-w-full rounded-[6px] bg-white p-1.5 shadow-border`}
+      style={
+        box
+          ? { boxSizing: 'content-box', width: `min(${box.width}px, calc(100% - 12px))`, height: 'auto', aspectRatio: box.aspectRatio }
+          : undefined
+      }
     />
   );
 }
 
+/* One question card.
+   A component of its own, held in memo: while the reader types in "Search in
+   this paper" only the cards whose props changed are drawn again, not every
+   question on a 186-question page. Everything it needs comes in as plain values
+   or stable callbacks for that reason.
+   The `blurPx` parameter is gone with the soft gate that needed it. It
+   ramped a CSS blur across the gated tail; under the real gate those rows
+   are never sent, so every card this renders is one the reader is entitled
+   to and there is nothing left to soften. */
+interface QuestionCardProps {
+  row: BankQuestion;
+  depth: number;
+  /** The number the badge shows (resolveDisplayNumber). */
+  shownNumber: string | null;
+  /** The question's name for assistive tech. */
+  label: string;
+  paperId: string;
+  reportOpen: boolean;
+  dims: [number, number] | undefined;
+  onToggleReport: (id: string) => void;
+  onCloseReport: () => void;
+}
+
+const QuestionCard = memo(function QuestionCard({
+  row, depth, shownNumber, label, paperId, reportOpen, dims, onToggleReport, onCloseReport,
+}: QuestionCardProps) {
+  /* QUEUE_20261002: a question held back on a live paper (set aside,
+     rejected, or still being checked). The server sends no text, options
+     or figure for it, so there is nothing to show but its number and a
+     short note. No report chip: there is nothing to report yet. */
+  if (row.held) {
+    return <HeldQuestionCard key={row.i} id={row.i} number={shownNumber} depth={depth} />;
+  }
+  /* D66: the printed display_number, when the checker/admin has recorded
+     one, wins over the client-derived a/b/c run lettering below -- it is a
+     real fact about how the paper was numbered, not a guess from repeated
+     raw numbers. Computed once so the body below can hide a leading
+     repeat of the same number (owner: "the number lives in the number
+     box only") without a second, possibly different, resolution. */
+  const qLabel = label;
+  const reportName = reportOpen
+    ? `Close report for question ${qLabel}`.trim()
+    : `Report a problem with question ${qLabel}`.trim();
+  return (
+    /* D77: a sub-part ("5(a)") nests under its parent with an indent, one
+       step per level (depth is 0 for every top-level question, so a paper
+       with no parent_question_id at all keeps a flat list). The row is
+       drawn as the printed paper draws it: number in the left margin, marks
+       in brackets on the right (printed-paper.tsx). */
+    <QuestionRow
+      key={row.i}
+      id={row.i}
+      depth={depth}
+      number={shownNumber}
+      /* Many papers print their own "[3]" inside the words; then ours
+         stands down so the number never shows twice. */
+      marks={row.m !== null && !marksInText(row.m, row.t) ? row.m : null}
+      aside={
+        /* Report, a quiet flag under the marks rather than a full-width
+           "Something wrong here?" button under every question. Icon only
+           until it is needed; the label and the field appear on tap.
+
+           The name carries the question's own number. A 186-question paper
+           put 186 buttons in the accessibility tree reading the identical
+           string, so a screen reader's element list was 186 indistinguishable
+           rows and there was no way to tell which one you were on. `title`
+           tracks aria-label rather than staying fixed, which had given the
+           expanded chip two different names at once. */
+        <button
+          type="button"
+          id={`report-chip-${row.i}`}
+          onClick={() => onToggleReport(row.i)}
+          aria-expanded={reportOpen}
+          aria-label={reportName}
+          title={reportName}
+          /* min-h-11/min-w-11 keeps the real tap target at the 44px
+             floor while the painted flag stays small, the same trick
+             ui/chip.tsx uses. */
+          className={`relative inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2 font-sans text-[12px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+            reportOpen
+              ? 'bg-brand-subtle text-brand-deep'
+              : 'text-warm-label hover:bg-muted hover:text-foreground'
+          }`}
+        >
+          <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+          <FadeLabel show={reportOpen}>Report</FadeLabel>
+        </button>
+      }
+      /* After the stem and its options, not before them: the DOM order is
+         the question, then the form you would use to describe a problem
+         with it. */
+      below={
+        reportOpen ? (
+          <QuestionReport
+            questionId={row.i}
+            paperId={paperId}
+            onDone={() => {
+              onCloseReport();
+              /* Focus goes back to the flag that opened this. Without it the
+                 whole form unmounts under the focused button and focus falls to
+                 <body>, dropping a keyboard reader at the top of a 186-question
+                 document. */
+              window.requestAnimationFrame(() => {
+                document.getElementById(`report-chip-${row.i}`)?.focus();
+              });
+            }}
+          />
+        ) : null
+      }
+    >
+      {/* The small helper line: chapter, kind, suggested time and the paper's
+          own label for this row's place in an OR-group ("Either", a repeated
+          question number). The "OR" divider between rows is presentation;
+          this label is the paper's own word. */}
+      <QuestionMeta
+        parts={[
+          row.c,
+          qtypeLabel(row.ty),
+          showSuggestedTime(row.stm) ? `${row.stm} min` : null,
+          row.al,
+        ]}
+      />
+      <DebugId label="question" value={row.i} />
+
+      {/* D66: question-level instructions ("Answer any three of the
+          following"), printed above the question stem itself, as the source
+          paper prints them. Distinct from the paper-level ones in the header
+          above. */}
+      {showQuestionInstructions(row.instr) && (
+        <MathText
+          text={row.instr as string}
+          className="mb-1.5 text-[14px] italic leading-[1.55] text-warm-secondary"
+        />
+      )}
+
+      <MathText
+        text={displayBodyWithoutDuplicateNumber(row.t, shownNumber)}
+        className="text-[15px] leading-[1.6] text-foreground"
+      />
+
+      {/* An MCQ without its choices is unanswerable, and 4,176 of them
+          arrived with the History & Civics and Economics banks.
+
+          Deliberately NOT re-lettered. 81% of these options already carry
+          their own label from the paper ("a. Dominion status", "(c) 1947"),
+          so adding a/b/c/d here would print "a. a. Dominion status"; the
+          remaining 19% have no label in the source, and inventing one would
+          be writing paper data the paper does not have. OptionList adds a
+          dot only to an option with no label of its own: presentation, not
+          a claim about how the paper numbered its choices. Text renders
+          verbatim through MathText, same as the question stem. */}
+      {row.o && row.o.length > 0 && <OptionList keyPrefix={row.i} options={row.o} />}
+
+      {row.f && (
+        <figure className="mt-2.5">
+          {/* The recorded size lets FigureImage hold a correctly shaped box
+              before the bytes arrive. Without it a figure-heavy paper shifts
+              its text continuously as images load while the reader is
+              scrolling through it.
+              Generated by scripts/generate-figure-dimensions.ts, which reads
+              the WebP headers directly rather than adding a native image
+              dependency to a build whose logs we cannot read.
+              Served from the paper-figures Storage bucket, not the deployed
+              bundle -- see supabase/migrations/20260925130000_paper_figures_bucket.sql.
+              getPublicUrl does no network call, just URL construction, so
+              this costs nothing extra per card. */}
+          <FigureImage
+            src={supabase.storage.from('paper-figures').getPublicUrl(row.f).data.publicUrl}
+            alt={`Figure for question ${shownNumber ?? ''}`}
+            dims={dims}
+          />
+        </figure>
+      )}
+    </QuestionRow>
+  );
+});
+
+/** The longest a paper's words wait for the list of picture sizes. */
+const FIGURE_SIZES_WAIT_MS = 400;
+/** The longest the sign-in box waits for the count of questions a reader can see. */
+const COUNT_WAIT_MS = 2500;
+
+/** Questions that can be drawn this instant: already here, and none with a picture whose size is still to come. */
+function questionsNow(id: string | undefined, signedIn: boolean): BankQuestion[] | null {
+  const rows = id ? peekPaperQuestions(id, signedIn) : undefined;
+  return rows && !rows.some((r) => r.f) ? rows : null;
+}
+
+/** What is already known about a paper (lib/first-page.ts asks before the page is drawn). Until the session is known
+ *  only the free questions count: everybody may see those. */
+function paperNow(id: string | undefined): { row: BankPaperMeta | null; questions: BankQuestion[]; loading: boolean } {
+  const row = (id ? peekPaper(id) : undefined) ?? null;
+  const questions = row && !row.needsReview ? questionsNow(id, false) : null;
+  return { row, questions: questions ?? [], loading: !(row?.needsReview || questions) };
+}
+
 export default function BankPaper() {
   const { id } = useParams<{ id: string }>();
-  const [paper, setPaper] = useState<BankPaperMeta | null>(null);
-  const [questions, setQuestions] = useState<BankQuestion[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [atStart] = useState(() => paperNow(id));
+  const [row, setRow] = useState<BankPaperMeta | null>(atStart.row);
+  /* How many of its questions a reader can see. `n` is null when that could not be read. Kept beside the row, not
+     written into it, so a Retry that reads the row again does not put the higher raw count back. */
+  const [seen, setSeen] = useState<{ id: string; n: number | null } | null>(null);
+  const paper = useMemo(
+    () => (row && seen?.id === row.id && seen.n !== null && seen.n !== row.questionCount ? { ...row, questionCount: seen.n } : row),
+    [row, seen],
+  );
+  const [questions, setQuestions] = useState<BankQuestion[]>(atStart.questions);
+  const [loading, setLoading] = useState(atStart.loading);
   const [failed, setFailed] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
   const [chapter, setChapter] = useState('');
   const [q, setQ] = useState('');
   const [reportFor, setReportFor] = useState('');
   const [gateOpen, setGateOpen] = useState(false);
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  /* The list this paper was opened from (the cards pass it), so the back arrow
+     returns there with its filters. A shared or searched link has none. */
+  const cameFrom = readPaperBackFrom(location.state);
 
   /* P2-2: figure-dimensions.ts is a ~114KB generated source file (intrinsic
      width/height for every figure in the whole bank, not just this paper's),
-     and was the single largest thing riding inside BankPaper's own page
-     chunk -- bigger than Browse, TeacherProfile and TeacherDashboard
-     combined per the audit. Most papers carry no figures at all, so most
-     visits to this route paid for it without ever reading a value out of it.
-     A dynamic import splits it into its own chunk that only downloads once
-     this route actually mounts, in parallel with (not blocking) the question
-     text this page exists to show. `row.f` figures already carry
-     `loading="lazy"`, so there is no visible cost: by the time any image is
-     near the viewport this has long since resolved. */
+     so it is its own chunk, fetched only for a paper that has a picture
+     (R3P4). It is fetched when the questions arrive and, unless it is slow, before
+     they are drawn, so every picture has its box from the first paint and the
+     words below do not move when it loads. If the chunk cannot be had the
+     pictures size themselves, as they did before. */
   const [figureDims, setFigureDims] = useState<Record<string, [number, number]> | null>(null);
-  /* R3P4: most papers carry zero figures (no question's row.f is set), and
-     until now the 116KB chunk above was fetched unconditionally on mount,
-     before `questions` had even loaded. Gating on "at least one loaded
-     question has row.f" skips the chunk entirely for the figure-less
-     majority, and still fetches it -- in parallel, non-blocking -- for
-     papers that do have figures, in time for the images (already
-     loading="lazy" below) that need it. */
-  const hasFigures = questions.some((row) => row.f);
-  useEffect(() => {
-    if (!hasFigures) return;
-    let cancelled = false;
-    import('@/content/figure-dimensions').then((m) => {
-      if (!cancelled) setFigureDims(m.FIGURE_DIMENSIONS);
-    });
-    return () => { cancelled = true; };
-  }, [hasFigures]);
 
   /* bank_papers.subject stores the raw bank spelling ("Mathematics"); every
      other site-facing surface (title, header, CTA, meta) uses the site's own
@@ -274,71 +466,130 @@ export default function BankPaper() {
      source is dropped from the title, the header and the card rather than
      printed as "School not recorded". */
   const sourceName = paper ? paperSourceName(paper.school) : null;
+  /* The teachers for this paper's subject, class and board (X is class 10). */
+  const teacherPath = paper ? paperTeacherPath(paper.subject, paper.cls, paper.board) : '';
   const paperHeading = paper
     ? [sourceName, `Class ${paper.cls} ${displaySubject}`].filter(Boolean).join(' · ')
     : '';
 
-  /* This paper's own row and this paper's own questions, and nothing else.
-     It used to fetch the entire bank — 6,912 questions — to read one of them. */
+  /* This paper's own row, and then its own questions, and nothing else.
+     It used to fetch the entire bank — 6,912 questions — to read one of them.
+
+     The row loads at once: it does not depend on who is reading. A paper still
+     under review shows no questions at all, not even the free preview, and the
+     questions are asked for only after the row says the paper is open, so a
+     coming-soon paper never calls the RPC and never writes read_events for
+     content nobody is meant to see yet. */
   useEffect(() => {
     let cancelled = false;
-    setPaper(null);
-    setQuestions([]);
+    const now = paperNow(id);
+    setRow(now.row);
+    setQuestions(now.questions);
+    setFigureDims(null);
     setFailed(false);
-    setLoading(true);
+    setLoading(now.loading);
     if (!id) { setLoading(false); return; }
-    /* Re-runs when the user signs in, which is the whole point: the gate now
-       withholds the rows themselves, so unlocking is a re-fetch, not a CSS
-       change. `user?.id` rather than `user` so a new object identity for the
-       same person does not re-request the paper. */
     loadPaper(id)
       .then((meta) => {
         if (cancelled) return;
-        setPaper(meta);
-        /* A paper still under review shows no questions at all, not even the
-           free preview -- and this never calls the RPC for one, so it never
-           writes read_events for content nobody is meant to see yet. */
-        if (!meta || meta.needsReview) {
-          setLoading(false);
-          return undefined;
-        }
-        return loadPaperQuestions(id, Boolean(user)).then((rows) => {
-          if (cancelled) return;
-          setQuestions(rows);
-          setLoading(false);
-        });
+        setRow(meta);
+        if (!meta || meta.needsReview) setLoading(false);
       })
       .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
     return () => { cancelled = true; };
-  }, [id, user?.id, retryTick]);
+  }, [id, retryTick]);
+
+  /* The questions, once the row has shown the paper is open AND the session is
+     known. Asking earlier fetched the paper twice for a signed-in reader (the
+     cache is keyed on signed in or not), showed them the sign-in lock for a
+     moment, and recorded two opens.
+
+     Re-runs when the user signs in, which is the whole point: the gate now
+     withholds the rows themselves, so unlocking is a re-fetch, not a CSS
+     change. `signedIn` rather than `user` so a new object identity for the
+     same person does not re-request the paper.
+
+     The visible count is a call of its own, below. */
+  const paperId = paper?.id;
+  const signedIn = Boolean(user);
+  const paperOpen = Boolean(paper && !paper.needsReview);
+  useEffect(() => {
+    if (!id || authLoading || !paperOpen || paperId !== id) return;
+    let cancelled = false;
+    const now = questionsNow(id, signedIn);
+    setQuestions(now ?? []);
+    setLoading(!now);
+    loadPaperQuestions(id, signedIn)
+      .then(async (rows) => {
+        if (cancelled) return;
+        if (rows.some((row) => row.f)) {
+          const sizes = import('@/content/figure-dimensions')
+            .then((m) => m.FIGURE_DIMENSIONS as Record<string, [number, number]>)
+            .catch(() => null);
+          void sizes.then((dims) => { if (!cancelled && dims) setFigureDims(dims); });
+          // The words never wait long for picture sizes: on a slow connection they are drawn first.
+          await Promise.race([sizes, new Promise((done) => { setTimeout(done, FIGURE_SIZES_WAIT_MS); })]);
+          if (cancelled) return;
+        }
+        setQuestions(rows);
+        setLoading(false);
+      })
+      .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
+    return () => { cancelled = true; };
+  }, [id, signedIn, authLoading, paperOpen, paperId, retryTick]);
+
+  /* The visible count, for every paper (one still under review holds questions back too). Until it is in, the row's own
+     count is drawn; the sign-in box waits for it, because "38 more questions" that turns into 35 reads as a trick. It
+     waits COUNT_WAIT_MS at the most, so a slow answer never hides the way to sign in. */
+  useEffect(() => {
+    if (!id || paperId !== id) return;
+    let cancelled = false;
+    const giveUp = setTimeout(() => { if (!cancelled) setSeen((cur) => (cur?.id === id ? cur : { id, n: null })); }, COUNT_WAIT_MS);
+    loadPaperVisibleCount(id).then((n) => {
+      clearTimeout(giveUp);
+      if (!cancelled) setSeen((cur) => (n === null && cur?.id === id ? cur : { id, n }));
+    });
+    return () => { cancelled = true; clearTimeout(giveUp); };
+  }, [id, paperId, retryTick]);
 
   useEffect(() => { setChapter(''); setQ(''); setReportFor(''); }, [id]);
 
   /* Same subject + class, for the "more papers like this" section — public
      metadata (school/cls/subject/board/year, no question text), so this
      runs for every visitor, not just a signed-in one. */
-  const [siblings, setSiblings] = useState<{ id: string; title: string; year: string | number | null }[]>([]);
+  const [siblings, setSiblings] = useState<{ id: string; title: string; year: string | number | null; questions: number | null }[]>([]);
+  /* Keyed on the paper's own subject and class, not the paper object, so the
+     count arriving a moment later does not ask again. */
+  const siblingSubject = paper?.subject;
+  const siblingClass = paper?.cls;
   useEffect(() => {
-    if (!paper) { setSiblings([]); return; }
+    if (!siblingSubject || !siblingClass) { setSiblings([]); return; }
     let cancelled = false;
     supabase
       .from('bank_papers')
-      .select('id,school,cls,subject,year')
+      .select('id,school,cls,subject,year,question_count')
       .eq('is_published', true).gt('question_count', 0)
       .eq('needs_review', false)
-      .eq('subject', paper.subject)
-      .eq('cls', paper.cls)
+      .eq('subject', siblingSubject)
+      .eq('cls', siblingClass)
       // Undated papers last, as the index does (question-bank.ts pageQuery):
       // Postgres sorts NULLs first on DESC, which would lead the list with
       // papers that have no year.
       .order('year', { ascending: false, nullsFirst: false })
       .limit(50)
-      .then(({ data }) => {
-        if (cancelled || !data) return;
-        setSiblings(data.map((r) => ({ id: r.id, title: [paperSourceName(r.school), `Class ${r.cls} ${bankSubjectToSite(r.subject)}`].filter(Boolean).join(' '), year: hasYear(r.year) ? r.year : null })));
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error || !data) {
+          /* A rail that is only a convenience, but a failed read must not look
+             like "there are no more papers". One note, then the rail is simply
+             absent as before. */
+          if (error) reportLoadError('bank-paper-siblings', error, { what: 'more papers like this' });
+          return;
+        }
+        setSiblings(data.map((r) => ({ id: r.id, title: [paperSourceName(r.school), `Class ${r.cls} ${bankSubjectToSite(r.subject)}`].filter(Boolean).join(' '), year: hasYear(r.year) ? r.year : null, questions: r.question_count })));
       });
     return () => { cancelled = true; };
-  }, [paper]);
+  }, [siblingSubject, siblingClass]);
 
   const chapters = useMemo(() => {
     const seen: string[] = [];
@@ -346,7 +597,10 @@ export default function BankPaper() {
     return seen;
   }, [questions]);
 
-  const needle = q.trim().toLowerCase();
+  /* The box answers every keystroke at once; the list follows a beat behind, so
+     typing never waits on drawing a long paper. */
+  const deferredQ = useDeferredValue(q);
+  const needle = deferredQ.trim().toLowerCase();
   const visible = useMemo(
     () => questions.filter((row) =>
       (!chapter || row.c === chapter) && questionMatchesSearch(row, needle)),
@@ -483,8 +737,13 @@ export default function BankPaper() {
 
      The old "not applied while filtering" exemption is gone with the rows it
      protected: filtering cannot reveal a question the client never received. */
+  /* Counted only once the session is known and the rows and the count have arrived: before
+     that the reader is not "signed out", the questions are just not here yet,
+     and a signed-in reader must never be shown the lock in that gap. */
   const withheld =
-    paper && !user ? Math.max(0, paper.questionCount - questions.filter((row) => !row.held).length) : 0;
+    paper && !user && !authLoading && !loading && seen?.id === paper.id
+      ? Math.max(0, paper.questionCount - questions.filter((row) => !row.held).length)
+      : 0;
   const filtering = Boolean(chapter || needle);
 
   /* Title and description come from src/lib/paper-seo.ts, the same builder
@@ -512,184 +771,38 @@ export default function BankPaper() {
      everyone, the rest free with an account") is the owner's choice of
      2026-09-30 and is true for a signed-out reader too. */
 
-  /* Many papers print their own marks inline, "Find: [3]". Our pill would then
-     say the same number twice on one card, so ours stands down; the paper's
-     own marker is the source and is never touched. */
-  const marksShownInText = (row: BankQuestion): boolean => marksInText(row.m, row.t);
-
   /* One dot-separated line, not a wall of pills. As chips these five facts ran
      to two rows on a phone and pushed the first question below the fold. */
   const facts = paper
     ? [
-        `${paper.questionCount} questions`,
+        countNoun(paper.questionCount, 'question'),
         paper.marks > 0 ? `${paper.marks} marks` : null,
-        chapters.length > 0 ? `${chapters.length} chapters` : null,
+        chapters.length > 0 ? countNoun(chapters.length, 'chapter') : null,
         paper.exam,
         hasYear(paper.year) ? paper.year : null,
       ].filter(Boolean) as string[]
     : [];
 
 
-  /* One question card.
-     The `blurPx` parameter is gone with the soft gate that needed it. It
-     ramped a CSS blur across the gated tail; under the real gate those rows
-     are never sent, so every card this renders is one the reader is entitled
-     to and there is nothing left to soften. */
-  const questionCard = (row: BankQuestion, depth = 0) => {
-    /* QUEUE_20261002: a question held back on a live paper (set aside,
-       rejected, or still being checked). The server sends no text, options
-       or figure for it, so there is nothing to show but its number and a
-       short note. No report chip: there is nothing to report yet. */
-    if (row.held) {
-      const heldNumber = resolveDisplayNumber(row.dn, displayNumbers.get(row.i), row.n);
-      return <HeldQuestionCard key={row.i} id={row.i} number={heldNumber} depth={depth} />;
-    }
-    /* D66: the printed display_number, when the checker/admin has recorded
-       one, wins over the client-derived a/b/c run lettering below -- it is a
-       real fact about how the paper was numbered, not a guess from repeated
-       raw numbers. Computed once so the body below can hide a leading
-       repeat of the same number (owner: "the number lives in the number
-       box only") without a second, possibly different, resolution. */
-    const shownNumber = resolveDisplayNumber(row.dn, displayNumbers.get(row.i), row.n);
-    const qLabel = questionNames.get(row.i) ?? '';
-    const reportName = reportFor === row.i
-      ? `Close report for question ${qLabel}`.trim()
-      : `Report a problem with question ${qLabel}`.trim();
-    return (
-      /* D77: a sub-part ("5(a)") nests under its parent with an indent, one
-         step per level (depth is 0 for every top-level question, so a paper
-         with no parent_question_id at all keeps a flat list). The row is
-         drawn as the printed paper draws it: number in the left margin, marks
-         in brackets on the right (printed-paper.tsx). */
-      <QuestionRow
-        key={row.i}
-        id={row.i}
-        depth={depth}
-        number={shownNumber}
-        /* Many papers print their own "[3]" inside the words; then ours
-           stands down so the number never shows twice. */
-        marks={row.m !== null && !marksShownInText(row) ? row.m : null}
-        aside={
-          /* Report, a quiet flag under the marks rather than a full-width
-             "Something wrong here?" button under every question. Icon only
-             until it is needed; the label and the field appear on tap.
+  /* Stable, so a question card is not redrawn just because another one's
+     report form opened. */
+  const toggleReport = useCallback((qid: string) => setReportFor((cur) => (cur === qid ? '' : qid)), []);
+  const closeReport = useCallback(() => setReportFor(''), []);
 
-             The name carries the question's own number. A 186-question paper
-             put 186 buttons in the accessibility tree reading the identical
-             string, so a screen reader's element list was 186 indistinguishable
-             rows and there was no way to tell which one you were on. `title`
-             tracks aria-label rather than staying fixed, which had given the
-             expanded chip two different names at once. */
-          <button
-            type="button"
-            id={`report-chip-${row.i}`}
-            onClick={() => setReportFor((cur) => (cur === row.i ? '' : row.i))}
-            aria-expanded={reportFor === row.i}
-            aria-label={reportName}
-            title={reportName}
-            /* min-h-11/min-w-11 keeps the real tap target at the 44px
-               floor while the painted flag stays small, the same trick
-               ui/chip.tsx uses. */
-            className={`relative inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2 font-sans text-[12px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
-              reportFor === row.i
-                ? 'bg-brand-subtle text-brand-deep'
-                : 'text-warm-label hover:bg-muted hover:text-foreground'
-            }`}
-          >
-            <Flag className="h-3.5 w-3.5" aria-hidden="true" />
-            <FadeLabel show={reportFor === row.i}>Report</FadeLabel>
-          </button>
-        }
-        /* After the stem and its options, not before them: the DOM order is
-           the question, then the form you would use to describe a problem
-           with it. */
-        below={
-          reportFor === row.i ? (
-            <QuestionReport
-              questionId={row.i}
-              paperId={paper?.id ?? ''}
-              onDone={() => {
-                setReportFor('');
-                /* Focus goes back to the flag that opened this. Without it the
-                   whole form unmounts under the focused button and focus falls to
-                   <body>, dropping a keyboard reader at the top of a 186-question
-                   document. */
-                window.requestAnimationFrame(() => {
-                  document.getElementById(`report-chip-${row.i}`)?.focus();
-                });
-              }}
-            />
-          ) : null
-        }
-      >
-        {/* The small helper line: chapter, kind, suggested time and the paper's
-            own label for this row's place in an OR-group ("Either", a repeated
-            question number). The "OR" divider between rows is presentation;
-            this label is the paper's own word. */}
-        <QuestionMeta
-          parts={[
-            row.c,
-            qtypeLabel(row.ty),
-            showSuggestedTime(row.stm) ? `${row.stm} min` : null,
-            row.al,
-          ]}
-        />
-        <DebugId label="question" value={row.i} />
-
-        {/* D66: question-level instructions ("Answer any three of the
-            following"), printed above the question stem itself, as the source
-            paper prints them. Distinct from the paper-level ones in the header
-            above. */}
-        {showQuestionInstructions(row.instr) && (
-          <MathText
-            text={row.instr as string}
-            className="mb-1.5 text-[14px] italic leading-[1.55] text-warm-secondary"
-          />
-        )}
-
-        <MathText
-          text={displayBodyWithoutDuplicateNumber(row.t, shownNumber)}
-          className="text-[15px] leading-[1.6] text-foreground"
-        />
-
-        {/* An MCQ without its choices is unanswerable, and 4,176 of them
-            arrived with the History & Civics and Economics banks.
-
-            Deliberately NOT re-lettered. 81% of these options already carry
-            their own label from the paper ("a. Dominion status", "(c) 1947"),
-            so adding a/b/c/d here would print "a. a. Dominion status"; the
-            remaining 19% have no label in the source, and inventing one would
-            be writing paper data the paper does not have. OptionList adds a
-            dot only to an option with no label of its own: presentation, not
-            a claim about how the paper numbered its choices. Text renders
-            verbatim through MathText, same as the question stem. */}
-        {row.o && row.o.length > 0 && <OptionList keyPrefix={row.i} options={row.o} />}
-
-        {row.f && (
-          <figure className="mt-2.5">
-            {/* width/height carry the intrinsic size so the browser reserves a
-                correctly shaped box before the bytes arrive. Without them a
-                figure-heavy paper shifts its text continuously as images load
-                while the reader is scrolling through it, which is worse than a
-                single shift at load. The CSS in FigureImage still decides the
-                rendered size; these only supply the aspect ratio.
-                Generated by scripts/generate-figure-dimensions.ts, which reads
-                the WebP headers directly rather than adding a native image
-                dependency to a build whose logs we cannot read.
-                Served from the paper-figures Storage bucket, not the deployed
-                bundle -- see supabase/migrations/20260925130000_paper_figures_bucket.sql.
-                getPublicUrl does no network call, just URL construction, so
-                this costs nothing extra per card. */}
-            <FigureImage
-              src={supabase.storage.from('paper-figures').getPublicUrl(row.f).data.publicUrl}
-              alt={`Figure for question ${shownNumber ?? ''}`}
-              dims={figureDims?.[row.f]}
-            />
-          </figure>
-        )}
-      </QuestionRow>
-    );
-  };
+  const renderQuestion = (row: BankQuestion, depth = 0) => (
+    <QuestionCard
+      key={row.i}
+      row={row}
+      depth={depth}
+      shownNumber={resolveDisplayNumber(row.dn, displayNumbers.get(row.i), row.n)}
+      label={questionNames.get(row.i) ?? ''}
+      paperId={paper?.id ?? ''}
+      reportOpen={reportFor === row.i}
+      dims={row.f ? figureDims?.[row.f] : undefined}
+      onToggleReport={toggleReport}
+      onCloseReport={closeReport}
+    />
+  );
 
   if (failed) {
     return (
@@ -699,12 +812,12 @@ export default function BankPaper() {
           <button
             type="button"
             onClick={() => { setFailed(false); setLoading(true); setRetryTick((n) => n + 1); }}
-            className="tap-44 mt-3 inline-flex items-center rounded-full bg-brand px-5 text-[15px] font-bold text-brand-foreground"
+            className="mt-3 inline-flex min-h-11 items-center rounded-full bg-brand px-5 text-[15px] font-bold text-brand-foreground"
           >
             Try again
           </button>
           <br />
-          <Link to="/past-papers" className="mt-3 inline-flex min-h-11 items-center font-semibold text-brand-blue">
+          <Link to="/past-papers" className="mt-3 inline-flex min-h-11 items-center font-semibold text-indigo-link-on-dark">
             Back to past papers
           </Link>
         </main>
@@ -730,8 +843,15 @@ export default function BankPaper() {
       <div className="sticky top-0 z-40 bg-panel shadow-[inset_0_-1px_0_rgba(255,255,255,.10)]">
         <div className={`${CONTAINER} flex items-center gap-3 py-[12px]`}>
           <Link
-            to="/past-papers"
-            aria-label="Back to papers"
+            to={cameFrom ?? '/past-papers'}
+            aria-label={cameFrom ? 'Back' : 'Back to papers'}
+            onClick={(e) => {
+              /* A real Back, so the list comes back as it was left: the same
+                 filters and the same place. Left alone for a new-tab click. */
+              if (!cameFrom || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              navigate(-1);
+            }}
             className="flex h-11 w-11 flex-none items-center justify-center rounded-full text-white transition-colors duration-tap hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-panel"
           >
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10">
@@ -754,8 +874,10 @@ export default function BankPaper() {
               </span>
               {paper ? <DebugId label="paper" value={paper.id} /> : null}
             </h1>
-            {facts.length > 0 && (
-              <p className="truncate text-[12px] tabular-nums text-white/60" title={facts.join(' · ')}>
+            {(loading || facts.length > 0) && (
+              /* Held open while loading: this bar grew by a line when the facts
+                 arrived and pushed the whole paper down. */
+              <p className="min-h-[18px] truncate text-[12px] tabular-nums text-white/60" title={facts.join(' · ') || undefined}>
                 {facts.join(' · ')}
               </p>
             )}
@@ -764,7 +886,7 @@ export default function BankPaper() {
       </div>
 
       {/* Outside the sticky block, so these scroll away with the page. */}
-      {(chapters.length > 1 || questions.length > 0) && (
+      {(loading || chapters.length > 1 || questions.length > 0) && (
         <div className="bg-panel">
           <div className={`${CONTAINER} pb-3`}>
             <div className="relative">
@@ -780,6 +902,8 @@ export default function BankPaper() {
                 className="h-10 w-full rounded-full bg-white/10 pl-10 pr-4 text-base text-white placeholder:text-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-panel"
               />
             </div>
+            {/* Held for the chapter buttons, which nearly every Maths paper has and no other subject does yet. */}
+            {loading && (!paper || displaySubject === 'Maths') && <div className="mt-2.5 h-9" aria-hidden="true" />}
             {chapters.length > 1 && (
               /* overscroll-x-contain: this row starts flush with the physical
                  left edge on mobile (-mx-4 cancels the page's own padding), so
@@ -813,14 +937,16 @@ export default function BankPaper() {
       <main id="main-content" className={`flex-1 ${CONTAINER} pb-14 pt-4`}>
         {/* The way to a teacher, near the top: until now it sat after the
             whole paper. The slot is held open while the paper loads and the
-            link fills it, so nothing below moves when it appears. */}
-        {(loading || (paper && !paper.needsReview)) && (
+            link fills it, so nothing below moves when it appears. A paper
+            that is not open yet gets it too: its reader still needs a teacher. */}
+        {(loading || paper) && (
           <div className="mb-3 min-h-11">
-            {paper && !paper.needsReview && (
-              <PaperTutorLink to={subjectTeacherPath(paper.subject)} subject={displaySubject} />
+            {paper && (
+              <PaperTutorLink to={teacherPath} subject={displaySubject} />
             )}
           </div>
         )}
+        {loading && !paper && <div className="h-[113px] sm:h-[59px]" aria-hidden="true" />}
         {paper && !paper.needsReview && (
           <>
             <PaperDisclaimerDialog />
@@ -836,16 +962,13 @@ export default function BankPaper() {
             the paper rather than scrolling inside itself, so the page keeps
             one scrollbar. */}
         <PaperSurface>
-          {loading && (
-            /* The final layout in outline: a header, then rows with a number
-               in the margin, so the sheet settles into place without a jump. */
-            <div className="grid gap-5" aria-busy="true">
-              <p role="status" className="sr-only">Loading the paper</p>
-              <div className="mx-auto h-[88px] w-full max-w-md animate-shimmer rounded-[6px] bg-muted bg-[length:200%_100%]" />
-              {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="h-[72px] animate-shimmer rounded-[6px] bg-muted bg-[length:200%_100%]" />
-              ))}
-            </div>
+          {/* The final layout in outline, one part at a time: the header's outline
+              goes when the header arrives, the rows' when the questions do. They
+              used to be one block above the header, so for a moment the paper's
+              own title was drawn under the grey rows and then thrown to the top. */}
+          {loading && <p role="status" className="sr-only">Loading the paper</p>}
+          {loading && !paper && (
+            <div className="mx-auto h-[118px] w-full max-w-md animate-shimmer rounded-[6px] bg-muted bg-[length:200%_100%]" aria-hidden="true" />
           )}
 
           {/* Coming soon: the paper is listed (is_published stays true — it
@@ -896,6 +1019,15 @@ export default function BankPaper() {
             />
           )}
 
+          {loading && !paper?.needsReview && (
+            /* Ten rows, so the footer waits below the screen on a tablet too. */
+            <div className="mt-5 grid gap-5" aria-busy="true">
+              {Array.from({ length: 10 }, (_, i) => (
+                <div key={i} className="h-[72px] animate-shimmer rounded-[6px] bg-muted bg-[length:200%_100%]" />
+              ))}
+            </div>
+          )}
+
           {paper && !paper.needsReview && visible.length > 0 && (
             /* data-paper-locked drives the print rule in index.css: Ctrl+P and
                "Save as PDF" render the page without the questions, so printing
@@ -916,7 +1048,7 @@ export default function BankPaper() {
                      label on each question (above) carries the actual words. */
                   return <OrDivider key={node.key} />;
                 }
-                return questionCard(node.row, node.depth);
+                return renderQuestion(node.row, node.depth);
               })}
             </ol>
           )}
@@ -965,7 +1097,7 @@ export default function BankPaper() {
 
         {paper && !paper.needsReview && (
           <div className="mt-4 rounded-[24px] bg-brand p-[18px]">
-            <p className="text-[17px] font-extrabold tracking-[-0.03em] text-foreground">
+            <p className="text-[17px] font-extrabold tracking-[-0.03em] text-brand-foreground">
               Stuck on one of these?
             </p>
             {/* Was hardcoded to Maths in both the label and the href, which
@@ -975,9 +1107,9 @@ export default function BankPaper() {
                 link can only ever point at a route that exists; anything
                 without its own page falls back to the filtered browse. */}
             <Link
-              to={subjectTeacherPath(paper.subject)}
+              to={teacherPath}
               onClick={() => recordPaperTutorLinkClicked(displaySubject, 'bottom')}
-              className="mt-3 inline-flex h-[46px] items-center rounded-full bg-panel px-5 text-[14px] font-bold text-card transition-transform duration-tap hover:-translate-y-0.5 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="mt-3 inline-flex h-[46px] items-center rounded-full bg-panel px-5 text-[14px] font-bold text-background transition-transform duration-tap hover:-translate-y-0.5 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               Find {displaySubject} teachers
             </Link>
@@ -997,7 +1129,7 @@ export default function BankPaper() {
         redirectTo={`/past-papers/${id ?? ''}`}
         paperTitle={paper ? [sourceName, `Class ${paper.cls} ${displaySubject}`].filter(Boolean).join(' ') : null}
         paperSubject={displaySubject || "Maths"}
-        tutorHref={paper ? subjectTeacherPath(paper.subject) : null}
+        tutorHref={paper ? teacherPath : null}
       />
 
       <Footer seamFill="panel" />

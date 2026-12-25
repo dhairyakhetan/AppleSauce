@@ -25,7 +25,7 @@ import type { DetailsValue } from '@/components/teacher-review/details-value';
    deliberately not here (only the application's own phone and WhatsApp link
    can be fixed, because a wrong number stops a teacher being reached). */
 
-const FIELD = 'h-auto border border-warm-hairline bg-card focus-visible:ring-1 focus-visible:ring-ring';
+const FIELD = 'h-auto border border-warm-hairline bg-card focus-visible:ring-2 focus-visible:ring-ring';
 const OPTION = 'cursor-pointer text-[13px] text-warm-prose';
 
 type ListKey =

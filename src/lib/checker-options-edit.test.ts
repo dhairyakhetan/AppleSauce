@@ -181,7 +181,7 @@ describe('plain-English advice and the server function', () => {
   it('the "not switched on yet" case keeps the typing and does not move on', () => {
     const a = checkerErrorAdvice(new Error('Changing options is not switched on yet. Ask the HOD.'));
     expect(a.moveOn).toBe(false);
-    expect(a.message).toContain('not switched on yet');
+    expect(a.message).toContain('cannot be changed here');
     expect(a.message).toContain('typing is kept');
   });
 

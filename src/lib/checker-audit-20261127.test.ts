@@ -217,7 +217,8 @@ describe('CK-10: the Papers chip moves', () => {
     const src = readFileSync('src/components/checker/VerifyScreen.tsx', 'utf8');
     expect(src).toContain("['checker-my-paper-stats', scope]");
     const acked = src.slice(src.indexOf('function ackedVerdict('), src.indexOf('function rejectedVerdict('));
-    expect(acked).toContain("if (decision.kind === 'fetch' || decision.kind === 'end') invalidateStats(true);");
+    // One real read of both counters when the paper ran out (the questions count is otherwise moved on screen, see checker-counters.ts).
+    expect(acked).toMatch(/if \(decision\.kind === 'fetch' \|\| decision\.kind === 'end'\) \{[\s\S]*?invalidateStats\(true\);/);
     expect(src.match(/invalidateStats\(true\)/g)?.length).toBeGreaterThanOrEqual(2);
   });
   it('My papers reads it again when the checker comes back from the checking screen', () => {

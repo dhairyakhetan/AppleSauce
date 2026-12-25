@@ -8,6 +8,8 @@ import { getSubjectPalette } from "@/lib/subject-palette";
 import { IconDisc } from "@/components/ui/icon-disc";
 import { paperSourceName } from "@/lib/school-display";
 import { isComingSoon } from "@/lib/readable-papers";
+import { usePaperLinkState } from "@/lib/paper-back";
+import { countNoun } from "@/lib/count-noun";
 
 /* Redesign C3 (components.md §2).
 
@@ -24,6 +26,9 @@ export interface PaperSheetCardPaper {
   exam_type: string;
   year: number;
   file_url: string | null;
+  /** Told on the card because it is often the only difference: 362 live papers share
+   *  their school, class, subject, board and year with another one (22 Dec 2026). */
+  questionCount?: number;
   /** Bank papers only -- absent/false for the `papers` table, which has no
    *  audit concept. True: still opens (BankPaper.tsx is the real gate), but
    *  this card says so up front rather than looking like any other paper. */
@@ -39,6 +44,8 @@ export interface PaperSheetCardProps {
 function PaperSheetCard({ paper, locked = false, className }: PaperSheetCardProps) {
   const palette = getSubjectPalette(paper.subject);
   const navigate = useNavigate();
+  /* The page this card sits on, so the paper's back arrow can return here. */
+  const linkState = usePaperLinkState();
   const href = `/past-papers/${paper.id}`;
   const [leaving, setLeaving] = React.useState(false);
   const [justDownloaded, setJustDownloaded] = React.useState(false);
@@ -47,6 +54,9 @@ function PaperSheetCard({ paper, locked = false, className }: PaperSheetCardProp
      It is not a year, so it is not printed. */
   const year = Number.isFinite(paper.year) && paper.year > 0 ? paper.year : null;
   const source = paperSourceName(paper.school);
+  const under = [source, paper.questionCount ? countNoun(paper.questionCount, 'question') : null]
+    .filter(Boolean)
+    .join(' · ');
 
   /* Reveal-on-open, matching PaperCover: a brief lift before the route
      change fires, short enough (150ms, `duration-tap`) to read as
@@ -56,11 +66,11 @@ function PaperSheetCard({ paper, locked = false, className }: PaperSheetCardProp
      that message in a second place. */
   const openPaper = () => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      navigate(href);
+      navigate(href, { state: linkState });
       return;
     }
     setLeaving(true);
-    window.setTimeout(() => navigate(href), 150);
+    window.setTimeout(() => navigate(href, { state: linkState }), 150);
   };
 
   /* Download micro-interaction: icon swap on click. Shows checkmark briefly
@@ -157,9 +167,9 @@ function PaperSheetCard({ paper, locked = false, className }: PaperSheetCardProp
         <span className="block break-words text-card-title-lg font-bold" style={{ color: palette.text }}>
           {paper.title}
         </span>
-        {source !== null && (
+        {under !== '' && (
           <span className="mt-1 block break-words text-meta font-medium" style={{ color: palette.meta }}>
-            {source}
+            {under}
           </span>
         )}
 
@@ -181,6 +191,7 @@ function PaperSheetCard({ paper, locked = false, className }: PaperSheetCardProp
         >
           <Link
             to={href}
+            state={linkState}
             onClick={(e) => e.stopPropagation()}
             /* 32px painted, 44px hit box. C-013 spells out this exact remedy —
                keep the painted disc/pill size, widen the target with

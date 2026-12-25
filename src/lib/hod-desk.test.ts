@@ -62,11 +62,20 @@ describe('Needs you: source guards', () => {
   it('does not strip numbers from the words it saves', () => {
     expect(src).not.toMatch(/stripLeadingNumberPrefix/);
   });
-  it('the fix form starts from the stored words, number and marks, and Cancel closes it', () => {
+  it('the fix form starts from the stored words, number and marks, and Cancel asks before it throws words away', () => {
     expect(src).toMatch(/useState\(target\.body\)/);
     expect(src).toMatch(/useState\(target\.display_number \?\? ''\)/);
     expect(src).toMatch(/useState\(target\.marks != null \? String\(target\.marks\) : ''\)/);
-    expect(src).toMatch(/onClick=\{onCancel\}/);
+    expect(src).toMatch(/onClick=\{cancel\}/);
+    expect(src).toMatch(/useDiscardGuard\([^\n]+, onCancel\)/);
+  });
+
+  it('every HOD editor with typed words asks before Cancel, and shows the question it asks', () => {
+    for (const file of ['QuestionFixForm', 'PaperRowEditor', 'PaperSheet', 'VerifiersTab']) {
+      const code = readFileSync(`src/components/hod/${file}.tsx`, 'utf8');
+      expect(code, file).toMatch(/useDiscardGuard\(/);
+      expect(code, file).toMatch(/\{discardDialog\}/);
+    }
   });
 });
 

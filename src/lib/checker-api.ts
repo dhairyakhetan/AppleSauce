@@ -6,6 +6,8 @@ import { normaliseExtra, type LibraryExtra } from '@/lib/library-views';
 import type { RawOption } from '@/lib/checker-options';
 import { checkerSaveRoute, TYPO_NEEDS_VERSION } from '@/lib/checker-save';
 import {
+  normaliseAiSure,
+  normaliseQuestionDiagrams,
   normaliseVerdictAndNext,
   verdictAndNextArgs,
   type NextQuestionWithContext,
@@ -230,12 +232,6 @@ export async function checkerMarkOrSeparator(questionId: string): Promise<void> 
   if (error) throw error;
 }
 
-export async function checkerCheckedTodayCount(): Promise<number> {
-  const { data, error } = await supabase.rpc('checker_checked_today_count' as never);
-  if (error) return 0;
-  return Number(data) || 0;
-}
-
 export async function checkerSkipQuestion(questionId: string): Promise<void> {
   const { error } = await supabase.rpc('checker_skip_question' as never, { p_question_id: questionId } as never);
   if (error) throw error;
@@ -269,18 +265,6 @@ export async function checkerMyPaperStats(): Promise<CheckerPaperStats | null> {
   const row = rpcRow<CheckerPaperStats>(data);
   if (!row) return null;
   return { papers_today: Number(row.papers_today) || 0, papers_total: Number(row.papers_total) || 0 };
-}
-
-export interface LeaderboardRow {
-  rank: number;
-  first_name: string;
-  weekly_count: number;
-}
-
-export async function checkerLeaderboard(): Promise<LeaderboardRow[]> {
-  const { data, error } = await supabase.rpc('checker_leaderboard' as never);
-  if (error) throw error;
-  return rpcRows<LeaderboardRow>(data);
 }
 
 export interface CheckerPreferences {
@@ -376,10 +360,25 @@ export async function checkerPictureUrls(paths: string[]): Promise<Map<string, s
  *  papers first when the verifier has none, so an empty list means nothing is
  *  available for them yet. */
 export async function verifierMyPapers(): Promise<MyPaper[]> {
+  return verifierMyPapersProgressive();
+}
+
+/**
+ * The same list, but `onRows` is handed the plain rows the moment verifier_my_papers answers, while the two hint reads
+ * (questions waiting and days before a paper goes back, and who handed each paper out) are still on their way. The
+ * hints never fail the list and empty is a valid answer, so the rows can be drawn first and the hints fill in after.
+ * Both hint reads start together with the list, so nothing is read twice or later than before. The promise resolves
+ * with the rows and the hints together, as verifierMyPapers always did.
+ */
+export async function verifierMyPapersProgressive(onRows?: (rows: MyPaper[]) => void): Promise<MyPaper[]> {
   // Timed (audit CK-20), and read together with the extras (questions waiting, days before a paper goes back).
-  const [{ data, error }, extra, givenBy] = await Promise.all([timedRpc('verifier_my_papers'), loadPapersExtra(), loadGivenBy()]);
+  const hints = Promise.all([loadPapersExtra(), loadGivenBy()]);
+  const { data, error } = await timedRpc('verifier_my_papers');
   if (error) throw error;
-  return withGivenBy(withPapersExtra(normaliseMyPapers(data), extra.held), givenBy);
+  const rows = normaliseMyPapers(data);
+  onRows?.(rows);
+  const [extra, givenBy] = await hints;
+  return withGivenBy(withPapersExtra(rows, extra.held), givenBy);
 }
 
 // verifier_my_papers_given_by (20261127140000) may not be applied yet: once the server says so, it is not asked again.
@@ -490,8 +489,8 @@ export async function verifierReopenQuestion(questionId: string): Promise<Checke
  *  the caller. It is a hint and never blocks checking, so any failure is null. */
 export async function checkerQuestionAiSure(questionId: string): Promise<number | null> {
   const { data, error } = await supabase.rpc('checker_question_ai_sure' as never, { p_question_id: questionId } as never);
-  if (error || typeof data !== 'number' || !Number.isFinite(data)) return null;
-  return Math.min(100, Math.max(0, Math.round(data)));
+  if (error) return null;
+  return normaliseAiSure(data);
 }
 
 /** One row of verifier_peek_next_in_paper: just enough to warm the next
@@ -682,26 +681,7 @@ export async function verifierQuestionDiagrams(questionId: string): Promise<Ques
       if (isNotSwitchedOn(error)) return [];
       throw error;
     }
-    if (!Array.isArray(rows)) return [];
-    const out: QuestionDiagram[] = [];
-    for (const r of rows as Array<Record<string, unknown>>) {
-      const path = typeof r.storage_path === 'string' ? r.storage_path.trim() : '';
-      // Only a plain object path inside the bucket: never an absolute or climbing path.
-      if (!path || path.startsWith('/') || path.includes('..')) continue;
-      const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-      out.push({
-        id: typeof r.figure_id === 'string' && r.figure_id ? r.figure_id : path,
-        path,
-        page: num(r.page),
-        ord: num(r.ord) ?? 0,
-        width: num(r.width),
-        height: num(r.height),
-        kind: typeof r.kind === 'string' && r.kind ? r.kind : 'diagram',
-        caption: typeof r.caption === 'string' && r.caption.trim() ? r.caption.trim() : null,
-        fromStem: r.from_stem === true,
-      });
-    }
-    return out;
+    return normaliseQuestionDiagrams(rows);
   } catch (err) {
     if (isNotSwitchedOn(err)) return [];
     throw err;
@@ -746,16 +726,16 @@ export interface CheckerApi {
   askForHelp: typeof checkerAskForHelp;
   skipQuestion: typeof checkerSkipQuestion;
   markOrSeparator: typeof checkerMarkOrSeparator;
-  checkedTodayCount: typeof checkerCheckedTodayCount;
   myStats: typeof checkerMyStats;
   myPaperStats: typeof checkerMyPaperStats;
-  leaderboard: typeof checkerLeaderboard;
   getPreferences: typeof checkerGetPreferences;
   setPreferences: typeof checkerSetPreferences;
   questionContext: typeof checkerQuestionContext;
   queueFacets: typeof checkerQueueFacets;
   pictureUrl: typeof checkerPictureUrl;
   myPapers: typeof verifierMyPapers;
+  /** Optional: the same list, drawn first without the hints (see verifierMyPapersProgressive). Absent in the fake. */
+  myPapersProgressive?: typeof verifierMyPapersProgressive;
   /** Papers the 7-day rule took back recently. Optional: the fake and older callers leave it out. */
   recentlyReturned?: typeof verifierRecentlyReturned;
   paperQuestions: typeof verifierPaperQuestions;
@@ -784,16 +764,15 @@ export const realCheckerApi: CheckerApi = {
   askForHelp: checkerAskForHelp,
   skipQuestion: checkerSkipQuestion,
   markOrSeparator: checkerMarkOrSeparator,
-  checkedTodayCount: checkerCheckedTodayCount,
   myStats: checkerMyStats,
   myPaperStats: checkerMyPaperStats,
-  leaderboard: checkerLeaderboard,
   getPreferences: checkerGetPreferences,
   setPreferences: checkerSetPreferences,
   questionContext: checkerQuestionContext,
   queueFacets: checkerQueueFacets,
   pictureUrl: checkerPictureUrl,
   myPapers: verifierMyPapers,
+  myPapersProgressive: verifierMyPapersProgressive,
   recentlyReturned: verifierRecentlyReturned,
   paperQuestions: verifierPaperQuestions,
   nextInPaper: verifierNextInPaper,

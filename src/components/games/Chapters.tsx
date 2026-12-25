@@ -26,7 +26,7 @@ import { Empty, Loading } from './shared';
    has been sent for it, as the number is part of each question's ID. */
 
 const EASE = 'ease-[cubic-bezier(0.2,0,0,1)]';
-const SMALL = cn(FIELD, 'h-9 rounded-full px-3');
+const SMALL = cn(FIELD, 'h-11 rounded-full px-3 sm:h-9');
 const LOCKED = "It has questions, so this can't change: the number is part of each question's ID.";
 const FIRST_SHOWN = 5;
 const OPEN_ANIM = 'overflow-hidden data-[state=open]:animate-[accordion-down_160ms_cubic-bezier(0.2,0,0,1)] data-[state=closed]:animate-[accordion-up_120ms_cubic-bezier(0.2,0,0,1)]';

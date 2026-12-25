@@ -20,8 +20,15 @@ vi.mock('@/integrations/supabase/client', () => {
         entry.cols = cols;
         return api;
       },
+      // The list is read in pages: .order().order().range(). Still awaitable straight after .order().
       order() {
-        return Promise.resolve({ data: [], error: null });
+        const done = { data: [], error: null };
+        const o: Record<string, unknown> = {
+          order: () => o,
+          range: () => Promise.resolve(done),
+          then: (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve(done).then(res, rej),
+        };
+        return o;
       },
       in() {
         return Promise.resolve({ data: [], error: null });

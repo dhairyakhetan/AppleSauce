@@ -1,6 +1,13 @@
 // Vercel serverless function for Gemini AI chatbot
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { createClient } from '@supabase/supabase-js';
+import {
+  CHAT_REFUSED_BUSY,
+  CHAT_REFUSED_SITE,
+  createRateLimiter,
+  isFromThisSite,
+  visitorKey,
+} from './_chat-guard.js';
 
 // --- Real-teacher lookup -----------------------------------------------------
 // Pragmatic keyword match: rather than trusting the LLM to invent or correctly
@@ -592,11 +599,25 @@ A: Yes, if both parties agree.
 /** Longest chat message (and longest remembered history line) the endpoint will take. */
 const MAX_CHAT_CHARS = 1000;
 
+/** Held in memory for the life of the function instance. */
+const rateLimiter = createRateLimiter();
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export default async function handler(req: any, res: any) {
   // Only allow POST requests
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  // Answers only requests that come from this site, and no more than a fair
+  // number of messages per visitor in a short while.
+  if (!isFromThisSite(req.headers)) {
+    return res.status(403).json({ error: CHAT_REFUSED_SITE });
+  }
+  const turn = rateLimiter.hit(visitorKey(req));
+  if (!turn.ok) {
+    if (typeof res.setHeader === 'function') res.setHeader('Retry-After', String(turn.retryAfterSec));
+    return res.status(429).json({ error: CHAT_REFUSED_BUSY });
   }
 
   try {
@@ -613,6 +634,8 @@ export default async function handler(req: any, res: any) {
     }
 
     // Get API key from environment variable
+    // The second name is an old spelling. Kept because the live host's settings cannot be read from here,
+    // and dropping it would switch the chat off if that is the one in use.
     const apiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY;
     
     if (!apiKey) {
@@ -657,9 +680,8 @@ ${SHIKSHAQ_FAQ}`;
     // Fallback to other models if needed
     const modelsToTry = [
       'gemini-2.5-flash-lite',    // Fastest, free tier model
-      'gemini-1.5-flash-latest',  // Latest flash model (fallback)
-      'gemini-1.5-pro-latest',    // Latest pro model (fallback)
-      'gemini-pro',                // Standard pro model (fallback)
+      'gemini-3.5-flash-lite',    // Current lite model (fallback)
+      'gemini-3.8-flash',         // Current flash model (fallback)
     ];
     let lastError: Error | null = null;
     let result: { response: { text: () => string } } | null = null;
@@ -708,7 +730,7 @@ ${SHIKSHAQ_FAQ}`;
       // If all models failed with 404, suggest checking available models
       if (error.message?.includes('404 Not Found') || error.message?.includes('is not found')) {
         console.error('Note: None of the models are available. Check Google AI Studio to see which models your API key has access to.');
-        console.error('Common models: gemini-1.5-flash-latest, gemini-1.5-pro-latest, gemini-pro');
+        console.error('Current models are listed at https://ai.google.dev/gemini-api/docs/models');
       }
       
       throw error;

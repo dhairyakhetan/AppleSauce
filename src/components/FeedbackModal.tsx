@@ -208,6 +208,10 @@ export function FeedbackModal({ open, onOpenChange }: FeedbackModalProps) {
                 <input
                   id="feedback-guest-email"
                   type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   placeholder="your.email@example.com"
                   value={guestEmail}
                   onChange={(e) => setGuestEmail(e.target.value)}

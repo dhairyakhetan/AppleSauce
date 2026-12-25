@@ -184,10 +184,9 @@ describe('Scanner message: no "question ?, ?"', () => {
 describe('Past papers page reads the papers table once', () => {
   const code = noComments(read('../../pages/PastPapers.tsx'));
 
-  it('has one select on papers in the landing query, not four', () => {
-    // The landing read, plus the signed-in "new papers" count.
-    expect(code.match(/from\('papers'\)/g) ?? []).toHaveLength(2);
-    expect(code).toContain("{ count: 'exact' }");
+  it('takes them from the one shared list, and never asks the table itself', () => {
+    expect(code.match(/from\('papers'\)/g) ?? []).toHaveLength(0);
+    expect(code.match(/loadSubmittedPapersOrNone\(\)/g) ?? []).toHaveLength(1);
     expect(code).not.toContain('schoolsRes');
     expect(code).not.toContain('subjectsRes');
     expect(code).not.toContain('countRes');

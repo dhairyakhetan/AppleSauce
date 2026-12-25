@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { createCallThrottle, type CallThrottle } from '@/lib/call-throttle';
 
 /* After an HOD action, re-read only the lists that action can have changed.
 
@@ -89,6 +90,27 @@ export function hodRefreshPlan(scope: string, change: HodChange): HodRefreshPlan
   }
 }
 
+/** The strip of counts and the paper trail are the slowest desk reads, and every action asks for them. They are read at
+ *  most once per this long, and always once more after the last action, so the numbers end up right. */
+export const HOD_COUNTS_INTERVAL_MS = 4_000;
+const THROTTLED_PARTS = new Set(['counts', 'trail']);
+const throttles = new WeakMap<QueryClient, Map<string, CallThrottle>>();
+
+function readThrottled(qc: QueryClient, queryKey: Key): void {
+  let byKey = throttles.get(qc);
+  if (!byKey) {
+    byKey = new Map();
+    throttles.set(qc, byKey);
+  }
+  const id = JSON.stringify(queryKey);
+  let throttle = byKey.get(id);
+  if (!throttle) {
+    throttle = createCallThrottle(() => void qc.invalidateQueries({ queryKey: queryKey as unknown[] }), HOD_COUNTS_INTERVAL_MS);
+    byKey.set(id, throttle);
+  }
+  throttle.call();
+}
+
 /**
  * Re-reads what `change` touches and marks the rest of that action's neighbours out of date.
  * `alreadyFresh` names lists the caller has just read itself (for example the read-back after a give-out), so
@@ -97,6 +119,9 @@ export function hodRefreshPlan(scope: string, change: HodChange): HodRefreshPlan
 export function refreshHod(qc: QueryClient, scope: string, change: HodChange, alreadyFresh: readonly string[] = []): void {
   const plan = hodRefreshPlan(scope, change);
   const wanted = (key: Key) => !alreadyFresh.includes(String(key[2]));
-  for (const queryKey of plan.now.filter(wanted)) void qc.invalidateQueries({ queryKey: queryKey as unknown[] });
+  for (const queryKey of plan.now.filter(wanted)) {
+    if (THROTTLED_PARTS.has(String(queryKey[2]))) readThrottled(qc, queryKey);
+    else void qc.invalidateQueries({ queryKey: queryKey as unknown[] });
+  }
   for (const queryKey of plan.later.filter(wanted)) void qc.invalidateQueries({ queryKey: queryKey as unknown[], refetchType: 'none' });
 }

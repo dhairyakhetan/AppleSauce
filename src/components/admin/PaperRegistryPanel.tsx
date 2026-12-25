@@ -78,9 +78,9 @@ function Headline({ label, value, sub, tone, wide }: { label: string; value: num
     tone === 'alert' ? 'bg-rose-100 text-rose-950 dark:bg-rose-950/60 dark:text-rose-100' : tone === 'good' ? 'bg-mint text-[#24603D] dark:text-[#9FD8B5]' : 'bg-muted text-foreground';
   return (
     <div className={cn('min-w-0 rounded-2xl px-4 py-3 shadow-card', wide && 'col-span-2 sm:col-span-1', toneClass)}>
-      <p className="text-[12px] font-semibold uppercase tracking-wide opacity-80">{label}</p>
+      <p className="text-[12px] font-semibold uppercase tracking-wide">{label}</p>
       <p className="mt-1 text-2xl font-extrabold tabular-nums">{value.toLocaleString()}</p>
-      <p className="mt-0.5 text-[13px] opacity-80">{sub}</p>
+      <p className="mt-0.5 text-[13px]">{sub}</p>
     </div>
   );
 }
@@ -391,7 +391,7 @@ export function PaperRegistryPanel({
           </span>
           {filtered ? (
             <button type="button" onClick={clearFilters}
-              className="tap-44 inline-flex min-h-11 md:min-h-10 items-center font-semibold text-brand underline-offset-2 hover:underline">
+              className="tap-44 inline-flex min-h-11 md:min-h-10 items-center font-semibold text-brand-deep underline-offset-2 hover:underline">
               Clear filters
             </button>
           ) : null}

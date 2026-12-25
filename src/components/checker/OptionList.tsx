@@ -1,4 +1,4 @@
-import { MathText } from '@/components/papers/math-text';
+import { MathText, OPTION_MATHS } from '@/components/papers/math-text';
 import { normaliseOptions, type RawOption } from '@/lib/checker-options';
 
 /* Multiple-choice options, read-only and verbatim, in printed order, so an
@@ -17,7 +17,7 @@ export function OptionList({ options }: { options: RawOption[] | null | undefine
           ) : (
             <span aria-hidden="true" className="mt-[9px] h-1 w-1 flex-none rounded-full bg-warm-label" />
           )}
-          <MathText text={o.text} className="min-w-0 flex-1" />
+          <MathText text={o.text} className={`${OPTION_MATHS} flex-1`} />
         </li>
       ))}
     </ul>

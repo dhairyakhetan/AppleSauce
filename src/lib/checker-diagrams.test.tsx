@@ -161,7 +161,7 @@ describe('the verify screen draws it in both layouts', () => {
   const screen = readFileSync('src/components/checker/VerifyScreen.tsx', 'utf8');
 
   it('asks for the diagrams of the open question and signs their links like the crop', () => {
-    expect(screen).toContain("queryKey: ['checker-question-diagrams', scope, question?.id ?? null]");
+    expect(screen).toContain('queryKey: diagramsQueryKey(scope, question?.id)');
     expect(screen).toContain('api.questionDiagrams(question!.id)');
     expect(screen).toContain('useSignedUrls(picApi, diagramsKey(question?.id, diagramList), diagramPaths(diagramList))');
     expect(screen).toContain('const diagramShown = diagramItems(diagramList, diagramUrls);');

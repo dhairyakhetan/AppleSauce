@@ -249,7 +249,7 @@ export default function RecommendTeacher() {
               </Field>
 
               {error ? (
-                <p role="alert" className="text-meta text-facet-destructive">
+                <p role="alert" className="text-meta text-destructive">
                   {error}
                 </p>
               ) : null}

@@ -128,7 +128,7 @@ function Card({ item, api, scope }: { item: HodAiRedoItem; api: HodApi; scope: s
     <li className="rounded-[18px] bg-muted p-4 shadow-card" data-testid="ai-redo-item" id={`q-${item.id}`}>
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <p className="text-[15px] font-bold text-foreground">{item.paper_title}</p>
-        <Link to={deskLink('needs-you', item.paper_id)} className={cn(quietButton, 'h-[40px] px-4 text-[13px]')} aria-label={`Open ${item.paper_title}`}>
+        <Link to={deskLink('needs-you', item.paper_id)} className={cn(quietButton, 'h-11 px-4 text-[13px]')} aria-label={`Open ${item.paper_title}`}>
           Open paper
         </Link>
       </div>
@@ -174,7 +174,7 @@ function Card({ item, api, scope }: { item: HodAiRedoItem; api: HodApi; scope: s
 
       <button
         type="button"
-        className={cn(quietButton, 'h-[40px] gap-1.5 px-4 text-[13px]')}
+        className={cn(quietButton, 'h-11 gap-1.5 px-4 text-[13px]')}
         aria-expanded={open}
         aria-controls={storyId}
         onClick={() => setOpen((o) => !o)}

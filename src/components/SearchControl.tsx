@@ -49,8 +49,8 @@ const FACET_ICON: Record<FacetKey, typeof BookOpen> = {
 const ACCENT = {
   teachers: {
     solid: 'bg-brand text-brand-foreground hover:bg-brand-hover',
-    subtle: 'bg-brand-subtle text-brand',
-    text: 'text-brand',
+    subtle: 'bg-brand-subtle text-brand-deep',
+    text: 'text-brand-deep',
     ring: 'focus-visible:ring-focus',
   },
   papers: {
@@ -309,6 +309,17 @@ export function SearchControl({ className = '', align = 'center', stackedToggle 
     return () => cancelAnimationFrame(id);
   }, [reveal]);
   const pinned = reveal && pinEngaged;
+  /* Stays true for the length of the scrim's fade-out (duration-300) after `reveal` ends, so the blur
+     fades with it instead of cutting off; false at rest, when no blur layer should exist. */
+  const [scrimBlur, setScrimBlur] = useState(false);
+  useEffect(() => {
+    if (reveal) {
+      setScrimBlur(true);
+      return;
+    }
+    const t = setTimeout(() => setScrimBlur(false), 320);
+    return () => clearTimeout(t);
+  }, [reveal]);
 
   // Notifies the sticky header to drop below the scrim while this control is
   // expanded, so nothing of the header shows through the scrim unblurred.
@@ -685,7 +696,7 @@ export function SearchControl({ className = '', align = 'center', stackedToggle 
      site's own for a panel this size. Each place that uses it sets data-state. */
   const dropdownShell = () =>
     `overlay-enter-menu absolute left-0 right-0 top-[calc(100%+0.75rem)] z-20 origin-top rounded-2xl bg-card text-left shadow-menu ${
-      pinned ? 'max-h-[max(220px,calc(100vh-240px))] overflow-y-auto' : ''
+      pinned ? 'max-h-[max(220px,calc(100dvh-240px))] overflow-y-auto' : ''
     }`;
 
   const sectionLabel = 'text-xs font-medium uppercase tracking-wide text-muted-foreground';
@@ -769,7 +780,11 @@ export function SearchControl({ className = '', align = 'center', stackedToggle 
       <div
         onClick={closeControl}
         aria-hidden={!reveal}
-        className={`fixed inset-0 backdrop-blur-md transition-opacity duration-300 ${
+        className={`fixed inset-0 transition-opacity duration-300 ${
+          // The blur only exists while the scrim is showing or fading out: a full-screen blur layer
+          // left on at rest costs paint time on every page that draws this control.
+          reveal || scrimBlur ? 'backdrop-blur-md' : ''
+        } ${
           pinned ? 'z-[65] bg-foreground/55' : 'z-30 bg-foreground/20'
         } ${reveal ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
       />
@@ -1323,7 +1338,7 @@ export function SearchControl({ className = '', align = 'center', stackedToggle 
                                 onClick={() => openTeacher(t)}
                                 className={`${rowBase} ${highlightClass(teacherOptionId(t.id))}`}
                               >
-                                <span className="flex h-9 w-9 flex-none items-center justify-center rounded-lg bg-brand-subtle text-sm font-semibold text-brand">
+                                <span className="flex h-9 w-9 flex-none items-center justify-center rounded-lg bg-brand-subtle text-sm font-semibold text-brand-deep">
                                   {initial(t.name)}
                                 </span>
                                 <span className="min-w-0 flex-1">
@@ -1461,7 +1476,7 @@ export function SearchControl({ className = '', align = 'center', stackedToggle 
                                 onClick={() => openTeacher(t)}
                                 className={`${rowBase} ${resultCardEntranceClass} ${highlightClass(teacherOptionId(t.id))}`}
                               >
-                                <span className="flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-brand-subtle text-sm font-semibold text-brand">
+                                <span className="flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-brand-subtle text-sm font-semibold text-brand-deep">
                                   {initial(t.name)}
                                 </span>
                                 <span className="min-w-0 flex-1">
@@ -1476,7 +1491,7 @@ export function SearchControl({ className = '', align = 'center', stackedToggle 
                           <button
                             type="button"
                             onClick={() => seeAll('teachers')}
-                            className={`mt-2 flex min-h-11 items-center whitespace-nowrap rounded-lg px-1 text-sm font-medium text-brand transition-colors duration-150 hover:underline ${FOCUS} focus-visible:ring-ring`}
+                            className={`mt-2 flex min-h-11 items-center whitespace-nowrap rounded-lg px-1 text-sm font-medium text-brand-deep transition-colors duration-150 hover:underline ${FOCUS} focus-visible:ring-ring`}
                           >
                             See all {teacherCount} teacher{teacherCount === 1 ? '' : 's'} →
                           </button>

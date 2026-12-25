@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { asText, blockOf, dbRefuses, doubts, format, MEMORY_NOTE } from '@/lib/games/format';
 import type { BankQuestion, QuestionEdit } from '@/lib/games/rows';
@@ -12,14 +12,17 @@ import { chip, FIELD } from './helpers';
 const withChapter = (q: BankQuestion, block: string) => asText([{ ...q, difficulty: null, fromMemory: false }]).replace(/\n\n[\s\S]*$/, `\n\n${block}\n`);
 const startText = (q: BankQuestion) => blockOf({ ...q, difficulty: null, fromMemory: false });
 
-export function EditQuestion({ q, others, onSave, onCancel }: {
+export function EditQuestion({ q, others, onSave, onCancel, onDraft }: {
   q: BankQuestion;
   /** The other waiting questions of its batch, for the notes that compare questions. */
   others: BankQuestion[];
   onSave: (edit: QuestionEdit) => Promise<void>;
   onCancel: () => void;
+  /** Told the words the box started with and the words in it now, so the page can keep them if the batch goes back. */
+  onDraft?: (start: string, text: string) => void;
 }) {
   const [text, setText] = useState(() => startText(q));
+  useEffect(() => { onDraft?.(startText(q), text); }, [text]); // eslint-disable-line react-hooks/exhaustive-deps -- the words only
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const full = withChapter(q, text);
@@ -53,7 +56,7 @@ export function EditQuestion({ q, others, onSave, onCancel }: {
       <textarea id={`edit-${q.id}`} rows={Math.min(10, text.split('\n').length + 2)} value={text} autoFocus spellCheck={false}
         onChange={(e) => { setText(e.target.value); setError(''); }}
         onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onCancel(); } if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); } }}
-        className={cn(FIELD, 'resize-y py-2 font-mono text-[14px] leading-relaxed')} />
+        className={cn(FIELD, 'resize-y py-2 font-mono leading-relaxed sm:text-[14px]')} />
       {(errors.length > 0 || refused || error) && (
         <ul className="flex flex-col gap-1 rounded-xl bg-destructive/10 px-3 py-2 text-[13px] text-foreground" role="alert">
           {errors.map((t) => <li key={t}>{t}</li>)}

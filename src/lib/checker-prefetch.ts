@@ -97,6 +97,17 @@ export function getWarm(questionId: string, now: number = Date.now()): WarmQuest
   return hit;
 }
 
+/** With this many questions already warm ahead of the one on screen, the next peek is skipped. */
+export const WARM_ENOUGH = 2;
+
+/** The warm questions of this paper that sit after `afterOrd` (the question on screen) and whose signed URLs are still
+ *  good, in paper order. Two or more means the next peek would only find the same ones again. */
+export function warmAhead(paperId: string, afterOrd: number, now: number = Date.now()): WarmQuestion[] {
+  return [...warm.values()]
+    .filter((w) => w.paperId === paperId && w.ord > afterOrd && now < w.expiresAt)
+    .sort((a, b) => a.ord - b.ord);
+}
+
 /** Drop one question once the screen has shown it. */
 export function dropWarm(questionId: string): void {
   warm.delete(questionId);

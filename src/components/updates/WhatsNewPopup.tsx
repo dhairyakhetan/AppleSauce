@@ -87,34 +87,34 @@ export default function WhatsNewPopup() {
           {slides.length > 1 && (
             <div className="mt-5 flex justify-center gap-1.5" aria-label={`${index + 1} of ${slides.length}`}>
               {slides.map((_, i) => (
-                <span key={i} aria-hidden className={cn('h-1.5 rounded-full transition-all', i === index ? 'w-5 bg-foreground' : 'w-1.5 bg-muted')} />
+                <span key={i} aria-hidden className={cn('h-1.5 rounded-full transition-[width]', i === index ? 'w-5 bg-foreground' : 'w-1.5 bg-muted')} />
               ))}
             </div>
           )}
 
           <div className="mt-5 flex flex-wrap items-center gap-2">
             {index > 0 && (
-              <button type="button" onClick={() => setIndex((i) => i - 1)} className="inline-flex h-10 items-center gap-1 rounded-full bg-muted px-3 text-[14px] font-semibold text-foreground">
+              <button type="button" onClick={() => setIndex((i) => i - 1)} className="inline-flex h-11 items-center gap-1 rounded-full bg-muted px-3 text-[14px] font-semibold text-foreground">
                 <ArrowLeft className="h-4 w-4" aria-hidden /> Back
               </button>
             )}
             {slide.feature.cta && (
-              <button type="button" onClick={() => go(slide.feature.cta!.to)} className="inline-flex h-10 items-center rounded-full bg-muted px-4 text-[14px] font-semibold text-foreground">
+              <button type="button" onClick={() => go(slide.feature.cta!.to)} className="inline-flex h-11 items-center rounded-full bg-muted px-4 text-[14px] font-semibold text-foreground">
                 {slide.feature.cta.label}
               </button>
             )}
             <span className="flex-1" />
             {last ? (
               <>
-                <button type="button" onClick={() => go(`/updates#${slide.update.id}`)} className="h-10 rounded-full px-3 text-[14px] font-semibold text-warm-secondary hover:text-foreground">
+                <button type="button" onClick={() => go(`/updates#${slide.update.id}`)} className="h-11 rounded-full px-3 text-[14px] font-semibold text-warm-secondary hover:text-foreground">
                   All updates
                 </button>
-                <button type="button" onClick={close} className="h-10 rounded-full bg-foreground px-5 text-[14px] font-semibold text-background">
+                <button type="button" onClick={close} className="h-11 rounded-full bg-foreground px-5 text-[14px] font-semibold text-background">
                   Got it
                 </button>
               </>
             ) : (
-              <button type="button" onClick={() => setIndex((i) => i + 1)} className="inline-flex h-10 items-center gap-1 rounded-full bg-foreground px-5 text-[14px] font-semibold text-background">
+              <button type="button" onClick={() => setIndex((i) => i + 1)} className="inline-flex h-11 items-center gap-1 rounded-full bg-foreground px-5 text-[14px] font-semibold text-background">
                 Next <ArrowRight className="h-4 w-4" aria-hidden />
               </button>
             )}

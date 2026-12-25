@@ -198,8 +198,9 @@ describe('BankPaper keeps everything the sheet must not lose (source checks)', (
   });
 
   it('keeps the figure box shaped by its recorded size and the picture failure note', () => {
-    expect(page).toContain('dims={figureDims?.[row.f]}');
+    expect(page).toContain('dims={row.f ? figureDims?.[row.f] : undefined}');
     expect(page).toContain('width: dims[0], height: dims[1]');
+    expect(page).toContain('figureBox(dims)');
     expect(page).toContain('did not load');
     expect(page).toContain('onError={() => setBad(true)}');
   });
@@ -207,7 +208,7 @@ describe('BankPaper keeps everything the sheet must not lose (source checks)', (
   it('keeps the numbered report control and its focus return', () => {
     expect(page).toContain('Report a problem with question');
     expect(page).toContain('Close report for question');
-    expect(page).toContain('aria-expanded={reportFor === row.i}');
+    expect(page).toContain('aria-expanded={reportOpen}');
     expect(page).toContain('getElementById(`report-chip-${row.i}`)?.focus()');
   });
 

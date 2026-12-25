@@ -58,8 +58,18 @@ export function ScrollManager() {
   useLayoutEffect(() => {
     const key = location.key;
     const onScroll = () => saveScroll(key, window.scrollY);
+    /* Leaving the page: record the exact spot and write the store out now. */
+    const onLeave = () => {
+      onScroll();
+      flushScroll();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') onLeave();
+    };
     window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('beforeunload', onScroll);
+    window.addEventListener('beforeunload', onLeave);
+    window.addEventListener('pagehide', onLeave);
+    document.addEventListener('visibilitychange', onVisibility);
     // Also on every click, in the capture phase: that runs before the
     // router's own <Link> handler navigates, so the position is exact even
     // if no scroll event has fired since the last scroll (scroll events are
@@ -67,7 +77,9 @@ export function ScrollManager() {
     document.addEventListener('click', onScroll, true);
     return () => {
       window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('beforeunload', onScroll);
+      window.removeEventListener('beforeunload', onLeave);
+      window.removeEventListener('pagehide', onLeave);
+      document.removeEventListener('visibilitychange', onVisibility);
       document.removeEventListener('click', onScroll, true);
     };
   }, [location.key]);
@@ -125,7 +137,17 @@ const RESTORE_TIMEOUT_MS = 1500;
 const RESTORE_POLL_MS = 100;
 const SMOOTH_CHECK_MS = 700;
 
-function readStore(): Record<string, number> {
+/* The store lives in memory and is written to sessionStorage at most once per
+   FLUSH_MS, and when the page is hidden or left. A scroll event fires every
+   frame, and reading, parsing and rewriting the whole store each time was
+   main-thread work on the busiest event there is. Back and forward inside
+   the visit read the memory copy; the stored copy only matters for a reload. */
+const FLUSH_MS = 400;
+let memoryStore: Record<string, number> | null = null;
+let dirty = false;
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function loadStore(): Record<string, number> {
   try {
     const raw = window.sessionStorage.getItem(STORAGE_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : {};
@@ -135,22 +157,47 @@ function readStore(): Record<string, number> {
   }
 }
 
-function saveScroll(key: string, y: number): void {
-  try {
-    const store = readStore();
-    store[key] = y;
-    // Bound the store -- a long session visits far more history entries than
-    // are worth remembering, and sessionStorage has a size limit. Object key
-    // order is insertion order, so this drops the oldest entries first.
-    const keys = Object.keys(store);
-    if (keys.length > MAX_ENTRIES) {
-      for (const k of keys.slice(0, keys.length - MAX_ENTRIES)) delete store[k];
-    }
-    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(store));
-  } catch {
-    // Private mode or blocked storage: the position just won't survive.
-    // Fails closed to "start at top" elsewhere, never throws.
+function readStore(): Record<string, number> {
+  if (!memoryStore) memoryStore = loadStore();
+  return memoryStore;
+}
+
+/** Writes the in-memory store to sessionStorage now, if anything changed. */
+function flushScroll(): void {
+  if (flushTimer) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
   }
+  if (!dirty || !memoryStore) return;
+  dirty = false;
+  try {
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(memoryStore));
+  } catch {
+    // Private mode or blocked storage: the position just won't survive a reload.
+  }
+}
+
+function saveScroll(key: string, y: number): void {
+  const store = readStore();
+  if (store[key] === y) return;
+  store[key] = y;
+  // Bound the store -- a long session visits far more history entries than
+  // are worth remembering, and sessionStorage has a size limit. Object key
+  // order is insertion order, so this drops the oldest entries first.
+  const keys = Object.keys(store);
+  if (keys.length > MAX_ENTRIES) {
+    for (const k of keys.slice(0, keys.length - MAX_ENTRIES)) delete store[k];
+  }
+  dirty = true;
+  if (!flushTimer) flushTimer = setTimeout(flushScroll, FLUSH_MS);
+}
+
+/** Test helper: forget the in-memory copy so the next read loads from storage. */
+function resetScrollStore(): void {
+  if (flushTimer) clearTimeout(flushTimer);
+  flushTimer = null;
+  dirty = false;
+  memoryStore = null;
 }
 
 function readScroll(key: string): number | undefined {
@@ -223,6 +270,9 @@ function restoreTo(target: number): { cancelled: boolean } {
 export {
   readStore as __readStore,
   saveScroll as __saveScroll,
+  flushScroll as __flushScroll,
+  resetScrollStore as __resetScrollStore,
+  FLUSH_MS as __FLUSH_MS,
   readScroll as __readScroll,
   restoreTo as __restoreTo,
   STORAGE_KEY as __STORAGE_KEY,

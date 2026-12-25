@@ -1,8 +1,7 @@
-import { retryUnlessTimeout } from "@/lib/query-retry";
 import { LOCALITY_PAGE_PATHS } from "./content/locality-paths.generated";
 import { Toaster as Sonner } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient } from "@/lib/query-client";
 import { useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useParams, useLocation } from "react-router-dom";
 import { installRoutePrefetch } from "@/lib/route-prefetch";
@@ -20,24 +19,32 @@ import { ScrollManager } from "@/components/ScrollManager";
 import { DelayedFallback } from "@/components/DelayedFallback";
 import { CanonicalTag } from "@/components/CanonicalTag";
 import { StaffNoIndex } from "@/components/StaffNoIndex";
+import { SessionRecordingGate } from "@/components/SessionRecordingGate";
+import { AppReady } from "@/components/AppReady";
+import { lazyPage } from "@/lib/lazy-page";
+import { Chatbot } from "@/components/Chatbot";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageLoader } from "@/components/layout/PageLoader";
-import { LegacyAdminRedirect, LegacyPaperApprovalRedirect } from "@/pages/admin/legacy-routes";
-/* Chatbot (642 lines), ProductTour (504 lines) and the one-time
-   PapersLiveAnnouncement banner are none of them needed for first paint —
-   all three are floating/overlay widgets mounted once at the app root
-   regardless of route, not primary page content, so a few ms of delay after
-   the real page paints is invisible. Lazy rather than eager cuts ~1150
-   lines of component code (plus whatever each one pulls in) out of the
-   critical main chunk every visitor downloads before Index can render. */
-const Chatbot = lazy(() => import("@/components/Chatbot").then((m) => ({ default: m.Chatbot })));
+/* ProductTour (504 lines) and the one-time PapersLiveAnnouncement banner are
+   not needed for first paint — floating/overlay widgets mounted once at the app
+   root regardless of route, not primary page content, so a few ms of delay after
+   the real page paints is invisible. Lazy rather than eager cuts those lines (plus
+   whatever each one pulls in) out of the critical main chunk every visitor
+   downloads before Index can render. The chat is eager but tiny: only its
+   launcher button is in the main chunk; the panel loads on the first tap
+   (see components/Chatbot.tsx). */
 const ProductTourHost = lazy(() => import("@/components/ProductTour").then((m) => ({ default: m.ProductTourHost })));
 const PapersLiveAnnouncement = lazy(() => import("@/components/papers/papers-live-announcement"));
-const WhatsNewPopup = lazy(() => import("@/components/updates/WhatsNewPopup"));
-/* Index stays EAGER: it is the landing route, so code-splitting it would only
-   add a round trip before first paint. Everything else is lazy - an /impeccable
-   audit flagged a 474KB main chunk with 10 pages bundled in eagerly. */
-import Index from "./pages/Index";
+const WhatsNewHost = lazy(() => import("@/components/updates/WhatsNewHost"));
+/* Every page is its own chunk, the home page too (23 Dec 2026). Home was kept in
+   the main chunk to save it a round trip, which made everyone who lands on a paper
+   or a teacher download it as well. The round trip is gone another way: each
+   prerendered page names the chunk its route needs in its <head>, so the browser
+   fetches it beside the main chunk (scripts/route-chunks.ts). */
+const Index = lazyPage("Index", () => import("./pages/Index"));
+/* Old admin addresses. Lazy: only staff with an old bookmark ever need them. */
+const LegacyAdminRedirect = lazy(() => import("@/pages/admin/legacy-routes").then((m) => ({ default: m.LegacyAdminRedirect })));
+const LegacyPaperApprovalRedirect = lazy(() => import("@/pages/admin/legacy-routes").then((m) => ({ default: m.LegacyPaperApprovalRedirect })));
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 /* SchoolPage (618 lines) had no comment claiming a reason to be eager like
    Index's above it, and /school/:slug is a secondary route nobody lands on
@@ -45,86 +52,69 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
    Sandbox is a dev-only tool (its own route below is gated on
    import.meta.env.DEV) that should never have been in a shipped bundle's
    eager path in the first place. */
-const Sandbox = lazy(() => import("@/pages/Sandbox"));
-const SchoolPage = lazy(() => import("@/pages/SchoolPage"));
-const Browse = lazy(() => import("./pages/Browse"));
-const Auth = lazy(() => import("./pages/Auth"));
-const TeacherProfile = lazy(() => import("./pages/TeacherProfile"));
-const Help = lazy(() => import("./pages/Help"));
-const FAQ = lazy(() => import("./pages/FAQ"));
-const Updates = lazy(() => import("./pages/Updates"));
-const Join = lazy(() => import("./pages/Join"));
-const SubmitPaper = lazy(() => import("./pages/SubmitPaper"));
-const BankPaper = lazy(() => import("./pages/BankPaper"));
-const JoinApply = lazy(() => import("./pages/JoinApply"));
-const PastPapers = lazy(() => import("./pages/PastPapers"));
-const PaperResults = lazy(() => import("./pages/PaperResults"));
-const PaperReader = lazy(() => import("./pages/PaperReader"));
-const About = lazy(() => import("./pages/About"));
-const Contact = lazy(() => import("./pages/Contact"));
-const NotFound = lazy(() => import("./pages/NotFound"));
-const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy"));
-const TermsOfService = lazy(() => import("./pages/TermsOfService"));
-const SubjectsPage = lazy(() => import("./pages/SubjectsPage"));
-const Blog = lazy(() => import("./pages/Blog"));
-const BlogPost = lazy(() => import("./pages/BlogPost"));
-const SchoolsPage = lazy(() => import("./pages/SchoolsPage"));
+const Sandbox = lazyPage("Sandbox", () => import("@/pages/Sandbox"));
+const SchoolPage = lazyPage("SchoolPage", () => import("@/pages/SchoolPage"));
+const Browse = lazyPage("Browse", () => import("./pages/Browse"));
+const Auth = lazyPage("Auth", () => import("./pages/Auth"));
+const TeacherProfile = lazyPage("TeacherProfile", () => import("./pages/TeacherProfile"));
+const Help = lazyPage("Help", () => import("./pages/Help"));
+const FAQ = lazyPage("FAQ", () => import("./pages/FAQ"));
+const Updates = lazyPage("Updates", () => import("./pages/Updates"));
+const Join = lazyPage("Join", () => import("./pages/Join"));
+const SubmitPaper = lazyPage("SubmitPaper", () => import("./pages/SubmitPaper"));
+const BankPaper = lazyPage("BankPaper", () => import("./pages/BankPaper"));
+const JoinApply = lazyPage("JoinApply", () => import("./pages/JoinApply"));
+const PastPapers = lazyPage("PastPapers", () => import("./pages/PastPapers"));
+const PaperResults = lazyPage("PaperResults", () => import("./pages/PaperResults"));
+const PaperReader = lazyPage("PaperReader", () => import("./pages/PaperReader"));
+const About = lazyPage("About", () => import("./pages/About"));
+const Contact = lazyPage("Contact", () => import("./pages/Contact"));
+const NotFound = lazyPage("NotFound", () => import("./pages/NotFound"));
+const PrivacyPolicy = lazyPage("PrivacyPolicy", () => import("./pages/PrivacyPolicy"));
+const TermsOfService = lazyPage("TermsOfService", () => import("./pages/TermsOfService"));
+const SubjectsPage = lazyPage("SubjectsPage", () => import("./pages/SubjectsPage"));
+const Blog = lazyPage("Blog", () => import("./pages/Blog"));
+const BlogPost = lazyPage("BlogPost", () => import("./pages/BlogPost"));
+const SchoolsPage = lazyPage("SchoolsPage", () => import("./pages/SchoolsPage"));
 
 // Lazy load heavy components for better performance on mobile
-const SubjectPage = lazy(() => import("./pages/SubjectPage"));
-const LocalityPage = lazy(() => import("./pages/LocalityPage"));
-const WhatsAppRedirect = lazy(() => import("./pages/WhatsAppRedirect"));
-const BoardPage = lazy(() => import("./pages/BoardPage"));
-const RecommendTeacher = lazy(() => import("./pages/RecommendTeacher"));
+const SubjectPage = lazyPage("SubjectPage", () => import("./pages/SubjectPage"));
+const LocalityPage = lazyPage("LocalityPage", () => import("./pages/LocalityPage"));
+const WhatsAppRedirect = lazyPage("WhatsAppRedirect", () => import("./pages/WhatsAppRedirect"));
+const BoardPage = lazyPage("BoardPage", () => import("./pages/BoardPage"));
+const RecommendTeacher = lazyPage("RecommendTeacher", () => import("./pages/RecommendTeacher"));
 /* The Admin page: four tabs (People, Teachers, Logs, System), laid out like the
    HOD desk. Each section inside a tab is one of the old admin pages, loaded
    lazily by pages/admin/sections.tsx. Every old admin address redirects into it
    (or to the HOD desk, for the paper pages): see pages/admin/legacy-routes.tsx. */
-const AdminHome = lazy(() => import("./pages/admin/index"));
-const AdminPaperEdit = lazy(() => import("./pages/admin/paper-edit"));
-const AdminCheckerLogPerson = lazy(() => import("./pages/admin/checker-log-person"));
+const AdminHome = lazyPage("AdminHome", () => import("./pages/admin/index"));
+const AdminPaperEdit = lazyPage("AdminPaperEdit", () => import("./pages/admin/paper-edit"));
+const AdminCheckerLogPerson = lazyPage("AdminCheckerLogPerson", () => import("./pages/admin/checker-log-person"));
 /* Paper checker (Kid Mode) -- W1. A route only paper checkers/admins can
    open (see is_paper_checker(), checked client-side inside the page
    itself); lazy like every other secondary route. */
-const Checker = lazy(() => import("./pages/Checker"));
+const Checker = lazyPage("Checker", () => import("./pages/Checker"));
 /* Checker onboarding: the optional practice round and the help page. Neither
    needs a sign-in (nothing secret, nothing saved); /checker keeps its guard. */
-const CheckerPractice = lazy(() => import("./pages/CheckerPractice"));
-const CheckerHelp = lazy(() => import("./pages/CheckerHelp"));
+const CheckerPractice = lazyPage("CheckerPractice", () => import("./pages/CheckerPractice"));
+const CheckerHelp = lazyPage("CheckerHelp", () => import("./pages/CheckerHelp"));
 /* The Head of Department view: escalations, team, assignments, AI trust. */
-const Hod = lazy(() => import("./pages/Hod"));
-const HodPipeline = lazy(() => import("./pages/HodPipeline"));
+const Hod = lazyPage("Hod", () => import("./pages/Hod"));
+const HodPipeline = lazyPage("HodPipeline", () => import("./pages/HodPipeline"));
 /* Teacher review (teachers team): approve, reject and edit teachers without admin. */
-const TeacherReview = lazy(() => import("./pages/TeacherReview"));
+const TeacherReview = lazyPage("TeacherReview", () => import("./pages/TeacherReview"));
 /* The games team: write, approve and try questions for the revision games. */
-const Games = lazy(() => import("./pages/Games"));
+const Games = lazyPage("Games", () => import("./pages/Games"));
 /* LikedTeachers / MyTeachers are NOT lazy-imported here any more. Their two
    routes redirect into /account (see the O-05 note below) and neither
    component was rendered, but the `lazy()` calls still made Vite emit a chunk
    for each — two dead bundles shipped for code nothing can reach. The page
    files themselves stay, unrouted, for the same reason the dashboards do. */
-const SelectRole = lazy(() => import("./pages/SelectRole"));
-const TeacherTermsAgreement = lazy(() => import("./pages/TeacherTermsAgreement"));
-const TeacherDashboard = lazy(() => import("./pages/TeacherDashboard"));
-const SignUpSuccess = lazy(() => import("./pages/SignUpSuccess"));
-const Account = lazy(() => import("./pages/Account"));
-
-
-// Optimize QueryClient for mobile devices
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      // Reduce refetch intervals for better mobile performance
-      refetchOnWindowFocus: false,
-      refetchOnMount: false,
-      refetchOnReconnect: false,
-      // One retry for a dropped connection, none for a read that was simply too slow (a retry would double the wait).
-      retry: retryUnlessTimeout,
-      staleTime: 5 * 60 * 1000, // 5 minutes
-      gcTime: 10 * 60 * 1000, // 10 minutes (formerly cacheTime)
-    },
-  },
-});
+const SelectRole = lazyPage("SelectRole", () => import("./pages/SelectRole"));
+const TeacherTermsAgreement = lazyPage("TeacherTermsAgreement", () => import("./pages/TeacherTermsAgreement"));
+const TeacherDashboard = lazyPage("TeacherDashboard", () => import("./pages/TeacherDashboard"));
+const SignUpSuccess = lazyPage("SignUpSuccess", () => import("./pages/SignUpSuccess"));
+const Account = lazyPage("Account", () => import("./pages/Account"));
 
 /* Which reader a paper opens in. The question-bank papers carry the bank's
    6-hex ids, the database's carry UUIDs, so this discriminates on the id shape
@@ -194,7 +184,6 @@ const App = () => (
      alive means the reader still has navigation instead of a blank screen. */
   <ErrorBoundary context="root">
   <QueryClientProvider client={queryClient}>
-    <TooltipProvider delayDuration={0}>
       <AuthProvider>
         <AdminDebugProvider>
         <LikesProvider>
@@ -252,13 +241,16 @@ const App = () => (
             <ScrollManager />
             <CanonicalTag />
             <StaffNoIndex />
+            <SessionRecordingGate />
+            {/* Swaps the prerendered page for the app in the frame the app first draws (lib/prerender-handoff.ts). */}
+            <AppReady />
+            <Chatbot />
             <RoutePrefetch />
             {/* fallback={null}, not PageLoader: these three are floating
                 overlays layered on top of whatever page already painted, not
                 page content of their own — there is nothing to show a
                 skeleton FOR while their chunk loads. */}
             <Suspense fallback={null}>
-              <Chatbot />
               {/* The single onboarding: opens itself on a first visit and on
                   every Shikshaq-logo tap. Mounted once, here, because the logo
                   trigger is a window event and a second copy would answer the
@@ -268,7 +260,7 @@ const App = () => (
                   tour, so a first visit is never two announcements deep. */}
               <PapersLiveAnnouncement />
               {/* "What's new" walk-through for HODs and admins, once per update (src/content/site-updates.ts). */}
-              <WhatsNewPopup />
+              <WhatsNewHost />
             </Suspense>
             <AppShell>
             <RouteTransition>
@@ -461,7 +453,6 @@ const App = () => (
         </LikesProvider>
         </AdminDebugProvider>
       </AuthProvider>
-    </TooltipProvider>
   </QueryClientProvider>
   </ErrorBoundary>
 );

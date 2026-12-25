@@ -77,3 +77,20 @@ export function useHodConfirm() {
   }, []);
   return { confirm, confirmDialog: <HodConfirmBox options={pending?.options ?? null} onAnswer={answer} /> };
 }
+
+export const DISCARD_CONFIRM: HodConfirmOptions = {
+  title: 'Throw away your changes?',
+  description: 'What you typed is not saved yet.',
+  confirmLabel: 'Throw away',
+  cancelLabel: 'Keep editing',
+  tone: 'danger',
+};
+
+/** Cancel on an editor: closes at once when nothing was changed, and asks first when typed words would be lost. */
+export function useDiscardGuard(dirty: boolean, close: () => void) {
+  const { confirm, confirmDialog } = useHodConfirm();
+  const cancel = async () => {
+    if (!dirty || (await confirm(DISCARD_CONFIRM))) close();
+  };
+  return { cancel: () => void cancel(), discardDialog: confirmDialog };
+}

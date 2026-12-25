@@ -38,7 +38,8 @@ export function SEOContentBlock({
       <div className="grid gap-8 lg:grid-cols-[1.3fr_1fr]">
         {/* Intro + covers */}
         <div>
-          <Eyebrow as="p" className="mb-2">
+          {/* whitespace-normal: a long subject name must wrap, or the page is wider than a small phone. */}
+          <Eyebrow as="p" className="mb-2 whitespace-normal">
             About {label} tuition in Kolkata
           </Eyebrow>
           <p className="text-body-secondary leading-relaxed text-warm-secondary">
@@ -112,7 +113,7 @@ export function SEOContentBlock({
             <Link
               key={link.href}
               to={link.href}
-              className="shikshaq-tap inline-flex min-h-11 items-center rounded-full bg-panel/[0.06] px-4 text-sm font-semibold text-foreground transition-colors duration-150 hover:bg-panel/[0.1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="shikshaq-tap inline-flex min-h-11 items-center rounded-full bg-foreground/[0.06] px-4 text-sm font-semibold text-foreground transition-colors duration-150 hover:bg-foreground/[0.1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               {link.label}
             </Link>

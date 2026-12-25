@@ -37,9 +37,10 @@ describe('retry: a read that timed out is not tried again', () => {
   });
 
   it('is what the whole app uses instead of a flat retry of 1', () => {
-    const app = read('src/App.tsx');
-    expect(app).toContain('retry: retryUnlessTimeout');
-    expect(app).not.toMatch(/retry: 1\b/);
+    const client = read('src/lib/query-client.ts');
+    expect(client).toContain('retry: retryUnlessTimeout');
+    expect(client).not.toMatch(/retry: 1\b/);
+    expect(read('src/App.tsx')).toContain('import { queryClient } from "@/lib/query-client"');
   });
 });
 
@@ -231,7 +232,7 @@ describe('checking screen: no whole-list re-read after every answer', () => {
     const acked = screen.slice(screen.indexOf('function ackedVerdict('), screen.indexOf('function rejectedVerdict('));
     expect(acked).toContain("qc.setQueryData<MyPaper[]>(['verifier-papers', scope], (rows) => papersAfterVerdict(rows, entry.paperId, entry.kind))");
     expect(acked).toContain("qc.invalidateQueries({ queryKey: ['verifier-papers', scope], refetchType: 'none' })");
-    expect(acked).toContain("if (decision.kind === 'fetch' || decision.kind === 'end') qc.invalidateQueries({ queryKey: ['verifier-papers', scope] })");
+    expect(acked).toMatch(/if \(decision\.kind === 'fetch' \|\| decision\.kind === 'end'\) \{\s+qc\.invalidateQueries\(\{ queryKey: \['verifier-papers', scope\] \}\);/);
     // The live-activity refresh (my own answers cause activity too) no longer re-reads the list either.
     const live = screen.slice(screen.indexOf('const refreshCounters = useLiveRefresh'), screen.indexOf('usePaperReviewChannel({'));
     expect(live).toContain("refetchType: 'none'");

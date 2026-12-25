@@ -57,6 +57,7 @@ import {
   publishClearedWords,
   queueErrorWords,
 } from '@/lib/hod-publish';
+import { loadGate } from '@/lib/verifier-papers';
 import { cn } from '@/lib/utils';
 
 /* The preview flow for one paper that is ready to go live. Four steps, each a
@@ -535,7 +536,8 @@ export function PublishFlow({ api, scope, paperId }: { api: HodApi; scope: strin
     </Link>
   );
 
-  if (q.isLoading) return <ListSkeleton rows={4} label="Loading the paper" />;
+  // loadGate, not isLoading: offline pauses a read (isLoading stays false) and "did not load" must not show while it waits.
+  if (loadGate(q) === 'loading') return <ListSkeleton rows={4} label="Loading the paper" />;
   if (q.isError || !data) {
     return (
       <div>

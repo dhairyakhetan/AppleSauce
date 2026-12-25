@@ -174,7 +174,7 @@ export function ApplicationsTab({ api, scope }: { api: TeacherReviewApi; scope: 
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name, email or phone"
             aria-label="Search applications"
-            className="h-11 w-full max-w-full rounded-full bg-muted pl-9 pr-4 text-sm text-foreground placeholder:text-warm-label outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            className="h-11 w-full max-w-full rounded-full bg-muted pl-9 pr-4 text-base text-foreground md:text-sm placeholder:text-warm-label outline-none focus-visible:ring-2 focus-visible:ring-focus"
           />
         </div>
       </div>

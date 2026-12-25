@@ -28,6 +28,7 @@ import {
 } from '@/lib/hod-publish';
 import { cn } from '@/lib/utils';
 import { loadGate } from '@/lib/verifier-papers';
+import { fmt, plural } from '@/lib/pipeline-route';
 
 /* "Live papers": every paper in the library, live or hidden. Counts are Live and
    Hidden only. Filter by status, subject and class, or search. Per paper: hide it
@@ -322,7 +323,7 @@ export function LiveTab({ api, scope }: { api: HodApi; scope: string }) {
       </div>
 
       <p className="mb-3 text-[13px] tabular-nums text-warm-secondary" data-testid="live-shown">
-        {applied ? `${filtered.length} of ${rows.length} papers` : `${rows.length} papers`}
+        {applied ? `${fmt(filtered.length)} of ${plural(rows.length, 'paper')}` : plural(rows.length, 'paper')}
       </p>
 
       {filtered.length === 0 ? (

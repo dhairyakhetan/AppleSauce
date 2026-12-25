@@ -5,6 +5,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useSearchIndex } from '@/hooks/useSearchIndex';
+import { countNoun } from '@/lib/count-noun';
 import { Chip } from '@/components/ui/chip';
 import { Input } from '@/components/ui/input';
 import {
@@ -735,7 +736,7 @@ export function FilterSheet({
               />
             )}
             <span className={resultCountPending ? 'opacity-60 transition-opacity duration-tap' : 'transition-opacity duration-tap'}>
-              Show {resultCount} {mode === 'papers' ? 'papers' : 'teachers'}
+              Show {countNoun(resultCount, mode === 'papers' ? 'paper' : 'teacher')}
             </span>
           </Button>
         </div>

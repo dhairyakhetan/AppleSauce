@@ -142,6 +142,15 @@ const OPTION_GROUP_CLASSNAME = 'rounded-2xl bg-muted';
 /** Normalizes a Shikshaqmine row into the dashboard's own TeacherData shape
  *  (phone-number cleanup included) — pulled out of the old fetch effect so
  *  the query below can call it directly. */
+/** Clears a teacher's replaced photo out of storage. Only ever their own file (its name
+ *  carries their user id); a failure is harmless, the listing no longer points at it. */
+async function removeOwnPhoto(url: string, userId: string): Promise<void> {
+  const path = url.match(/\/object\/(?:public|sign)\/hero-images\/([^?#]+)/)?.[1];
+  if (!path || !path.includes(userId)) return;
+  const { error } = await supabase.storage.from('hero-images').remove([decodeURIComponent(path)]);
+  if (error && import.meta.env.DEV) console.warn('Old photo not removed:', error.message);
+}
+
 function normalizeTeacherRow(data: ShikshaqmineRowWithPause): TeacherData {
   let phoneNumber = data["Phone Number"] || null;
   if (phoneNumber) {
@@ -303,6 +312,8 @@ export default function TeacherDashboard() {
   const [uploadingImage, setUploadingImage] = useState(false);
   const [pausing, setPausing] = useState(false);
   const profileFormRef = useRef<HTMLDivElement>(null);
+  /** The photo the live listing still shows, once a new one has been picked. */
+  const replacedPhotoRef = useRef<string | null>(null);
 
   // Handoff TD: this route renders its own eyes panel, replacing AppShell's
   // default pre-footer (same pattern as Account.tsx's AC-007).
@@ -326,7 +337,7 @@ export default function TeacherDashboard() {
   }, [user, loading, authProfileQuery.data, navigate]);
 
   // Real "Upvotes"/"Reviews" stat-card counts, plus the reviews list itself,
-  // as one query: teacher_upvotes/teacher_comments both key off
+  // as one query: teacher_upvote_stats/teacher_comments both key off
   // teachers_list.id (not the Shikshaqmine row), so this looks that id up by
   // slug first, then reads counts and the review rows off it. Was two
   // separate effects (fetchCounts calling fetchReviewsList inline) plus a
@@ -345,9 +356,10 @@ export default function TeacherDashboard() {
 
       if (!listRow) return { upvoteCount: null, reviewCount: null, reviews: [] as ReviewCardData[] };
 
-      const [{ count: upvotes }, { count: reviewsCount }] = await Promise.all([
-        supabase.from('teacher_upvotes').select('id', { count: 'exact', head: true }).eq('teacher_id', listRow.id),
-        supabase.from('teacher_comments').select('id', { count: 'exact', head: true }).eq('teacher_id', listRow.id).eq('approved', true),
+      // The total only. Who liked whom is private, so a teacher cannot read the list itself.
+      const [{ data: upvoteRow, error: upvoteError }, { count: reviewsCount, error: reviewsCountError }] = await Promise.all([
+        supabase.from('teacher_upvote_stats').select('upvote_count').eq('teacher_id', listRow.id).maybeSingle(),
+        supabase.from('teacher_comments_public').select('id', { count: 'exact', head: true }).eq('teacher_id', listRow.id).eq('approved', true),
       ]);
 
       // Reviews list — this teacher's own approved reviews, read through the same
@@ -406,7 +418,7 @@ export default function TeacherDashboard() {
         };
       });
 
-      return { upvoteCount: upvotes ?? 0, reviewCount: reviewsCount ?? 0, reviews: cards };
+      return { upvoteCount: upvoteError ? null : upvoteRow?.upvote_count ?? 0, reviewCount: reviewsCountError ? null : reviewsCount ?? 0, reviews: cards };
     },
     enabled: !!teacherData?.Slug,
   });
@@ -459,17 +471,16 @@ export default function TeacherDashboard() {
   // so it applies immediately and offers a toast with Undo instead. That is the same
   // resolution AD-005 already spells out for the admin roster's identical control, and
   // the same pattern admin/teachers.tsx implements. The mutation itself is unchanged;
-  // only how consent is gathered has. Undo just calls this again — the toggle is
-  // idempotent in both directions.
-  const handlePauseToggle = async () => {
+  // only how consent is gathered has. Undo asks for the opposite state by name: calling
+  // a plain toggle again re-read the old value and paused the listing a second time.
+  const handlePauseToggle = async (nextPaused: boolean) => {
     if (!user || !teacherData) return;
     // Was its own supabase.from('profiles') fetch — now the one shared
     // authProfileQuery every other email lookup in this file reads too.
     const email = authProfileQuery.data?.email;
     if (!email) return;
 
-    const nextPaused = !isPaused;
-    const previousPaused = isPaused;
+    const previousPaused = !nextPaused;
     setIsPaused(nextPaused); // optimistic
     setPausing(true);
 
@@ -490,7 +501,7 @@ export default function TeacherDashboard() {
         description: nextPaused
           ? 'Hidden from Browse and search results.'
           : 'Visible in Browse and search results again.',
-        action: { label: 'Undo', onClick: () => { void handlePauseToggle(); } },
+        action: { label: 'Undo', onClick: () => { void handlePauseToggle(!nextPaused); } },
       });
     } catch (error) {
       setIsPaused(previousPaused);
@@ -679,8 +690,8 @@ export default function TeacherDashboard() {
 
       // Compress image before upload
       const options = {
-        maxSizeMB: 1, // Maximum size in MB (1MB)
-        maxWidthOrHeight: 1920, // Maximum width or height
+        maxSizeMB: 0.2, // Cards show it at 150px and the profile at about 450px
+        maxWidthOrHeight: 900, // Maximum width or height
         useWebWorker: true, // Use web worker for better performance
         fileType: file.type, // Preserve original file type
       };
@@ -733,65 +744,10 @@ export default function TeacherDashboard() {
         handleInputChange("Hero Image", sanitizedUrl);
         setImagePreview(sanitizedUrl);
 
-        // Delete old image from storage if it exists in the bucket
-        if (oldImageUrl && oldImageUrl.includes('hero-images')) {
-          // Extract the file path from the URL
-          // URL format: https://[project].supabase.co/storage/v1/object/public/hero-images/[path]
-          // Or: https://[project].supabase.co/storage/v1/object/sign/hero-images/[path]
-          let oldFilePath: string | null = null;
-
-          // Try multiple URL patterns
-          // Pattern 1: /hero-images/[filename]
-          const urlMatch1 = oldImageUrl.match(/\/hero-images\/([^?#]+)/);
-          if (urlMatch1 && urlMatch1[1]) {
-            oldFilePath = `hero-images/${urlMatch1[1]}`;
-          }
-
-          // Pattern 2: If URL contains the full path already
-          if (!oldFilePath && oldImageUrl.includes('/storage/v1/object/public/hero-images/')) {
-            const parts = oldImageUrl.split('/hero-images/');
-            if (parts.length > 1) {
-              const filename = parts[1].split('?')[0].split('#')[0]; // Remove query params and hash
-              oldFilePath = `hero-images/${filename}`;
-            }
-          }
-
-          // Only delete if it's the teacher's own file (contains their user ID)
-          if (oldFilePath && oldFilePath.includes(user.id)) {
-            try {
-              // The remove function expects paths relative to the bucket root
-              // If oldFilePath is "hero-images/user-id-123.jpg", we need just "user-id-123.jpg"
-              // But if it's already just "user-id-123.jpg", use it as is
-              let pathToDelete = oldFilePath;
-              if (oldFilePath.startsWith('hero-images/')) {
-                pathToDelete = oldFilePath.replace('hero-images/', '');
-              }
-
-              const { error: deleteError } = await supabase.storage
-                .from('hero-images')
-                .remove([pathToDelete]);
-
-              if (deleteError) {
-                if (import.meta.env.DEV) {
-                  console.warn('Error deleting old image:', deleteError);
-                  console.warn('Attempted to delete path:', pathToDelete);
-                  console.warn('Original URL:', oldImageUrl);
-                }
-                // Don't show error to user - old image deletion is not critical
-              } else if (import.meta.env.DEV) {
-                logger.log('Successfully deleted old image:', pathToDelete);
-              }
-            } catch (deleteErr) {
-              if (import.meta.env.DEV) {
-                console.warn('Error deleting old image:', deleteErr);
-              }
-            }
-          } else if (import.meta.env.DEV && oldImageUrl.includes('hero-images')) {
-            console.warn('Could not extract file path from URL or file does not belong to user:', oldImageUrl);
-            console.warn('Extracted path:', oldFilePath);
-            console.warn('User ID:', user.id);
-          }
-        }
+        // The live listing still shows the old photo until Save, so it is only noted here
+        // and removed after the save. Deleting it now left a broken picture on the listing
+        // of anyone who changed their mind.
+        replacedPhotoRef.current ??= oldImageUrl || null;
 
         toast.success('Image uploaded successfully');
       } else {
@@ -963,11 +919,15 @@ export default function TeacherDashboard() {
       // again, and no need to filter that round trip by the revoked
       // "Email ID" column the way this used to (see shikshaqmineQuery above
       // for why that 42501s for every teacher now).
-      const { error } = await supabase
+      // Asks for the row back (the one column anyone may read, never *): an update that matched no row
+      // is not a save, and must not say "Profile updated".
+      const { data: savedRows, error: saveError } = await supabase
         .from('Shikshaqmine')
         .update(updateData)
         // "Slug", not "Email ID" -- see the pause toggle above for why.
-        .eq('Slug', teacherData!.Slug!);
+        .eq('Slug', teacherData!.Slug!)
+        .select('"Slug"');
+      const error = saveError ?? (!savedRows || savedRows.length === 0 ? new Error('no row was updated') : null);
 
       if (error) {
         if (import.meta.env.DEV) {
@@ -1000,6 +960,10 @@ export default function TeacherDashboard() {
       // save locally, so nothing re-renders differently — this just keeps a
       // later remount from serving a stale cached row.
       queryClient.invalidateQueries({ queryKey: ['shikshaqmineByEmail', profile.email] });
+
+      const replaced = replacedPhotoRef.current;
+      replacedPhotoRef.current = null;
+      if (replaced && replaced !== teacherData!["Hero Image"]) void removeOwnPhoto(replaced, user!.id);
 
       toast.success('Profile updated successfully');
     } catch (error) {
@@ -1063,12 +1027,12 @@ export default function TeacherDashboard() {
             </p>
             <p className="mt-4 text-sm font-semibold text-foreground">
               Contact support at{' '}
-              <a href="mailto:ngo.aquaterra@gmail.com" className="text-brand underline underline-offset-2">
+              <a href="mailto:ngo.aquaterra@gmail.com" className="text-brand-deep underline underline-offset-2">
                 ngo.aquaterra@gmail.com
               </a>{' '}
               and include this email:
             </p>
-            <p className="mt-1 text-sm font-semibold text-brand">{lookupFailedEmail}</p>
+            <p className="mt-1 text-sm font-semibold text-brand-deep">{lookupFailedEmail}</p>
             <Button variant="primary" size={46} className="mt-6" onClick={() => navigate('/')}>
               Go Home
             </Button>
@@ -1240,10 +1204,10 @@ export default function TeacherDashboard() {
               <span className="font-display text-[26px] font-black tracking-[-0.04em] text-foreground tabular-nums">
                 {whatsappClicksQuery.isPending ? '-' : whatsappClickCount}
               </span>
-              <span className="text-[13px] font-semibold text-warm-secondary">WhatsApp taps</span>
+              <span className="text-[13px] font-semibold text-warm-secondary">sent to your WhatsApp</span>
             </div>
             <p className="mt-1.5 text-[13px] leading-[1.55] text-warm-secondary">
-              How many times someone has tapped "Message on WhatsApp" on your listing. Only you can see this number.
+              How many times someone has opened your WhatsApp from your listing. Only you can see this number.
             </p>
           </BentoPanel>
 
@@ -1276,7 +1240,7 @@ export default function TeacherDashboard() {
               </button>
               <button
                 type="button"
-                onClick={handlePauseToggle}
+                onClick={() => { void handlePauseToggle(!isPaused); }}
                 disabled={pausing}
                 className="flex min-h-11 w-full items-start gap-3 rounded-2xl bg-muted p-4 text-left transition-transform duration-hover hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:transition-none motion-reduce:hover:translate-y-0 disabled:opacity-disabled"
               >
@@ -1395,7 +1359,7 @@ export default function TeacherDashboard() {
                   Enter 10 digit phone number. WhatsApp link will be auto-generated.
                 </p>
                 {teacherData["Link"] && (
-                  <p className="text-xs text-brand">
+                  <p className="text-xs text-brand-deep">
                     WhatsApp link: {teacherData["Link"]}
                   </p>
                 )}

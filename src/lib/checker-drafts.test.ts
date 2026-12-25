@@ -1,13 +1,18 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  clearAllDrafts,
   clearDraft,
+  DRAFT_MAX_AGE_MS,
   draftOwnerKey,
+  draftScope,
   draftsFromQuestion,
   ESC_CONFIRM_MS,
   escapeStep,
   isEdited,
   loadDraft,
   planAnswer,
+  pruneDrafts,
   saveDraft,
   type DraftQuestion,
   type Drafts,
@@ -33,7 +38,7 @@ function plan(q: DraftQuestion, d: Drafts, mode: 'check' | 'fix' = 'fix', fetche
   return planAnswer({ question: q, drafts: d, draftsFor: owner, mode }, owner);
 }
 
-/** A minimal Storage that behaves like sessionStorage. */
+/** A minimal Storage (used for both the device and the tab one). */
 function fakeStorage(): Storage {
   const m = new Map<string, string>();
   return {
@@ -227,5 +232,91 @@ describe('escapeStep (Esc while editing, 5 Nov 2026)', () => {
   it('a second Esc inside the window cancels, one after it asks again', () => {
     expect(escapeStep(true, 1000, 1000 + ESC_CONFIRM_MS)).toBe('cancel');
     expect(escapeStep(true, 1000, 1000 + ESC_CONFIRM_MS + 1)).toBe('confirm');
+  });
+});
+
+describe('typed words survive closing the tab (kept on the device, per person, for a week)', () => {
+  const day = 24 * 60 * 60 * 1000;
+  const typed = { ...draftsFromQuestion(bag), body: 'Typed fix' };
+
+  it('the person is part of the key, so another person on the same computer is never offered the words', () => {
+    const device = fakeStorage();
+    const asha = draftScope('live', 'user-asha');
+    const ravi = draftScope('live', 'user-ravi');
+    expect(asha).not.toBe(ravi);
+    saveDraft(asha, bag, typed, device);
+    expect(loadDraft(asha, bag, null, device, null)?.drafts.body).toBe('Typed fix');
+    expect(loadDraft(ravi, bag, null, device, null)).toBeNull();
+    expect(loadDraft(draftScope('live', undefined), bag, null, device, null)).toBeNull();
+  });
+
+  it('a draft older than a week is dropped when it is looked for', () => {
+    const device = fakeStorage();
+    const scope = draftScope('live', 'u1');
+    saveDraft(scope, bag, typed, device, 1_000);
+    expect(loadDraft(scope, bag, null, device, null, 1_000 + DRAFT_MAX_AGE_MS)?.drafts.body).toBe('Typed fix');
+    expect(loadDraft(scope, bag, null, device, null, 1_000 + DRAFT_MAX_AGE_MS + 1)).toBeNull();
+    expect(device.length).toBe(0);
+  });
+
+  it('clean-up removes old and unreadable drafts, keeps recent ones, and starts the week for ones with no age', () => {
+    const device = fakeStorage();
+    const scope = draftScope('live', 'u1');
+    const now = 50 * day;
+    saveDraft(scope, bag, typed, device, now - 8 * day);
+    saveDraft(scope, Q({ id: 'recent' }), typed, device, now - 1 * day);
+    device.setItem('shikshaq.checker.draft.live.u1.rubbish', '{not json');
+    device.setItem('shikshaq.checker.draft.live.u1.noage', JSON.stringify({ v: 1, body: 'x', number: '', marks: '', printedTypo: false, typoNote: '' }));
+    device.setItem('some.other.key', 'kept');
+    pruneDrafts(device, now);
+    expect(device.getItem(`shikshaq.checker.draft.${scope}.q-bag`)).toBeNull();
+    expect(device.getItem(`shikshaq.checker.draft.${scope}.recent`)).not.toBeNull();
+    expect(device.getItem('shikshaq.checker.draft.live.u1.rubbish')).toBeNull();
+    expect(JSON.parse(device.getItem('shikshaq.checker.draft.live.u1.noage')!).t).toBe(now);
+    expect(device.getItem('some.other.key')).toBe('kept');
+    expect(() => pruneDrafts(null)).not.toThrow();
+  });
+
+  it('a draft the older version kept in the tab is moved across once, then gone from the tab', () => {
+    const device = fakeStorage();
+    const tab = fakeStorage();
+    // The older key had no person in it.
+    saveDraft('live', bag, typed, tab);
+    const scope = draftScope('live', 'u1');
+    const first = loadDraft(scope, bag, null, device, tab, 5_000);
+    expect(first?.drafts.body).toBe('Typed fix');
+    expect(tab.length).toBe(0);
+    expect(JSON.parse(device.getItem(`shikshaq.checker.draft.${scope}.q-bag`)!).t).toBe(5_000);
+    // Now it comes from the device.
+    expect(loadDraft(scope, bag, null, device, tab, 6_000)?.drafts.body).toBe('Typed fix');
+  });
+
+  it('answering a question clears its draft in both places', () => {
+    const device = fakeStorage();
+    const tab = fakeStorage();
+    const scope = draftScope('live', 'u1');
+    saveDraft(scope, bag, typed, device);
+    saveDraft('live', bag, typed, tab);
+    clearDraft(scope, bag.id, device, tab);
+    expect(device.length).toBe(0);
+    expect(tab.length).toBe(0);
+  });
+
+  it('sign-out clears every kept draft on the device and in the tab, and nothing else', () => {
+    const device = fakeStorage();
+    const tab = fakeStorage();
+    saveDraft(draftScope('live', 'u1'), bag, typed, device);
+    saveDraft(draftScope('live', 'u2'), bag, typed, device);
+    saveDraft('live', bag, typed, tab);
+    device.setItem('keep.me', '1');
+    clearAllDrafts(device, tab);
+    expect(device.length).toBe(1);
+    expect(device.getItem('keep.me')).toBe('1');
+    expect(tab.length).toBe(0);
+  });
+
+  it('the account code clears them at sign-out', () => {
+    const auth = readFileSync('src/lib/auth-context.tsx', 'utf8');
+    expect(auth).toContain('clearAllDrafts();');
   });
 });

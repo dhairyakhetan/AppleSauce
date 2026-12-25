@@ -6,6 +6,7 @@ import { FileText, GraduationCap } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetGrabHandle, SheetTitle } from "@/components/ui/sheet";
 import { useAuth } from "@/lib/auth-context";
 import { saveAuthRedirect } from "@/utils/authRedirect";
+import { runningInAppBrowser } from "@/lib/in-app-browser";
 import { getSubjectPalette } from "@/lib/subject-palette";
 import { recordGateShown, recordGateSignInClicked, recordPaperTutorLinkClicked } from "@/lib/paper-funnel";
 
@@ -37,7 +38,7 @@ export interface GateSheetProps {
   paperTitle?: string | null;
   paperSubject?: string | null;
   /** The page's own teachers route for this paper's subject. When given (with
-   *  a subject), a quiet "Find a {subject} tutor" link sits under the sign-in
+   *  a subject), a quiet "Find a {subject} teacher" link sits under the sign-in
    *  buttons, so a parent who is not ready to sign in still has a way to a
    *  teacher. Signing in before messaging a teacher is unchanged. */
   tutorHref?: string | null;
@@ -47,6 +48,8 @@ function GateSheet({ open, onOpenChange, redirectTo, paperTitle, paperSubject, t
   const navigate = useNavigate();
   const { signInWithGoogle } = useAuth();
   const [busy, setBusy] = React.useState(false);
+  // Google turns sign-in away inside Instagram's and Facebook's own browsers: there, go to the sign-in page, which says so.
+  const inApp = runningInAppBrowser();
   const palette = paperSubject ? getSubjectPalette(paperSubject) : null;
 
   /* "Gate shown" counts a visitor meeting the sheet once, not every time they
@@ -106,28 +109,30 @@ function GateSheet({ open, onOpenChange, redirectTo, paperTitle, paperSubject, t
           Sign in to <b className="font-extrabold">open {paperTitle || 'this paper'}</b>.
         </SheetTitle>
         <SheetDescription className="mt-2.5 text-[15px] leading-[1.55] text-warm-prose">
-          One tap with Google. Free, and it takes one tap to keep reading.
+          {inApp ? 'Free, and it takes a minute.' : 'One tap with Google. Free, and it takes one tap to keep reading.'}
         </SheetDescription>
 
         <button
           type="button"
           disabled={busy}
-          onClick={handleGoogle}
+          onClick={inApp ? goAuth : handleGoogle}
           className="mt-5 flex h-14 w-full items-center justify-center gap-2.5 rounded-[18px] bg-panel text-[16px] font-extrabold text-background transition-transform duration-tap active:scale-press-card disabled:opacity-disabled focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
-          {busy ? 'Signing in…' : 'Continue with Google'}
+          {inApp ? 'Continue to sign in' : busy ? 'Signing in…' : 'Continue with Google'}
         </button>
         {/* copy.md's second option is "Use a phone number" — the app has no
             phone-auth flow implemented (Auth.tsx offers Google and
             email/password only), so this routes to the real /auth entry
             point rather than promising a flow that does not exist. */}
-        <button
-          type="button"
-          onClick={goAuth}
-          className="mt-2 flex h-11 w-full items-center justify-center rounded-[10px] text-[14px] font-semibold text-warm-prose focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        >
-          Other ways to sign in
-        </button>
+        {inApp ? null : (
+          <button
+            type="button"
+            onClick={goAuth}
+            className="mt-2 flex h-11 w-full items-center justify-center rounded-[10px] text-[14px] font-semibold text-warm-prose focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            Other ways to sign in
+          </button>
+        )}
         {tutorHref && paperSubject ? (
           <Link
             to={tutorHref}
@@ -135,7 +140,7 @@ function GateSheet({ open, onOpenChange, redirectTo, paperTitle, paperSubject, t
             className="mt-0.5 flex min-h-11 w-full items-center justify-center gap-2 rounded-[10px] text-[14px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <GraduationCap className="h-4 w-4 flex-none" strokeWidth={2} aria-hidden="true" />
-            Find a {paperSubject} tutor
+            Find {/^[aeiou]/i.test(paperSubject) ? 'an' : 'a'} {paperSubject} teacher
           </Link>
         ) : null}
 

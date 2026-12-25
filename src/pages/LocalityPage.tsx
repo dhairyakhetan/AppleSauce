@@ -1,10 +1,25 @@
 import { useRef } from 'react';
-import { useLocation, useSearchParams, Navigate } from 'react-router-dom';
+import { useLocation, Navigate } from 'react-router-dom';
 import Browse from './Browse';
+// eslint-disable-next-line react-refresh/only-export-components
+export { firstReads } from './Browse';
 import { SUBJECT_PATH_TO_FILTER } from '@/utils/subjectMapping';
 import { SUBJECT_META } from '@/content/subject-meta';
 import { LOCALITY_PAGES } from '@/content/locality-pages.generated';
 import { localitySeoTitle } from '@/lib/locality';
+
+/** The address this page really shows: the bare one with its own filter added. Null when that is already there.
+ *  lib/first-page.ts asks for it too, before the first draw of a visit. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function firstAddress(pathname: string, search: string): string | null {
+  const entry = LOCALITY_PAGES.find((p) => p.path === pathname);
+  const filter = entry ? SUBJECT_PATH_TO_FILTER[entry.subjectPath] : undefined;
+  const params = new URLSearchParams(search);
+  if (!entry || !filter || params.has('filter_subjects')) return null;
+  params.set('filter_subjects', filter);
+  params.set('filter_areas', entry.area);
+  return `${pathname}?${params.toString()}`;
+}
 
 /**
  * /maths-tuition-teachers-in-salt-lake: a subject page narrowed to one area.
@@ -19,7 +34,6 @@ import { localitySeoTitle } from '@/lib/locality';
  */
 export default function LocalityPage() {
   const location = useLocation();
-  const [searchParams] = useSearchParams();
   const initialisedRef = useRef(false);
 
   const entry = LOCALITY_PAGES.find((p) => p.path === location.pathname);
@@ -28,12 +42,10 @@ export default function LocalityPage() {
 
   if (!entry || !meta || !filterValue) return <Navigate to="/all-tuition-teachers-in-kolkata" replace />;
 
-  if (!searchParams.has('filter_subjects') && !initialisedRef.current) {
-    const next = new URLSearchParams(searchParams);
-    next.set('filter_subjects', filterValue);
-    next.set('filter_areas', entry.area);
+  const address = firstAddress(location.pathname, location.search);
+  if (address && !initialisedRef.current) {
     initialisedRef.current = true;
-    return <Navigate to={`${location.pathname}?${next.toString()}`} replace />;
+    return <Navigate to={address} replace />;
   }
   initialisedRef.current = true;
 

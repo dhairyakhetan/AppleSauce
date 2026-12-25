@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { MathText } from '@/components/papers/math-text';
+import { MathText, OPTION_MATHS } from '@/components/papers/math-text';
 import { marksShownInText, showQuestionInstructions } from '@/lib/bank-paper-display';
 import { displayBodyWithoutDuplicateNumber } from '@/lib/checker-body';
 import type { ReviewOption } from '@/lib/admin-approval-shape';
@@ -70,7 +70,7 @@ export function QuestionBody({
               <span aria-hidden="true" className="mt-[9px] h-1 w-1 flex-none rounded-full bg-warm-label" />
               <MathText
                 text={o.label ? `(${o.label}) ${o.text}` : o.text}
-                className="text-[14px] leading-[1.55] text-warm-prose"
+                className={`${OPTION_MATHS} text-[14px] leading-[1.55] text-warm-prose`}
               />
             </li>
           ))}

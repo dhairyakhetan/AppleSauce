@@ -84,19 +84,20 @@
        reverses the old "do not darken" ruling. Measured on the page ground:
            --text-prose       #4A443E   8.9:1    passes AA
            --text-secondary   #6F675F   5.12:1   passes AA (4.65:1 on --muted)
-           --text-tertiary    #776F67   4.55:1   passes AA on the page ground
-                                                 (4.13:1 on --muted: under the
-                                                 bar there, kept a small step)
-           --text-quaternary  #8A8279   3.49:1   still under 4.5:1; a small step
-                                                 only, so the ramp keeps its look
+           --text-tertiary    #706860   5.04:1   passes AA on the page, on a card
+           --text-quaternary  #706860   5.04:1   and on a grey panel (4.59:1).
+       Changed 22 Dec 2026: they were #776F67 (4.13:1 on a grey panel) and #8A8279
+       (3.49:1 on the page). About 110 lines of small text use them, form labels
+       and card facts among them. The step between levels is carried by size and
+       weight now; there is no lighter grey that small text can use.
        DESIGN_SYSTEM.md §1.5 sets the 4.5:1 floor.
 
        --text-secondary is also wired into --muted-foreground above, so
        `text-muted-foreground` and `text-warm-secondary` are the same colour. */
     --text-prose: #4A443E;         /* long-form body copy */
     --text-secondary: #6F675F;     /* secondary text */
-    --text-tertiary: #776F67;      /* card meta */
-    --text-quaternary: #8A8279;    /* uppercase labels */
+    --text-tertiary: #706860;      /* card meta */
+    --text-quaternary: #706860;    /* uppercase labels */
     --mint: #E3F7EC;               /* subject-Science tint, reused by §8 */
     --mint-solid: #34B268;         /* AU-004a variant E's hero fill — the
                                       saturated partner to --mint, which is a
@@ -326,8 +327,8 @@
     --muted-foreground: 228 6% 65%;        /* #A1A3AB, 6.7:1 on card */
     --accent: 230 7% 17.6%;
     --accent-foreground: 220 8% 93%;
-    /* Text on card 4.8:1; as a fill it carries the page ink (5.0:1), not white. */
-    --destructive: 0 75% 66%;
+    /* Text on card 5.3:1, and 4.6:1 or better on its own faint tint; as a fill it carries the page ink, not white. */
+    --destructive: 0 78% 69%;
     --destructive-foreground: 0 0% 12.2%;
     --border: 231 7% 19.8%;               /* #2F3036 */
     --input: 231 7% 19.8%;
@@ -367,6 +368,8 @@
     --brand-deep: 30 100% 68%;           /* #FFAD5C, 7.9:1 on its tint */
     --brand-blue-subtle: 235 22% 16%;    /* a hint of indigo */
     --brand-blue-deep: 236 100% 77%;     /* #8B93FF, 5.5:1 on its tint */
+    /* The near-black slab is lighter here than in light mode, where #8B93FF was 4.44:1. */
+    --indigo-link-on-dark: #9AA1FF;
     --brand-blue-hover: 235 62% 58%;
 
     --mosaic-blue-bg: 210 18% 16%;
@@ -1816,3 +1819,62 @@ input[type="date"].date-input-left,
 @keyframes upd-tick { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: none; } }
 @keyframes upd-type { from { width: 0; } }
 @keyframes upd-press { 0%, 80%, 100% { transform: none; } 88% { transform: scale(0.94); } }
+
+/* The page as the server sends it (scripts/prerender.ts): plain words that are on
+   screen until the app has started, several seconds on a slow phone. It had no
+   styling at all, so visitors saw a bare list hard against the left edge. This
+   gives it the site's own header bar, type and spacing; the app then takes over
+   in one frame (lib/prerender-handoff.ts). Only ever read, so there is no state. */
+#prerender {
+  position: relative;
+  box-sizing: border-box;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 12px 22px 64px;
+  color: hsl(var(--foreground));
+  line-height: 1.55;
+}
+#prerender::before {
+  content: '';
+  display: block;
+  height: 56px;
+  margin: 0 -10px 32px;
+  border-radius: 9999px;
+  background: hsl(var(--card));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 6px 18px -8px rgba(0, 0, 0, 0.18);
+}
+/* The logo on that bar. Its own box, so the dark theme can turn it white the way Logo.tsx does. */
+#prerender::after {
+  content: '';
+  position: absolute;
+  top: 20px;
+  left: 38px;
+  width: 110px;
+  height: 40px;
+  background: url('./assets/shikshaq-logo.svg') no-repeat 0 50% / contain;
+}
+.dark #prerender::after { filter: brightness(0) invert(1); }
+#prerender h1 {
+  font-family: Archivo, system-ui, -apple-system, sans-serif;
+  font-size: clamp(28px, 7.4vw, 44px);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+#prerender h2 { margin: 32px 0 12px; font-size: 18px; font-weight: 700; }
+#prerender h3 { margin: 20px 0 6px; font-size: 16px; font-weight: 700; }
+#prerender p { max-width: 65ch; margin-top: 12px; color: hsl(var(--muted-foreground)); }
+#prerender dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 10px 20px;
+  margin-top: 24px;
+  padding: 18px 20px;
+  border-radius: 20px;
+  background: hsl(var(--card));
+}
+#prerender dt { color: hsl(var(--muted-foreground)); }
+#prerender dd { margin: 0; font-weight: 600; }
+#prerender ul { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding: 0; list-style: none; }
+#prerender li { max-width: 100%; padding: 8px 14px; border-radius: 18px; background: hsl(var(--muted)); font-size: 14px; font-weight: 600; }

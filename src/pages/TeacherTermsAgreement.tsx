@@ -20,7 +20,7 @@ export default function TeacherTermsAgreement() {
     'Review and accept the terms that let your profile go live on Shikshaq.',
   );
 
-  const { user, loading: authLoading, signOut } = useAuth();
+  const { user, loading: authLoading, signOut, applyProfilePatch } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -154,6 +154,8 @@ export default function TeacherTermsAgreement() {
       if (user) {
         invalidateUserProfileCache(user.id);
       }
+      // Told to the app as well as the database, or the next page sends them back here (role-gate.ts).
+      applyProfilePatch({ terms_agreement: true });
 
       toast.success('Thank you for verifying your consent!');
 

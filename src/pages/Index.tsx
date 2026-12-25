@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { classLabel } from '@/lib/class-label';
-import { useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
+import { queryClient } from '@/lib/query-client';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -40,7 +41,8 @@ import { useSentenceBuilder } from '@/hooks/useSentenceBuilder';
 import { useSiteCounts } from '@/hooks/useSiteCounts';
 import { useIntent } from '@/lib/intent-context';
 import { intentCta } from '@/lib/intent/copy';
-import { getShikshaqmineBasicBySlugs } from '@/lib/teachers';
+import { loadPausedSlugsOrNone, withoutPaused } from '@/lib/paused-teachers';
+import { loadApprovedReviewCount } from '@/lib/approved-review-count';
 import { loadPaperIndex, hasYear } from '@/lib/question-bank';
 import { bankSubjectToSite } from '@/lib/subject-vocabulary';
 import { isComingSoon } from '@/lib/readable-papers';
@@ -75,12 +77,7 @@ interface Teacher {
   is_verified?: boolean | null;
   subjects: { name: string; slug: string } | null;
   featuredSubjectLabel?: string | null;
-  whatsappLink?: string | null;
-  experienceYears?: number | null;
   sirMaam?: string | null;
-  minFees?: number | null;
-  maxFees?: number | null;
-  area?: string | null;
 }
 
 interface Subject {
@@ -166,6 +163,397 @@ function parseClassNumbers(raw: string | null | undefined): number[] {
   return Array.from(out);
 }
 
+/* Board name -> count, keyed by this page's own spellings and order. Mapped
+   through BOARD_ORDER so the display order and the key spellings stay this
+   page's own, rather than whatever order jsonb_object_agg returned. */
+function tallyBoards(src: Record<string, number> | undefined): Record<string, number> {
+  const out: Record<string, number> = {};
+  Object.entries(src ?? {}).forEach(([raw, n]) => {
+    const key = BOARD_ORDER.find((b) => b.toLowerCase() === raw.trim().toLowerCase());
+    if (key) out[key] = (out[key] || 0) + n;
+  });
+  return out;
+}
+
+/* Slug -> "Sir"/"Ma'am" for every teacher, in the same round of requests as the
+   teacher list itself. The featured rail only prints the honorific from the
+   teacher's extra details, so it is asked for here, beside the list, rather than
+   in a second request that waits for the list to say which teachers to ask about.
+   Fail-soft: the cards draw without it, and it is said out loud once. */
+async function loadHonorifics(): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  const { data, error } = await (supabase
+    .from('Shikshaqmine')
+    .select('"Slug","Sir/Ma\'am?"') as unknown as PromiseLike<{
+    data: Array<Record<string, string | null>> | null;
+    error: { message?: string } | null;
+  }>);
+  if (error) {
+    reportLoadError('home.cardDetails', error, { what: 'some teacher details' });
+    return out;
+  }
+  (data ?? []).forEach((r) => {
+    if (r.Slug) out.set(r.Slug, r["Sir/Ma'am?"] ?? null);
+  });
+  return out;
+}
+
+/* What the home page opens with. Out here, not inside the component, so it can be asked for just before the page is
+   drawn (firstReads, below); the page finds the same questions under the same names. */
+const landingQuery = queryOptions({
+  queryKey: ['home', 'landing'],
+  staleTime: 5 * 60 * 1000,
+  queryFn: async () => {
+    let featured: Teacher[] = [];
+    let subjectList: Subject[] = [];
+    /* The localStorage warm-start that used to live here is gone: react-query
+       now owns caching for this data, and keeping a second cache in front of
+       it meant two sources of truth that could disagree. src/utils/cache.ts
+       stays for the call sites still using it. */
+
+      const desiredSubjects = ['Chemistry', 'Hindi', 'English', 'Maths', 'Mathematics', 'Psychology', 'Computers', 'Computer', 'Accounts', 'Biology', 'Economics'];
+      const [subjectsRes, upvoteStatsRes, allTeachersRes, facetCountsRes, honorifics, pausedSlugs] = await Promise.all([
+        supabase.from('subjects').select('*').in('name', desiredSubjects).limit(10),
+        // teacher_upvote_stats is a pre-aggregated view (teacher_id, upvote_count) —
+        // avoids pulling every teacher_upvotes row down and counting client-side.
+        // Was limit(6) — the featured rail showed at most 6 teachers no
+        // matter how many the site actually has, so "start with the
+        // teachers parents pick" read as a small, fixed set rather than a
+        // rail with real depth to scroll through. 24 is a real cap for
+        // page weight, not an arbitrary "still small" number — allTeachers
+        // below already pulls up to 200 for other purposes, so the fill
+        // logic has plenty to draw from without a second round trip.
+        supabase.from('teacher_upvote_stats').select('teacher_id, upvote_count').order('upvote_count', { ascending: false }).limit(24),
+        supabase
+          .from('teachers_list')
+          .select('id, name, slug, image_url, is_verified, subject_id, classes, subjects(name, slug), subjects_text:subjects')
+          .limit(200),
+        /* teacher_boards (every teacher's "School Boards Catered" cell) is
+           still one aggregate done in the database (migration
+           home_facet_counts_rpc, not checked into supabase/migrations/).
+           paper_boards from the SAME rpc is NOT used any more (see the papers
+           query below): it reads the wrong table (bank_papers has 1,960 rows;
+           the RPC's own paper_boards always came back {}), so the homepage's
+           paper board pills silently never rendered -- 2026-09-26,
+           docs/SUPABASE_RUNBOOK.md. We cannot fix the RPC's SQL from here
+           (no migration file for it, anon can't read pg_proc), so
+           paper_boards is derived client-side instead, from the same
+           cached bank_papers index PastPapers.tsx already uses. */
+        supabase.rpc('home_facet_counts'),
+        loadHonorifics(),
+        /* Teachers who paused their listing stay out of every rail here. */
+        loadPausedSlugsOrNone(),
+      ]);
+
+      if (subjectsRes.error || upvoteStatsRes.error || allTeachersRes.error) {
+        if (import.meta.env.DEV) {
+          console.error('Index.fetchData error:', {
+            subjects: subjectsRes.error,
+            upvoteStats: upvoteStatsRes.error,
+            teachers: allTeachersRes.error,
+          });
+        }
+        throw subjectsRes.error || upvoteStatsRes.error || allTeachersRes.error;
+      }
+
+      const allTeachers = withoutPaused(allTeachersRes.data || [], pausedSlugs);
+
+      // Top upvoted teachers from teachers_list, limit 6. Fill any remainder
+      // randomly so the grid never renders fewer than 6 tiles when upvotes
+      // are sparse.
+      let teachersData: typeof allTeachers = [];
+      if (upvoteStatsRes.data && upvoteStatsRes.data.length > 0) {
+        const topIds = upvoteStatsRes.data.map((u) => u.teacher_id).filter(Boolean) as string[];
+        const teacherMap = new Map(allTeachers.map((t) => [t.id, t]));
+        teachersData = topIds.map((id) => teacherMap.get(id)).filter(Boolean) as typeof allTeachers;
+      }
+      const FEATURED_TARGET = 24;
+      if (teachersData.length < FEATURED_TARGET) {
+        const existingIds = new Set(teachersData.map((t) => t.id));
+        const shuffled = allTeachers.filter((t) => !existingIds.has(t.id)).sort(() => Math.random() - 0.5);
+        teachersData = [...teachersData, ...shuffled.slice(0, FEATURED_TARGET - teachersData.length)];
+      }
+
+      if (teachersData.length > 0) {
+        /* The honorific for each card was asked for above, beside the list. */
+        const processed: Teacher[] = teachersData.map((teacher) => {
+          // Bug 5 fix: the query above already selects `subjects_text` — the
+          // raw comma-separated subject list from teachers_list (the same
+          // column Browse.tsx already tokenizes for its own subject counts,
+          // aliased `subjects_text:subjects` at the select above) — but this
+          // mapping used to read only `teacher.subjects?.name`, the FK-joined
+          // `subjects` relation. That relation is null for plenty of teacher
+          // rows that DO have real subject text, so the card fell through
+          // straight to TeacherCard's "Tuition Teacher" fallback even though
+          // the actual subject was sitting right there in `subjects_text`,
+          // unused. Same first-token extraction Browse.tsx already uses.
+          const rawSubjectsText = (teacher as { subjects_text?: string | null }).subjects_text;
+          const firstSubjectToken = rawSubjectsText
+            ? rawSubjectsText.split(',').map((s) => s.trim()).filter(Boolean)[0] ?? null
+            : null;
+          return {
+            id: teacher.id,
+            name: teacher.name,
+            slug: teacher.slug,
+            image_url: teacher.image_url,
+            is_verified: (teacher as { is_verified?: boolean | null }).is_verified,
+            subjects: teacher.subjects as { name: string; slug: string } | null,
+            featuredSubjectLabel: firstSubjectToken || teacher.subjects?.name || null,
+            /* Owner: the featured rail showed bare names while Browse and
+               the profile both render the honorific. */
+            sirMaam: honorifics.get(teacher.slug) ?? null,
+          };
+        });
+        featured = processed;
+      }
+
+      if (subjectsRes.data) {
+        const desiredOrder = desiredSubjects;
+        const seen = new Set<string>();
+        const filtered = subjectsRes.data
+          .filter((s) => desiredOrder.includes(s.name))
+          .filter((s) => {
+            const normalized = s.name.toLowerCase().replace('computers', 'computer');
+            if (seen.has(normalized)) return false;
+            seen.add(normalized);
+            return true;
+          })
+          .sort((a, b) => desiredOrder.indexOf(a.name) - desiredOrder.indexOf(b.name));
+        // Spec: 8 tiles mobile, 12 on desktop. The fetch above already
+        // limits to 10 desired subjects, so this slice is a no-op past 10
+        // until more subjects are added — kept at 12 to match the spec'd
+        // ceiling rather than the current data size.
+
+        const subjectAliases: Record<string, string[]> = {
+          computer: ['computer', 'computers'],
+          computers: ['computer', 'computers'],
+          maths: ['maths', 'mathematics'],
+          mathematics: ['maths', 'mathematics'],
+        };
+        const matchesSubject = (teacherSubjectsText: string | null | undefined, tileName: string) => {
+          const tokens = (teacherSubjectsText || '').split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
+          const tileKey = tileName.toLowerCase();
+          const aliases = subjectAliases[tileKey] || [tileKey];
+          return tokens.some((t) => aliases.includes(t));
+        };
+
+        const withCounts: Subject[] = filtered.map((s) => ({
+          id: s.id,
+          name: s.name,
+          slug: s.slug,
+          teacherCount: allTeachers.filter((t) => matchesSubject((t as { subjects_text?: string | null }).subjects_text, s.name)).length,
+          paperCount: 0,
+        }));
+
+        subjectList = withCounts;
+      }
+
+      // Board pill stack — real per-board TUTOR counts, which is what mockup
+      // 2a actually shows ("ICSE · 128 tutors"). An earlier pass counted
+      // published papers instead, on the assumption that no per-board teacher
+      // count existed; it does — Shikshaqmine."School Boards Catered" is the
+      // same column Browse already tokenizes for its board filter. Counting
+      // papers also meant the whole section vanished on a database with no
+      // papers in it, which is the state this one is in.
+      /* Tallies now arrive pre-aggregated (see tallyBoards). */
+      const facetCounts = (facetCountsRes.data ?? {}) as {
+        paper_boards?: Record<string, number>;
+        teacher_boards?: Record<string, number>;
+      };
+      if (facetCountsRes.error) {
+        logger.error('Board counts failed', facetCountsRes.error);
+      }
+      const boardTally = tallyBoards(facetCounts.teacher_boards);
+
+      // By-class rail — real per-class teacher counts, tokenized from the
+      // teachers_list `classes` column (same pattern as the subject counts
+      // above), resolving O-01's "needs a query that doesn't exist" for the
+      // teacher side: the column already exists, it just wasn't parsed.
+      const classTally: Record<number, number> = {};
+      allTeachers.forEach((t) => {
+        const nums = parseClassNumbers((t as { classes?: string | null }).classes);
+        nums.forEach((n) => {
+          if (n >= 9 && n <= 12) classTally[n] = (classTally[n] || 0) + 1;
+        });
+      });
+
+
+
+    return { featured, subjectList, boardTally, classTally };
+  },
+});
+
+const papersShelfQuery = queryOptions({
+  queryKey: ['home', 'papers'],
+  staleTime: 5 * 60 * 1000,
+  queryFn: async () => {
+    const paperIndex = await loadPaperIndex();
+    // Derived from bank_papers client-side rather than facetCounts.paper_boards:
+    // that RPC field reads the wrong table and always comes back {}. Uses the
+    // same BOARD_ORDER-normalised tallyBoards as the teacher side.
+    const paperBoardRaw: Record<string, number> = {};
+    paperIndex.forEach((p) => {
+      paperBoardRaw[p.board] = (paperBoardRaw[p.board] ?? 0) + 1;
+    });
+    const paperBoardTally = tallyBoards(paperBoardRaw);
+
+    // "New papers" shelf (section 04, "the boards set") — was reading
+    // `papers` (18 rows, the submit-a-paper flow, 0 published to anon),
+    // not `bank_papers` (the library this same queryFn already loaded
+    // for the board pills) — the exact "counted/read the wrong
+    // table" bug class CLAUDE.md calls out. That made the shelf almost
+    // always fall through to its EmptyResults ("Papers are being added").
+    // Uses the same index as the board pills.
+    //
+    // Mapped into the same CoverSourcePaper shape PastPapers.tsx's own
+    // bank mapping builds, then run through the SAME coverPaper()/
+    // coverMeta()/pickVariedRecent() paper-cover-mapping.ts exports —
+    // product-owner review of the shelf (2026-09-26) caught two things a
+    // bare slice(0, 10) missed: no meta line (subject/class/school), so
+    // every cover under-described itself next to PastPapers.tsx's own
+    // shelf, and no variety — the bank sorts undated board papers first
+    // within a year, so ten near-identical "ICSE 2026" covers could
+    // (and did) fill the whole rail.
+    const bankAsCoverSource: CoverSourcePaper[] = paperIndex.map((b) => {
+      const subject = bankSubjectToSite(b.subject);
+      return {
+        id: b.id,
+        title: `Class ${b.cls} ${subject}`,
+        school: b.school,
+        subject,
+        class: b.cls,
+        board: b.board,
+        exam_type: b.exam,
+        year: hasYear(b.year) ? Number(String(b.year).slice(0, 4)) : 0,
+        _bankYear: b.year,
+        _questions: b.questionCount,
+        _isBoard: b.isBoardPaper,
+        _needsReview: b.needsReview,
+      };
+    });
+    const recentPapers: RecentPaper[] = pickVariedRecent(bankAsCoverSource, 10).map((p) => {
+      const shown = coverPaper(p);
+      return {
+        id: p.id,
+        subject: shown.subject,
+        board: shown.board,
+        title: shown.title,
+        year: shown.year,
+        meta: coverMeta(p),
+        tintKey: `${p.school}-${p.id}`,
+        comingSoon: isComingSoon(p),
+      };
+    });
+
+    return { paperBoardTally, recentPapers };
+  },
+});
+
+const quoteRailQuery = queryOptions({
+  queryKey: ['home', 'quotes'],
+  staleTime: 5 * 60 * 1000,
+  queryFn: async (): Promise<StudentQuote[]> => {
+    const { data: comments, error: commentsError } = await supabase
+      /* teacher_comments_public, not the base table: `anon` no longer holds
+         SELECT on teacher_comments.user_id, because that column plus an
+         unfiltered public_profiles made every anonymous review
+         de-anonymisable by a single join. The view nulls user_id on
+         anonymous rows and is the only read path a logged-out visitor has. */
+      .from('teacher_comments_public')
+      .select('id, comment, is_anonymous, user_id, created_at, teacher_id')
+      .eq('approved', true)
+      .order('created_at', { ascending: false })
+      /* Pull a wider slice than the six we show: the rail is deduplicated to
+         one quote per teacher below, and with one popular teacher holding a
+         dozen reviews a limit of 6 returned six cards about the same person. */
+      .limit(60);
+    if (commentsError) throw commentsError;
+    if (!comments || comments.length === 0) return [];
+
+    const userIds = [...new Set(comments.filter((c) => !c.is_anonymous).map((c) => c.user_id))];
+    const profilesMap = new Map<string, { full_name: string | null; role: string | null; school_college: string | null; grade: string | null }>();
+    /* The teachers these quotes are about, in one batched read — same shape
+       as the profiles lookup, no per-row query. */
+    const teacherIds = [...new Set(comments.map((c) => (c as { teacher_id?: string }).teacher_id).filter(Boolean))] as string[];
+    const teacherMap = new Map<string, { name: string | null; slug: string | null; imageUrl: string | null }>();
+
+    /* The reviewer profiles and the teachers are independent of each other, so
+       they are asked for side by side, together with the paused listings. */
+    const [profilesRes, teachersRes, pausedSlugs] = await Promise.all([
+      userIds.length > 0
+        ? supabase.from('public_profiles').select('id, full_name, role, school_college, grade').in('id', userIds)
+        : Promise.resolve({ data: [] as Array<{ id: string | null; full_name: string | null; role: string | null; school_college: string | null; grade: string | null }>, error: null }),
+      teacherIds.length > 0
+        ? supabase.from('teachers_list').select('id, name, slug, image_url').in('id', teacherIds)
+        : Promise.resolve({ data: [] as Array<{ id: string | null; name: string | null; slug: string | null; image_url?: string | null }>, error: null }),
+      loadPausedSlugsOrNone(),
+    ]);
+    if (profilesRes.error) throw profilesRes.error;
+    if (teachersRes.error) throw teachersRes.error;
+    (profilesRes.data || []).forEach((pr) => {
+      if (pr.id) profilesMap.set(pr.id, pr);
+    });
+    (teachersRes.data || []).forEach((t) => {
+      if (t.id) teacherMap.set(t.id, { name: t.name, slug: t.slug, imageUrl: (t as { image_url?: string | null }).image_url ?? null });
+    });
+
+    /* A teacher who paused their listing gets no quote on the rail. */
+    const visibleComments = comments.filter((c) => {
+      const slug = teacherMap.get((c as { teacher_id?: string }).teacher_id ?? '')?.slug;
+      return !slug || !pausedSlugs.has(slug);
+    });
+
+    /* One quote per teacher, teachers with the most reviews first — six
+       cards all praising the same tutor says nothing about the site. */
+    const perTeacher = new Map<string, number>();
+    visibleComments.forEach((c) => {
+      const id = (c as { teacher_id?: string }).teacher_id;
+      if (id) perTeacher.set(id, (perTeacher.get(id) ?? 0) + 1);
+    });
+    const seenTeacher = new Set<string>();
+    const picked = visibleComments
+      .filter((c) => {
+        const id = (c as { teacher_id?: string }).teacher_id;
+        if (!id) return false;
+        if (seenTeacher.has(id)) return false;
+        seenTeacher.add(id);
+        return true;
+      })
+      .sort((a, b) => {
+        const ca = perTeacher.get((a as { teacher_id?: string }).teacher_id ?? '') ?? 0;
+        const cb = perTeacher.get((b as { teacher_id?: string }).teacher_id ?? '') ?? 0;
+        return cb - ca;
+      })
+      .slice(0, 6);
+
+    return picked.map((c) => {
+      const profile = c.is_anonymous ? null : profilesMap.get(c.user_id);
+      const teacher = teacherMap.get((c as { teacher_id?: string }).teacher_id ?? '');
+      const name = c.is_anonymous ? 'Anonymous' : profile?.full_name || 'A Shikshaq user';
+      const metaParts = c.is_anonymous
+        ? []
+        : profile?.role === 'guardian'
+          ? ['Guardian']
+          : [profile?.school_college, classLabel(profile?.grade)].filter(Boolean);
+      return {
+        id: c.id,
+        comment: c.comment,
+        authorName: name,
+        authorMeta: (metaParts as string[]).join(' · '),
+        teacherName: teacher?.name ?? null,
+        teacherSlug: teacher?.slug ?? null,
+        teacherImageUrl: teacher?.imageUrl ?? null,
+      };
+    });
+  },
+});
+
+/** Asked for just before the page is drawn (lib/first-page.ts), so the answers come in while the phone is drawing. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function firstReads(): void {
+  for (const query of [landingQuery, papersShelfQuery, quoteRailQuery]) void queryClient.prefetchQuery(query as never);
+}
+
 export default function Index() {
 
   const navigate = useNavigate();
@@ -230,266 +618,19 @@ export default function Index() {
      remainder with Math.random(), so under the old effect it reshuffled on
      every mount. Inside a queryFn it is computed once per cache entry and
      stays put while the entry is fresh. */
-  const home = useQuery({
-    queryKey: ['home', 'landing'],
-    staleTime: 5 * 60 * 1000,
-    queryFn: async () => {
-      let featured: Teacher[] = [];
-      let subjectList: Subject[] = [];
-      /* The localStorage warm-start that used to live here is gone: react-query
-         now owns caching for this data, and keeping a second cache in front of
-         it meant two sources of truth that could disagree. src/utils/cache.ts
-         stays for the call sites still using it. */
+  const home = useQuery(landingQuery);
 
-        const desiredSubjects = ['Chemistry', 'Hindi', 'English', 'Maths', 'Mathematics', 'Psychology', 'Computers', 'Computer', 'Accounts', 'Biology', 'Economics'];
-        const [subjectsRes, upvoteStatsRes, allTeachersRes, facetCountsRes, bankPapersForFacets] = await Promise.all([
-          supabase.from('subjects').select('*').in('name', desiredSubjects).limit(10),
-          // teacher_upvote_stats is a pre-aggregated view (teacher_id, upvote_count) —
-          // avoids pulling every teacher_upvotes row down and counting client-side.
-          // Was limit(6) — the featured rail showed at most 6 teachers no
-          // matter how many the site actually has, so "start with the
-          // teachers parents pick" read as a small, fixed set rather than a
-          // rail with real depth to scroll through. 24 is a real cap for
-          // page weight, not an arbitrary "still small" number — allTeachers
-          // below already pulls up to 200 for other purposes, so the fill
-          // logic has plenty to draw from without a second round trip.
-          supabase.from('teacher_upvote_stats').select('teacher_id, upvote_count').order('upvote_count', { ascending: false }).limit(24),
-          supabase
-            .from('teachers_list')
-            .select('id, name, slug, image_url, is_verified, subject_id, classes, subjects(name, slug), subjects_text:subjects')
-            .limit(200),
-          /* teacher_boards (every teacher's "School Boards Catered" cell) is
-             still one aggregate done in the database (migration
-             home_facet_counts_rpc, not checked into supabase/migrations/).
-             paper_boards from the SAME rpc is NOT used any more (see below):
-             it reads the wrong table (bank_papers has 1,960 rows; the RPC's
-             own paper_boards always came back {}), so the homepage's paper
-             board pills silently never rendered -- 2026-09-26,
-             docs/SUPABASE_RUNBOOK.md. We cannot fix the RPC's SQL from here
-             (no migration file for it, anon can't read pg_proc), so
-             paper_boards is derived client-side instead, from the same
-             cached bank_papers index PastPapers.tsx already uses. */
-          supabase.rpc('home_facet_counts'),
-          loadPaperIndex(),
-        ]);
+  /* The paper rail and the paper-board pills come from the whole paper index
+     (about 1,300 rows, fetched once per session and shared with the papers
+     pages). That list is much bigger than anything else this page asks for, so
+     it has its own query: teachers, subjects and counts draw as soon as they
+     arrive, and only the paper rail and the pills wait for the index (each keeps
+     its space, so nothing jumps when it lands).
 
-        if (subjectsRes.error || upvoteStatsRes.error || allTeachersRes.error) {
-          if (import.meta.env.DEV) {
-            console.error('Index.fetchData error:', {
-              subjects: subjectsRes.error,
-              upvoteStats: upvoteStatsRes.error,
-              teachers: allTeachersRes.error,
-            });
-          }
-          throw subjectsRes.error || upvoteStatsRes.error || allTeachersRes.error;
-        }
-
-        const allTeachers = allTeachersRes.data || [];
-
-        // Top upvoted teachers from teachers_list, limit 6. Fill any remainder
-        // randomly so the grid never renders fewer than 6 tiles when upvotes
-        // are sparse.
-        let teachersData: typeof allTeachers = [];
-        if (upvoteStatsRes.data && upvoteStatsRes.data.length > 0) {
-          const topIds = upvoteStatsRes.data.map((u) => u.teacher_id).filter(Boolean) as string[];
-          const teacherMap = new Map(allTeachers.map((t) => [t.id, t]));
-          teachersData = topIds.map((id) => teacherMap.get(id)).filter(Boolean) as typeof allTeachers;
-        }
-        const FEATURED_TARGET = 24;
-        if (teachersData.length < FEATURED_TARGET) {
-          const existingIds = new Set(teachersData.map((t) => t.id));
-          const shuffled = allTeachers.filter((t) => !existingIds.has(t.id)).sort(() => Math.random() - 0.5);
-          teachersData = [...teachersData, ...shuffled.slice(0, FEATURED_TARGET - teachersData.length)];
-        }
-
-        if (teachersData.length > 0) {
-          // Card-level fields (WhatsApp link, experience, fees, area) come from the
-          // same Shikshaqmine-by-slug helper Liked/My Teachers already use — a lean,
-          // column-scoped fetch rather than a second select('*') round trip.
-          const basicMap = await getShikshaqmineBasicBySlugs(teachersData.map((t) => t.slug));
-          const processed: Teacher[] = teachersData.map((teacher) => {
-            const basic = basicMap.get(teacher.slug);
-            // Bug 5 fix: the query above already selects `subjects_text` — the
-            // raw comma-separated subject list from teachers_list (the same
-            // column Browse.tsx already tokenizes for its own subject counts,
-            // aliased `subjects_text:subjects` at the select above) — but this
-            // mapping used to read only `teacher.subjects?.name`, the FK-joined
-            // `subjects` relation. That relation is null for plenty of teacher
-            // rows that DO have real subject text, so the card fell through
-            // straight to TeacherCard's "Tuition Teacher" fallback even though
-            // the actual subject was sitting right there in `subjects_text`,
-            // unused. Same first-token extraction Browse.tsx already uses.
-            const rawSubjectsText = (teacher as { subjects_text?: string | null }).subjects_text;
-            const firstSubjectToken = rawSubjectsText
-              ? rawSubjectsText.split(',').map((s) => s.trim()).filter(Boolean)[0] ?? null
-              : null;
-            return {
-              id: teacher.id,
-              name: teacher.name,
-              slug: teacher.slug,
-              image_url: teacher.image_url,
-              is_verified: (teacher as { is_verified?: boolean | null }).is_verified,
-              subjects: teacher.subjects as { name: string; slug: string } | null,
-              featuredSubjectLabel: firstSubjectToken || teacher.subjects?.name || null,
-              whatsappLink: basic?.whatsappLink ?? null,
-              experienceYears: basic?.experienceYears ?? null,
-              minFees: basic?.minFees ?? null,
-              maxFees: basic?.maxFees ?? null,
-              area: basic?.area ?? null,
-              /* Owner: the featured rail showed bare names while Browse and
-                 the profile both render the honorific. basicMap is already
-                 fetched above for the fee/area fields, so this costs nothing. */
-              sirMaam: basic?.sirMaam ?? null,
-            };
-          });
-          featured = processed;
-        }
-
-        if (subjectsRes.data) {
-          const desiredOrder = desiredSubjects;
-          const seen = new Set<string>();
-          const filtered = subjectsRes.data
-            .filter((s) => desiredOrder.includes(s.name))
-            .filter((s) => {
-              const normalized = s.name.toLowerCase().replace('computers', 'computer');
-              if (seen.has(normalized)) return false;
-              seen.add(normalized);
-              return true;
-            })
-            .sort((a, b) => desiredOrder.indexOf(a.name) - desiredOrder.indexOf(b.name));
-          // Spec: 8 tiles mobile, 12 on desktop. The fetch above already
-          // limits to 10 desired subjects, so this slice is a no-op past 10
-          // until more subjects are added — kept at 12 to match the spec'd
-          // ceiling rather than the current data size.
-
-          const subjectAliases: Record<string, string[]> = {
-            computer: ['computer', 'computers'],
-            computers: ['computer', 'computers'],
-            maths: ['maths', 'mathematics'],
-            mathematics: ['maths', 'mathematics'],
-          };
-          const matchesSubject = (teacherSubjectsText: string | null | undefined, tileName: string) => {
-            const tokens = (teacherSubjectsText || '').split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
-            const tileKey = tileName.toLowerCase();
-            const aliases = subjectAliases[tileKey] || [tileKey];
-            return tokens.some((t) => aliases.includes(t));
-          };
-
-          const withCounts: Subject[] = filtered.map((s) => ({
-            id: s.id,
-            name: s.name,
-            slug: s.slug,
-            teacherCount: allTeachers.filter((t) => matchesSubject((t as { subjects_text?: string | null }).subjects_text, s.name)).length,
-            paperCount: 0,
-          }));
-
-          subjectList = withCounts;
-        }
-
-        // Board pill stack — real per-board TUTOR counts, which is what mockup
-        // 2a actually shows ("ICSE · 128 tutors"). An earlier pass counted
-        // published papers instead, on the assumption that no per-board teacher
-        // count existed; it does — Shikshaqmine."School Boards Catered" is the
-        // same column Browse already tokenizes for its board filter. Counting
-        // papers also meant the whole section vanished on a database with no
-        // papers in it, which is the state this one is in.
-        /* Tallies now arrive pre-aggregated. Mapped through BOARD_ORDER so
-           the display order and the key spellings stay this page's own,
-           rather than whatever order jsonb_object_agg returned. */
-        const facetCounts = (facetCountsRes.data ?? {}) as {
-          paper_boards?: Record<string, number>;
-          teacher_boards?: Record<string, number>;
-        };
-        if (facetCountsRes.error) {
-          logger.error('Board counts failed', facetCountsRes.error);
-        }
-        const tallyFrom = (src: Record<string, number> | undefined) => {
-          const out: Record<string, number> = {};
-          Object.entries(src ?? {}).forEach(([raw, n]) => {
-            const key = BOARD_ORDER.find((b) => b.toLowerCase() === raw.trim().toLowerCase());
-            if (key) out[key] = (out[key] || 0) + n;
-          });
-          return out;
-        };
-        const boardTally = tallyFrom(facetCounts.teacher_boards);
-
-        // By-class rail — real per-class teacher counts, tokenized from the
-        // teachers_list `classes` column (same pattern as the subject counts
-        // above), resolving O-01's "needs a query that doesn't exist" for the
-        // teacher side: the column already exists, it just wasn't parsed.
-        const classTally: Record<number, number> = {};
-        allTeachers.forEach((t) => {
-          const nums = parseClassNumbers((t as { classes?: string | null }).classes);
-          nums.forEach((n) => {
-            if (n >= 9 && n <= 12) classTally[n] = (classTally[n] || 0) + 1;
-          });
-        });
-
-
-        // Derived from bank_papers client-side (see the loadPaperIndex() call
-        // above) rather than facetCounts.paper_boards: that RPC field reads
-        // the wrong table and always comes back {}. Reuses the same
-        // BOARD_ORDER-normalised tallyFrom the teacher side already uses.
-        const paperBoardRaw: Record<string, number> = {};
-        bankPapersForFacets.forEach((p) => {
-          paperBoardRaw[p.board] = (paperBoardRaw[p.board] ?? 0) + 1;
-        });
-        const paperBoardTally = tallyFrom(paperBoardRaw);
-
-        // "New papers" shelf (section 04, "the boards set") — was reading
-        // `papers` (18 rows, the submit-a-paper flow, 0 published to anon),
-        // not `bank_papers` (the library this same queryFn already loaded
-        // above for the board pills) — the exact "counted/read the wrong
-        // table" bug class CLAUDE.md calls out. That made the shelf almost
-        // always fall through to its EmptyResults ("Papers are being added").
-        // Reuses bankPapersForFacets rather than a second loadPaperIndex()
-        // call — the function memoises one promise for the whole session
-        // regardless, but there is no reason to ask twice from the same
-        // queryFn.
-        //
-        // Mapped into the same CoverSourcePaper shape PastPapers.tsx's own
-        // bank mapping builds, then run through the SAME coverPaper()/
-        // coverMeta()/pickVariedRecent() paper-cover-mapping.ts exports —
-        // product-owner review of the shelf (2026-09-26) caught two things a
-        // bare slice(0, 10) missed: no meta line (subject/class/school), so
-        // every cover under-described itself next to PastPapers.tsx's own
-        // shelf, and no variety — the bank sorts undated board papers first
-        // within a year, so ten near-identical "ICSE 2026" covers could
-        // (and did) fill the whole rail.
-        const bankAsCoverSource: CoverSourcePaper[] = bankPapersForFacets.map((b) => {
-          const subject = bankSubjectToSite(b.subject);
-          return {
-            id: b.id,
-            title: `Class ${b.cls} ${subject}`,
-            school: b.school,
-            subject,
-            class: b.cls,
-            board: b.board,
-            exam_type: b.exam,
-            year: hasYear(b.year) ? Number(String(b.year).slice(0, 4)) : 0,
-            _bankYear: b.year,
-            _questions: b.questionCount,
-            _isBoard: b.isBoardPaper,
-            _needsReview: b.needsReview,
-          };
-        });
-        const recentPapers: RecentPaper[] = pickVariedRecent(bankAsCoverSource, 10).map((p) => {
-          const shown = coverPaper(p);
-          return {
-            id: p.id,
-            subject: shown.subject,
-            board: shown.board,
-            title: shown.title,
-            year: shown.year,
-            meta: coverMeta(p),
-            tintKey: `${p.school}-${p.id}`,
-            comingSoon: isComingSoon(p),
-          };
-        });
-
-      return { featured, subjectList, boardTally, classTally, paperBoardTally, recentPapers };
-    },
-  });
+     The rail still chooses its ten papers from the index with pickVariedRecent,
+     as before. fetchLatestPublishedPapers() would pick by publish date instead,
+     which is a different set of papers, so it is not used here. */
+  const papersQuery = useQuery(papersShelfQuery);
 
   /* `?? []` inline is a new array identity on every render, which invalidated
      the useMemo downstream every time and re-derived its work for nothing.
@@ -498,9 +639,13 @@ export default function Index() {
   const subjects = home.data?.subjectList ?? [];
   const boardCounts = home.data?.boardTally ?? {};
   const classCounts = home.data?.classTally ?? {};
-  const paperBoardCounts = home.data?.paperBoardTally ?? {};
+  const paperBoardCounts = papersQuery.data?.paperBoardTally ?? {};
   const loading = home.isPending;
   const loadError = home.isError;
+  const homeRefetch = home.refetch;
+  const papersRefetch = papersQuery.refetch;
+  const papersLoading = papersQuery.isPending;
+  const papersError = papersQuery.isError;
   void classCounts;
 
   /* clearExpiredCache() removed: utils/cache.ts schedules one idle pass per
@@ -532,10 +677,7 @@ export default function Index() {
          figure the footer, About and the library show. This query used to
          count bank_papers itself, which is how the home page drifted ahead of
          the papers a reader could actually open. */
-      const reviewsRes = await supabase.from('teacher_comments').select('id', { count: 'exact', head: true }).eq('approved', true);
-      return {
-        reviews: reviewsRes.count ?? null,
-      };
+      return { reviews: await loadApprovedReviewCount().catch(() => null) };
     },
   });
   const stats = {
@@ -545,106 +687,13 @@ export default function Index() {
   };
 
   // New papers (section 04, "the boards set") — the 10 bank papers computed
-  // inside the `home` query above (see its 2026-09-26 comment), not a
-  // separate query: that queryFn already holds the one loadPaperIndex() call
-  // this route makes, so deriving from its result here is one fetch, not two.
-  const recentPapers = home.data?.recentPapers ?? [];
+  // inside the papers query above (see its 2026-09-26 comment), from the one
+  // loadPaperIndex() call this route makes.
+  const recentPapers = papersQuery.data?.recentPapers ?? [];
 
   // Student quote rail (C-009) — real, approved teacher_comments only. Never
   // ships placeholder quotes (design.md §0.10).
-  const quotesQuery = useQuery({
-    queryKey: ['home', 'quotes'],
-    staleTime: 5 * 60 * 1000,
-    queryFn: async (): Promise<StudentQuote[]> => {
-      const { data: comments, error: commentsError } = await supabase
-        /* teacher_comments_public, not the base table: `anon` no longer holds
-           SELECT on teacher_comments.user_id, because that column plus an
-           unfiltered public_profiles made every anonymous review
-           de-anonymisable by a single join. The view nulls user_id on
-           anonymous rows and is the only read path a logged-out visitor has. */
-        .from('teacher_comments_public')
-        .select('id, comment, is_anonymous, user_id, created_at, teacher_id')
-        .eq('approved', true)
-        .order('created_at', { ascending: false })
-        /* Pull a wider slice than the six we show: the rail is deduplicated to
-           one quote per teacher below, and with one popular teacher holding a
-           dozen reviews a limit of 6 returned six cards about the same person. */
-        .limit(60);
-      if (commentsError) throw commentsError;
-      if (!comments || comments.length === 0) return [];
-
-      const userIds = [...new Set(comments.filter((c) => !c.is_anonymous).map((c) => c.user_id))];
-      const profilesMap = new Map<string, { full_name: string | null; role: string | null; school_college: string | null; grade: string | null }>();
-      if (userIds.length > 0) {
-        const { data: profiles, error: profilesError } = await supabase
-          .from('public_profiles')
-          .select('id, full_name, role, school_college, grade')
-          .in('id', userIds);
-        if (profilesError) throw profilesError;
-        (profiles || []).forEach((pr) => {
-          if (pr.id) profilesMap.set(pr.id, pr);
-        });
-      }
-
-      /* The teachers these quotes are about, in one batched read — same shape
-         as the profiles lookup above, no per-row query. */
-      const teacherIds = [...new Set(comments.map((c) => (c as { teacher_id?: string }).teacher_id).filter(Boolean))] as string[];
-      const teacherMap = new Map<string, { name: string | null; slug: string | null; imageUrl: string | null }>();
-      if (teacherIds.length > 0) {
-        const { data: tRows, error: tRowsError } = await supabase
-          .from('teachers_list')
-          .select('id, name, slug, image_url')
-          .in('id', teacherIds);
-        if (tRowsError) throw tRowsError;
-        (tRows || []).forEach((t) => {
-          if (t.id) teacherMap.set(t.id, { name: t.name, slug: t.slug, imageUrl: (t as { image_url?: string | null }).image_url ?? null });
-        });
-      }
-
-      /* One quote per teacher, teachers with the most reviews first — six
-         cards all praising the same tutor says nothing about the site. */
-      const perTeacher = new Map<string, number>();
-      comments.forEach((c) => {
-        const id = (c as { teacher_id?: string }).teacher_id;
-        if (id) perTeacher.set(id, (perTeacher.get(id) ?? 0) + 1);
-      });
-      const seenTeacher = new Set<string>();
-      const picked = comments
-        .filter((c) => {
-          const id = (c as { teacher_id?: string }).teacher_id;
-          if (!id) return false;
-          if (seenTeacher.has(id)) return false;
-          seenTeacher.add(id);
-          return true;
-        })
-        .sort((a, b) => {
-          const ca = perTeacher.get((a as { teacher_id?: string }).teacher_id ?? '') ?? 0;
-          const cb = perTeacher.get((b as { teacher_id?: string }).teacher_id ?? '') ?? 0;
-          return cb - ca;
-        })
-        .slice(0, 6);
-
-      return picked.map((c) => {
-        const profile = c.is_anonymous ? null : profilesMap.get(c.user_id);
-        const teacher = teacherMap.get((c as { teacher_id?: string }).teacher_id ?? '');
-        const name = c.is_anonymous ? 'Anonymous' : profile?.full_name || 'A Shikshaq user';
-        const metaParts = c.is_anonymous
-          ? []
-          : profile?.role === 'guardian'
-            ? ['Guardian']
-            : [profile?.school_college, classLabel(profile?.grade)].filter(Boolean);
-        return {
-          id: c.id,
-          comment: c.comment,
-          authorName: name,
-          authorMeta: (metaParts as string[]).join(' · '),
-          teacherName: teacher?.name ?? null,
-          teacherSlug: teacher?.slug ?? null,
-          teacherImageUrl: teacher?.imageUrl ?? null,
-        };
-      });
-    },
-  });
+  const quotesQuery = useQuery(quoteRailQuery);
   /* A failed quote read used to look like "no quotes yet". Say so, with a retry. */
   const quotesRefetch = quotesQuery.refetch;
   useEffect(() => {
@@ -822,6 +871,7 @@ export default function Index() {
             </h1>
 
             {/* H-007: live facet-count pills replace the old stat-pill pair. */}
+            {(home.isPending || (heroMode === 'papers' && papersLoading)) && <div className="mt-4 h-[38px]" aria-hidden="true" />}
             {heroMode === 'teachers' && subjects.length > 0 && (
               <div key="pills-teachers" className="-mx-[22px] mt-4 animate-blur-swap overflow-x-auto px-[22px] scrollbar-hide motion-reduce:animate-none">
                 <div className="flex w-max items-center gap-2">
@@ -1169,7 +1219,12 @@ export default function Index() {
                       ? 'Check your connection and try again. The full list is still there.'
                       : 'The full list of verified tutors is still searchable in the meantime.'
                   }
-                  action={{ label: 'Browse all teachers', onClick: () => navigate('/all-tuition-teachers-in-kolkata') }}
+                  {...(loadError
+                    ? {
+                        action: { label: 'Try again', onClick: () => { void homeRefetch(); } },
+                        options: [{ label: 'Browse all teachers', onClick: () => navigate('/all-tuition-teachers-in-kolkata') }],
+                      }
+                    : { action: { label: 'Browse all teachers', onClick: () => navigate('/all-tuition-teachers-in-kolkata') } })}
                 />
               </div>
             )}
@@ -1225,9 +1280,14 @@ export default function Index() {
               <div className="mt-4">
                 <EmptyResults
                   icon={<BookOpen className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" />}
-                  heading="Subjects are being updated"
+                  heading={loadError ? 'We could not load subjects just now' : 'Subjects are being updated'}
                   message="Please check back shortly. You can still search for any subject directly."
-                  action={{ label: 'Browse all teachers', onClick: () => navigate('/all-tuition-teachers-in-kolkata') }}
+                  {...(loadError
+                    ? {
+                        action: { label: 'Try again', onClick: () => { void homeRefetch(); } },
+                        options: [{ label: 'Browse all teachers', onClick: () => navigate('/all-tuition-teachers-in-kolkata') }],
+                      }
+                    : { action: { label: 'Browse all teachers', onClick: () => navigate('/all-tuition-teachers-in-kolkata') } })}
                 />
               </div>
             )}
@@ -1250,7 +1310,7 @@ export default function Index() {
                     className={`flex h-[52px] min-h-[44px] items-center justify-between gap-2 rounded-full px-[18px] transition-transform duration-tap hover:-translate-y-0.5 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 animate-card-reveal ${BOARD_FILLS[b] ?? 'bg-muted text-foreground'} ${BOARD_TILT_CLASSES[i % BOARD_TILT_CLASSES.length]}`}
                   >
                     <span className="font-display text-[17px] font-bold">{b}</span>
-                    <span className="text-[14px] tabular-nums opacity-80">
+                    <span className="text-[14px] tabular-nums opacity-90">
                       {boardCounts[b]} {boardCounts[b] === 1 ? 'teacher' : 'teachers'}
                     </span>
                   </Link>
@@ -1336,10 +1396,25 @@ export default function Index() {
                         tintKey={p.tintKey}
                         comingSoon={p.comingSoon}
                         href={`/past-papers/${p.id}`}
-                        size="mobile"
-                        /* Three fit a phone; the rest are there to scroll to. */
-                        className="flex-none"
+                        /* The same size as the /past-papers shelf. At 118x156 the
+                           words did not fit: the year and "41 questions" were cut
+                           off at every width. */
+                        size="desktop"
+                        className="flex-none !h-[228px] !w-[150px]"
                       />
+                    ))}
+                  </div>
+                </div>
+              ) : papersLoading ? (
+                /* The paper index is the slowest read on this page, so the rail
+                   keeps its place (same frame, same height as the covers) until it lands. */
+                <div
+                  aria-hidden="true"
+                  className="mx-auto mt-6 w-full max-w-[420px] rounded-t-[24px] border-[1.5px] border-b-0 border-dashed border-white/45 px-4 pb-3 pt-4 lg:mx-0 lg:mt-0 lg:max-w-none lg:flex-[1.2]"
+                >
+                  <div className="flex items-end justify-start gap-3 overflow-hidden">
+                    {[...Array(4)].map((_, i) => (
+                      <div key={i} className="h-[228px] w-[150px] flex-none rounded-[14px] bg-white/15" />
                     ))}
                   </div>
                 </div>
@@ -1347,9 +1422,14 @@ export default function Index() {
                 <div className="mt-5 lg:flex-1">
                   <EmptyResults
                     icon={<FileText className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" />}
-                    heading="Papers are being added"
-                    message="Free ICSE, CBSE and ISC papers. Check back shortly."
-                    action={{ label: 'Browse past papers', onClick: () => navigate('/past-papers') }}
+                    heading={papersError ? 'We could not load papers just now' : 'Papers are being added'}
+                    message={papersError ? 'Check your connection and try again. The papers are still there.' : 'Free ICSE, CBSE and ISC papers. Check back shortly.'}
+                    {...(papersError
+                      ? {
+                          action: { label: 'Try again', onClick: () => { void papersRefetch(); } },
+                          options: [{ label: 'Browse past papers', onClick: () => navigate('/past-papers') }],
+                        }
+                      : { action: { label: 'Browse past papers', onClick: () => navigate('/past-papers') } })}
                   />
                 </div>
               )}
@@ -1529,6 +1609,8 @@ export default function Index() {
                                 aria-hidden
                                 loading="lazy"
                                 decoding="async"
+                                width={30}
+                                height={30}
                                 className="h-[30px] w-[30px] flex-none rounded-full object-cover"
                               />
                             ) : (

@@ -77,6 +77,18 @@ import 'katex/dist/katex.min.css';
 const MAX_CACHE = 5000;
 const katexCache = new Map<string, string>();
 
+/* A formula wider than the line scrolls inside its own box instead of pushing
+   the page sideways. The formula library draws a little outside the size it
+   reports (a subscript 2px to the right and a few px below, a chemical formula
+   10px), so a bare scrolling box put a grey scrollbar under "x_1" on Windows and
+   cut the foot off an integral. The padding makes room for that and the same
+   margin taken back keeps every line exactly as tall and as wide as without it.
+   The width limit allows for that margin too: in an answer option, which is only
+   as wide as its formula, a plain 100% was always 0.8em too little.
+   Measured on 1,935 formulas: no bar unless the formula really is too wide. */
+const MATH_BOX =
+  'inline-block max-w-[calc(100%_+_0.8em)] overflow-x-auto overflow-y-hidden align-middle py-[0.35em] -my-[0.35em] pr-[0.8em] -mr-[0.8em]';
+
 /* mhchem (`\ce{...}`) is a KaTeX contrib module, not part of core KaTeX, and
    is only needed the moment a Chemistry paper uses it (zero live rows do,
    today — see UnlimitedOCR/playbook/RENDERER_TODO.md item 1). Loading it
@@ -183,14 +195,18 @@ export type EmphNode =
      - bold's content allows `[\s\S]` (including a lone inner `*`) so
        "**bold with *nested italic* inside**" recurses correctly; italic's
        content excludes `*` and `\n` so it can't accidentally swallow past a
-       later bold run. */
+       later bold run.
+   Group 1 is the character in front of the opening delimiter (nothing at the
+   start of the text), group 2 the content. It is captured rather than looked
+   back at because a "look behind" pattern stops this whole file from loading
+   on iPhones before iOS 16.4, and every paper with it. */
 const EMPHASIS_PATTERNS: Array<{ tag: EmphTag; regex: RegExp }> = [
-  { tag: 's', regex: /~~(?!\s)([^~\n]+?)(?<!\s)~~/ },
-  { tag: 'strong', regex: /(?<!\*)\*\*(?!\s)([\s\S]+?)(?<!\s)\*\*(?!\*)/ },
-  { tag: 'em', regex: /(?<!\*)\*(?!\*|\s)([^*\n]+?)(?<!\s)\*(?!\*)/ },
-  { tag: 'u', regex: /<u>([\s\S]*?)<\/u>/i },
-  { tag: 'sub', regex: /<sub>([\s\S]*?)<\/sub>/i },
-  { tag: 'sup', regex: /<sup>([\s\S]*?)<\/sup>/i },
+  { tag: 's', regex: /()~~(?!\s)([^~\n]*?[^~\s])~~/ },
+  { tag: 'strong', regex: /(^|[^*])\*\*(?!\s)([\s\S]*?\S)\*\*(?!\*)/ },
+  { tag: 'em', regex: /(^|[^*])\*(?!\*|\s)([^*\n]*?[^*\s])\*(?!\*)/ },
+  { tag: 'u', regex: /()<u>([\s\S]*?)<\/u>/i },
+  { tag: 'sub', regex: /()<sub>([\s\S]*?)<\/sub>/i },
+  { tag: 'sup', regex: /()<sup>([\s\S]*?)<\/sup>/i },
 ];
 
 /** Recursive-descent parse of the emphasis constructs above. Picks the
@@ -206,8 +222,8 @@ export function parseEmphasis(text: string): EmphNode[] {
 
   for (const { tag, regex } of EMPHASIS_PATTERNS) {
     const m = text.match(regex);
-    if (m && m.index !== undefined && m.index < bestIndex) {
-      bestIndex = m.index;
+    if (m && m.index !== undefined && m.index + m[1].length < bestIndex) {
+      bestIndex = m.index + m[1].length;
       bestMatch = m;
       bestTag = tag;
     }
@@ -218,11 +234,11 @@ export function parseEmphasis(text: string): EmphNode[] {
   }
 
   const nodes: EmphNode[] = [];
-  const before = text.slice(0, bestMatch.index);
+  const before = text.slice(0, bestIndex);
   // `before` cannot itself contain an earlier match of any pattern (that
   // would have been chosen instead), so it is always plain text.
   if (before) nodes.push({ kind: 'text', value: before });
-  nodes.push({ kind: 'tag', tag: bestTag, children: parseEmphasis(bestMatch[1] ?? '') });
+  nodes.push({ kind: 'tag', tag: bestTag, children: parseEmphasis(bestMatch[2] ?? '') });
   const after = text.slice(bestMatch.index + bestMatch[0].length);
   nodes.push(...parseEmphasis(after));
   return nodes;
@@ -270,7 +286,7 @@ function renderLeafWithMath(value: string, parts: Seg[], keyPrefix: string): Rea
       html ? (
         <span
           key={`${keyPrefix}-m${n++}`}
-          className="inline-block max-w-full align-middle"
+          className={MATH_BOX}
           dangerouslySetInnerHTML={{ __html: html }}
         />
       ) : (
@@ -324,7 +340,9 @@ function Inline({ parts }: { parts: Seg[] }) {
   const combined = buildPlaceholderString(parts);
   const tree = parseEmphasis(combined);
   return (
-    <span className="whitespace-pre-wrap">
+    /* break-words: a long unbroken word (a URL, a run of symbols) wraps inside
+       the line rather than widening it. */
+    <span className="whitespace-pre-wrap break-words">
       <EmphasisNodes nodes={tree} parts={parts} keyPrefix="i" />
     </span>
   );
@@ -497,6 +515,13 @@ function Block({ block }: { block: string }) {
 }
 
 type RenderPiece = { kind: 'text'; block: string } | Exclude<TablePiece, { kind: 'text' }>;
+
+/* For an answer option. An option that is only maths ("$$50^\circ$$") counts as
+   "alone on its line", so it was laid out as a displayed equation: centred, with
+   about 60px of air, and its dot left behind on another row (345 live questions,
+   22 Dec 2026). Same KaTeX output, laid out as a list item. */
+export const OPTION_MATHS =
+  'min-w-0 [&>div>div]:!-my-1 [&_.katex-display]:!my-0 [&_.katex-display>.katex]:text-left';
 
 export function MathText({ text, className = '' }: { text: string; className?: string }) {
   /* Blank lines are the source's own paragraph breaks. Splitting on them and

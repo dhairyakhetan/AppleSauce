@@ -4,12 +4,21 @@ import type { Target, TargetUnit } from './rows';
 
 const DAY = 86_400_000;
 
-/** The end of a typed day (YYYY-MM-DD) on this device's clock, as the database stores it; null when it isn't a real date. */
+/** India is UTC+5:30 all year (no daylight saving). A typed day ends there, whatever this device's clock says. */
+const INDIA_OFFSET = 5.5 * 3_600_000;
+
+/** The end of a typed day (YYYY-MM-DD) in India time, as the database stores it; null when it isn't a real date. */
 export function endOfDay(typed: string): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typed.trim());
   if (!m) return null;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999);
-  return d.getMonth() === Number(m[2]) - 1 ? d.toISOString() : null;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999));
+  if (d.getUTCMonth() !== Number(m[2]) - 1) return null;
+  return new Date(d.getTime() - INDIA_OFFSET).toISOString();
+}
+
+/** A moment as its day in India, YYYY-MM-DD: what `endOfDay` was given (for putting a saved end date back in the date box). */
+export function indiaDayOf(iso: string): string {
+  return new Date(new Date(iso).getTime() + INDIA_OFFSET).toISOString().slice(0, 10);
 }
 
 /** A day as YYYY-MM-DD on this device's clock (for a date box). */
@@ -25,7 +34,7 @@ export const amountOf = (n: number, unit: TargetUnit) => `${n} ${n === 1 ? (unit
 export const daysLeft = (t: Pick<Target, 'endsAt'>, now = Date.now()) => Math.max(0, Math.ceil((new Date(t.endsAt).getTime() - now) / DAY));
 
 /** "Sat 27 Dec". */
-export const shortDay = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+export const shortDay = (iso: string, inIndia = false) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(inIndia ? { timeZone: 'Asia/Kolkata' } : {}) });
 
 /** How long is left, in words: "5 days left", "1 day left", "Ended Sat 27 Dec". */
 export function timeLeft(t: Pick<Target, 'endsAt'>, now = Date.now()): string {
@@ -72,4 +81,4 @@ export function endFor(period: Target['period'], start: string | number, typed =
 }
 
 /** "Saturday 27 December": the end of a target in full words, the day of the week first. */
-export const longDay = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+export const longDay = (iso: string, inIndia = false) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', ...(inIndia ? { timeZone: 'Asia/Kolkata' } : {}) });

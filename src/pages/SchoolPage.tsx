@@ -9,6 +9,9 @@ import { schoolSlug } from '@/lib/school-slug';
 import { displaySchool } from '@/lib/school-display';
 import { loadPaperIndex, schoolGroupBySlug, hasYear } from '@/lib/question-bank';
 import { sanitizeForIlike } from '@/lib/ilike-sanitize';
+import { loadSubmittedPapersOrNone } from '@/lib/submitted-papers';
+import { reportLoadError } from '@/lib/load-error';
+import { countNoun } from '@/lib/count-noun';
 import { bankSubjectToSite } from '@/lib/subject-vocabulary';
 import { numberToRoman, romanToNumber } from '@/utils/romanNumerals';
 import { getSubjectPalette } from '@/lib/subject-palette';
@@ -89,20 +92,13 @@ export default function SchoolPage() {
     queryKey: ['school', slug],
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
-      /* No schools table and no slug column, so the match happens here: pull
-         published papers and compare derived slugs. At this scale that is one
-         query; past a few thousand papers this wants a generated column and an
-         index rather than a client-side filter. */
-      const { data, error } = await supabase
-        .from('papers')
-        .select('id, title, school, subject, class, board, year')
-        .eq('is_published', true)
-        .order('year', { ascending: false });
-      /* Throw, so the query reports isError and the page's own failed/retry
-         state can engage, instead of an empty school. */
-      if (error) throw error;
+      /* No schools table and no slug column, so the match happens here: take
+         the submitted papers (one list shared with the rest of the site, empty
+         today) and compare derived slugs. A failed read comes back empty, so
+         the school's bank papers are never held up by it. */
+      const data = await loadSubmittedPapersOrNone();
 
-      const rows = (data || []).filter((p) => schoolSlug(p.school) === slug);
+      const rows = data.filter((p) => schoolSlug(p.school) === slug);
       return {
         name: rows[0]?.school ?? null,
         papers: rows.map((p): SchoolPaper => ({
@@ -163,7 +159,7 @@ export default function SchoolPage() {
         meta: [
           b.board,
           hasYear(b.year) ? b.year : 'Year not recorded',
-          isComingSoon(b) ? 'Coming soon' : `${b.questionCount} question${b.questionCount === 1 ? '' : 's'}`,
+          isComingSoon(b) ? 'Coming soon' : countNoun(b.questionCount, 'question'),
         ].join(' · '),
         comingSoon: isComingSoon(b),
       };
@@ -277,7 +273,11 @@ export default function SchoolPage() {
         q = q.or(subjects.map((s) => `Subjects.ilike.%${sanitizeForIlike(s)}%`).join(','));
       }
       const { data, error } = await q;
-      if (error || !data) return [];
+      if (error || !data) {
+        /* A failed read is not "no teachers": say so once, then draw no rail. */
+        if (error) reportLoadError('school-teachers', error, { what: 'teachers for this school' });
+        return [];
+      }
 
       const ranked = (data as any[])
         .filter((row) => row.Slug)
@@ -295,7 +295,10 @@ export default function SchoolPage() {
         supabase.from('teachers_list').select('id, name, slug, image_url, subjects(name, slug)').in('slug', topSlugs),
         getShikshaqmineBasicBySlugs(topSlugs),
       ]);
-      if (teacherError || !teacherRows) return [];
+      if (teacherError || !teacherRows) {
+        if (teacherError) reportLoadError('school-teachers', teacherError, { what: 'teachers for this school' });
+        return [];
+      }
 
       return (teacherRows as any[]).map((t) => {
         const basic = basicMap.get(t.slug);
@@ -324,6 +327,9 @@ export default function SchoolPage() {
     },
   });
   const railTeachers = crossSellTeachers.data ?? [];
+  const crossSellLabel = boards.length > 0
+    ? `See teachers for ${boards.length === 1 ? boards[0] : `${boards.slice(0, -1).join(', ')} & ${boards[boards.length - 1]}`}`
+    : 'See teachers for these subjects';
 
   // SP-004: the pill's destination reuses the exact same board-first-else-
   // subjects facet the query above ranks on, so "See N teachers" always
@@ -332,11 +338,11 @@ export default function SchoolPage() {
     ? `${BROWSE_PATH}?filter_boards=${encodeURIComponent(boards.join(','))}`
     : `${BROWSE_PATH}?filter_subjects=${encodeURIComponent(subjects.join(','))}`;
 
-  /* Both sources are independent: if the table is down but the bank
-     answered, this school's bank papers still render. Only a dead end when
-     neither could answer at all. */
+  /* The submitted-papers list can only come back empty, never fail, so the
+     school's bank papers always render when the bank answered. A dead end only
+     when the bank did not answer and the list has nothing for this school. */
   const loading = query.isLoading || bankQuery.isLoading;
-  const failed = query.isError && bankQuery.isError;
+  const failed = bankQuery.isError && (query.data?.papers.length ?? 0) === 0;
 
   /* Either source can be the one that knows this school's name. When neither
      does and nothing is still in flight, the slug resolves to no school at
@@ -492,7 +498,7 @@ export default function SchoolPage() {
             <div className="relative mx-auto w-full max-w-6xl">
               <Link
                 to="/schools"
-                className="mb-4 inline-flex min-h-11 items-center gap-1.5 text-[13px] font-semibold text-white/80 transition-colors duration-tap hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="mb-4 inline-flex min-h-11 items-center gap-1.5 text-[13px] font-semibold text-white/90 transition-colors duration-tap hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 All schools
@@ -503,7 +509,7 @@ export default function SchoolPage() {
                   return base ? <>{base} <span className="font-black">{payoff}</span></> : <span className="font-black">{payoff}</span>;
                 })()}
               </h1>
-              {summary && <p className="mt-2.5 text-[14px] leading-[1.55] tabular-nums text-white/80">{summary}</p>}
+              {summary && <p className="mt-2.5 text-[14px] leading-[1.55] tabular-nums text-white/90">{summary}</p>}
             </div>
           </BentoPanel>
 
@@ -672,7 +678,10 @@ export default function SchoolPage() {
                   </p>
                   <Button asChild variant="primary" size={48} className="mt-4">
                     <Link to={crossSellHref}>
-                      See {railTeachers.length} teacher{railTeachers.length === 1 ? '' : 's'}
+                      {/* The link opens every teacher who matches these boards
+                          (or subjects), not just the few found here, so the
+                          label names what it opens and carries no count. */}
+                      {crossSellLabel}
                       <ArrowRight className="h-[15px] w-[15px]" aria-hidden="true" />
                     </Link>
                   </Button>

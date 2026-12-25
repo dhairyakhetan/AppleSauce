@@ -35,7 +35,7 @@ export function AskForPapersView({
   if (state.kind === 'off') {
     return (
       <p className="mx-auto mt-4 max-w-md text-pretty text-[13px] text-warm-secondary" data-testid="ask-off">
-        Asking for more papers is not switched on yet. Your HOD gives papers out, so please check back soon.
+        Your HOD gives the papers out. Please check back soon, or ask them for more.
       </p>
     );
   }

@@ -16,6 +16,7 @@ import { Empty, FadeAway, Loading, LoadFailed, Morph, Reveal, RowsTable, Sliding
 import { MyProgress } from './TargetBar';
 import { asText, doubts } from '@/lib/games/format';
 import { rejectedPrompt } from '@/lib/games/prompt';
+import { ACTIVITY_EVENTS, holdLost, unsavedMessage, unsavedWords, type EditDraft, type Unsaved } from '@/lib/games/unsaved';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Popup } from './Popup';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -70,7 +71,7 @@ const restore = (b: Bank, qs: BankQuestion[]): Bank => {
 };
 
 /** Renewing a hold: every 45 seconds while the page is open; 5 minutes with nothing touched gives the batches back. Closed, the
- * database lets a hold go 2 minutes after the last renewal (15 until games_pending.sql is run). */
+ * database lets a hold go 2 minutes after the last renewal. */
 const BEAT_MS = 45_000;
 const IDLE_MS = 5 * 60_000;
 const TOUR_SEEN = 'games.approveTourSeen';
@@ -133,6 +134,10 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
   const [canEdit, setCanEdit] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const shownEditing = useLatch(editing);
+  /** The words in the open Edit box (kept here so they survive the box going away), and words kept on screen after a batch went back. */
+  const draft = useRef<EditDraft | null>(null);
+  const [lost, setLost] = useState<Unsaved | null>(null);
+  const [lostCopied, setLostCopied] = useState(false);
   useEffect(() => {
     let current = true;
     api.hasSkip().then((ok) => { if (current) setCanSkip(ok); }, () => {});
@@ -214,6 +219,19 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
     api.loadMine().then((m) => setBank((b) => withWaiting(b, held(m))), (e: Error) => setError(e.message));
   }, [api]);
   useEffect(load, [load]);
+  // a batch went back (left alone, a hold that lapsed, Return all) while an Edit box or a reason held words: keep them on screen
+  useEffect(() => {
+    if (!bank) return;
+    // a question given back leaves the page; one that was decided stays on it
+    const u = unsavedWords({ editing, draft: draft.current, why: back, reason }, new Set(bank.questions.map((q) => q.id)));
+    if (!u) return;
+    setLost(u);
+    setLostCopied(false);
+    setEditing(null);
+    setBack(null);
+    setReason('');
+    draft.current = null;
+  }, [bank, editing, back, reason]);
   // the target's count, a moment after anything is decided (or undone, or given back)
   const decidedNow = bank ? bank.questions.filter((q) => q.status !== 'pending').length + bank.batches.length : -1;
   useEffect(() => {
@@ -231,8 +249,8 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
     if (!holding) return;
     let last = Date.now();
     const touch = () => { last = Date.now(); };
-    const events = ['pointerdown', 'keydown', 'scroll', 'wheel', 'touchstart'] as const;
-    for (const e of events) window.addEventListener(e, touch, { passive: true });
+    const events = ACTIVITY_EVENTS;
+    for (const e of events) window.addEventListener(e, touch, { passive: true, capture: true });
     const beat = () => {
       if (Date.now() - last > IDLE_MS) {
         void api.releaseClaims().catch(() => {}).finally(() => { setTimedOut(true); load(); });
@@ -249,7 +267,7 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
     document.addEventListener('visibilitychange', back);
     return () => {
       window.clearInterval(timer);
-      for (const e of events) window.removeEventListener(e, touch);
+      for (const e of events) window.removeEventListener(e, touch, { capture: true });
       document.removeEventListener('visibilitychange', back);
     };
   }, [holding, api, load]);
@@ -409,7 +427,11 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
           if (ids.some((id) => !m.questions.some((q) => q.id === id))) setGotNote('Moved back. Part of it is no longer in a batch you hold, so someone else will check it.');
         }, () => {});
       }
-    }, (e) => failed(e, old));
+    }, (e) => {
+      failed(e, old);
+      // a rejection's typed reason is kept when the hold had lapsed
+      if (status === 'rejected' && note.trim() && holdLost((e as Error).message)) { setLost({ kind: 'reason', text: note }); setLostCopied(false); }
+    });
     const did = status === 'approved' ? 'approved' : status === 'rejected' ? 'rejected' : 'moved to waiting';
     const undo = () => {
       // only these questions go back: another change made since (approving the next batch) stays as it is
@@ -476,7 +498,16 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
   const saveEdit = (q: BankQuestion, e: QuestionEdit) => api.editQuestion(q.id, e).then(() => {
     setBank((b) => b && { ...b, questions: b.questions.map((x) => (x.id === q.id ? { ...x, ...e, edited: true } : x)) });
     setEditing(null);
+    draft.current = null;
     clearNotes([q.id], false); // the notes are worked out again for the new words
+    load();
+  }, (err: Error) => {
+    // the hold lapsed: nothing was saved. Keep the words on screen, and show what the person holds now
+    if (!holdLost(err.message) || draft.current?.id !== q.id) throw err;
+    setLost({ kind: 'edit', text: draft.current.text });
+    setLostCopied(false);
+    setEditing(null);
+    draft.current = null;
     load();
   });
   /** Rejected tab, admins: every rejected question (the ones the search finds, while it is open), with its reason, as one
@@ -576,7 +607,8 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
           {q.edited && editing !== q.id && <p className="pb-1 text-[12px] text-warm-meta">Edited</p>}
           {whyBox(q.id, [q.id])}
           <Reveal open={editing === q.id}>
-            {shownEditing === q.id && <EditQuestion q={q} others={waitingIn(q.batch)} onSave={(e) => saveEdit(q, e)} onCancel={() => setEditing(null)} />}
+            {shownEditing === q.id && <EditQuestion q={q} others={waitingIn(q.batch)} onSave={(e) => saveEdit(q, e)} onCancel={() => { draft.current = null; setEditing(null); }}
+              onDraft={(start, text) => { draft.current = { id: q.id, start, text }; }} />}
           </Reveal>
         </>
       );
@@ -650,6 +682,20 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
             Your batches went back because the page was closed or left alone for a while. Press <b>Get questions</b> to fetch again. Questions you had already decided are kept.
           </p>
         </FadeAway>
+      )}
+      {/* words typed in an Edit box or a reason that a batch going back would have lost: kept until the person closes this */}
+      {lost && (
+        <div className="flex flex-col gap-3 rounded-2xl bg-brand-subtle p-4" role="alert" aria-label="Your words are kept">
+          <p className="text-[14px] text-foreground">{unsavedMessage(lost)}</p>
+          <textarea readOnly aria-label="Your words" rows={Math.min(10, lost.text.split('\n').length + 1)} value={lost.text} onFocus={(e) => e.currentTarget.select()}
+            className={cn(FIELD, 'resize-y py-2 font-mono leading-relaxed sm:text-[14px]')} />
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={chip('brand')} onClick={() => { void copyText(lost.text).then((ok) => setLostCopied(ok)); }}>
+              <Copy aria-hidden /> {lostCopied ? 'Copied' : 'Copy my words'}
+            </button>
+            <button type="button" className={chip('card')} onClick={() => setLost(null)}>Close</button>
+          </div>
+        </div>
       )}
 
       <QuestionGames />
@@ -787,7 +833,7 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
                     onChange={(e) => setSearch({ open: true, text: e.target.value })}
                     onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); closeSearch(); } }}
                     className={cn(FIELD, 'h-9 rounded-full pl-9 pr-9 [&::-webkit-search-cancel-button]:hidden')} />
-                  <button type="button" aria-label="Close search" className="absolute right-1 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full text-warm-secondary hover:bg-muted"
+                  <button type="button" aria-label="Close search" className="absolute right-1 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full text-warm-secondary hover:bg-muted before:absolute before:-inset-2 before:content-['']"
                     onClick={closeSearch}>
                     <X className="size-4" aria-hidden />
                   </button>

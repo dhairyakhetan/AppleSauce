@@ -21,9 +21,11 @@ to, so anything changed there stays changed.
 
 ## SQL the live database still needs: ONE file, `supabase/games/games_pending.sql` (owner, 11 December 2026)
 
-**Run on 19 December 2026 (owner):** the live database is now as `install.sql` was at AppleSauce 84f83514 (kept as
-`archive/install_as_live_20261219.sql`); the file that was run (Skip batch and Skip question, the from-memory flag, 2 minute holds) is
-`archive/games_pending_run_20261219.sql`, and `games_pending.sql` started again from it. **Waiting to be run:** part 1, Edit, part 2, each chapter's question count in `catalog()` (both 19 December 2026), part 3, the team's target (`games.target`, 20 December 2026), and part 4, every rejected question for admins (`games.all_rejected`, 25 December 2026). It is ONE short file with no comments (owner, 19 December 2026: the shorter version became `games_pending.sql` and the long one with comments was dropped; no `games_pending_short.sql`): one line at the top says what is in it, then `begin;` ... `commit;` and the check rows. **Every new database change goes into
+**Run by 25 December 2026 (owner):** the live database is now as `install.sql` was at AppleSauce 335f882 (kept as
+`archive/install_as_live_20261225.sql`); the file that was run (Edit, each chapter's question count in `catalog()`, the team's
+target) is `archive/games_pending_run_20261225.sql` (the 19 December one, Skip batch and Skip question, the from-memory flag and
+2 minute holds, is `archive/games_pending_run_20261219.sql`), and `games_pending.sql` started again from it. **Waiting to be run:**
+every rejected question for admins (`games.all_rejected`, 25 December 2026). It is ONE short file with no comments (owner, 19 December 2026: the shorter version became `games_pending.sql` and the long one with comments was dropped; no `games_pending_short.sql`): one line at the top says what is in it, then `begin;` ... `commit;` and the check rows. **Every new database change goes into
 `games_pending.sql`** (added to its one-line summary at the top, and its own rows in the check), never into a separate
 paste file, and the file is sent to the owner after every change to it. It stays one transaction, safe to run twice, games schema only, no
 row changed, with "The check" after `commit;` (every row ok). `database.test.ts` ("games_pending.sql takes the live database...") installs
@@ -190,9 +192,8 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   (or "All checked. Nice work!"). Tests: the Get questions block of `database.test.ts`, `getquestions.e2e.ts` ("only what they approved and rejected themselves"). `games.claim_batches(board, grade, subjects, want=3)` gives up to three batches, **and only when none of the batches the person holds has a question still waiting** (the page hides the Get questions button until every question they were given is decided, and says so)
   whose every waiting question is of that board and at or below that grade, never their own batch, subject match first, then the highest grade,
   then the oldest. It takes a lock first, so two people pressing together are served one after the other and **a batch never goes to two people**
-  (`games.claims`, one row per batch, is the one place a hold lives). **A hold is a 15 minute lease** (`seen_at`): the page renews it every 2
-  minutes (`games.claims_keepalive()`) only while the tab is visible and was touched in the last 10 minutes, and gives the holds back at once as
-  the tab closes (`games.release_claims()`, best effort). Closed, hidden or left alone, it lapses, the batch goes back to the pool (its questions
+  (`games.claims`, one row per batch, is the one place a hold lives). **A hold is a 2 minute lease** (`seen_at`; see "Holds" below for how the page renews it and when it gives the batches
+  back itself; `games.claims_keepalive()` renews, `games.release_claims()` gives back). Closed or left alone, it lapses, the batch goes back to the pool (its questions
   never left Supabase), and the page, noticing on its next renewal or when the tab is back, says "Press Get questions to fetch again".
   Waiting shows only the person's own batches, oldest first, with no tag (the Reject buttons are red); `hod_set_status` refuses a batch held by someone else unless the caller is an admin. Taking someone off the team gives their held batches back at once.
   Stats: every claim is also in `games.claim_log`; admins read `select jsonb_pretty(games.claim_stats());` (batches and questions given,
@@ -256,7 +257,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   its chapter code and "Rejected because: <reason>", the rules link, then the whole text in the page's format, asking for
   it back in one code block to paste into Write questions and send. `games.all_rejected()` (admins only, at most 5000,
   in chapter order) leaves out a rejected question once one with the same words was sent again and waits or is approved,
-  so a fixed question drops off. Part 4 of `games_pending.sql`; until it is run the button says so. The tab's own list
+  so a fixed question drops off. It is in `games_pending.sql`; until that is run the button says so. The tab's own list
   still shows only what the person rejected. Tests: "admins see every rejected question" in `database.test.ts`, the
   Rejected test in `prompt.test.ts`, "an admin copies every rejected question" in `getquestions.e2e.ts`.
 - **No limit on how many questions (25 December 2026, owner):** the 30 per topic and 80 per chapter are gone from the
@@ -519,9 +520,9 @@ ones on the device, with no AI. Brought in from the games site (`main` of
 - **Holds: 5 minutes on the page, 2 minutes closed (11 December 2026):** the page renews every 45 seconds while it is open (hidden
   tabs included; `BEAT_MS`), and gives the batches back itself after 5 minutes with no click, key, scroll or touch (`IDLE_MS`), saying
   "Your batches went back". Closing or reloading no longer gives them back at once: the database lets a hold go 2 minutes after the
-  last renewal, so a reload keeps them. That needs part 2 of `supabase/games/games_pending.sql` (below): `my_waiting`, `claim_batches`
-  and `claims_keepalive` with "15 minutes" changed to "2 minutes" and nothing else. `install.sql` and `games_update.sql` say 2 minutes
-  too. Until it is run a closed page's batches go back after 15 minutes. Tests: `database.test.ts` (the lease test, at 2 minutes),
+  last renewal, so a reload keeps them. That was run on 19 December 2026 (`archive/games_pending_run_20261219.sql`: `my_waiting`,
+  `claim_batches` and `claims_keepalive` with "15 minutes" changed to "2 minutes"), and `install.sql`, `games_update.sql` and
+  `archive/install_as_live_20261219.sql` all say 2 minutes. Tests: `database.test.ts` (the lease test, at 2 minutes),
   `games-fake-api.test.ts`, `getquestions.e2e.ts` ("5 minutes").
 - **Edit a waiting question (19 December 2026, owner):** on Approve questions each waiting question has a small "Edit" (`aria-label` "Edit
   question") after Skip. It opens the question's Q, A, Also, Fill and Wrong lines in a box (`EditQuestion.tsx`; Level and Source can't be

@@ -43,7 +43,7 @@ describe('printed typo copy', () => {
     expect(typo.moveOn).toBe(false);
     expect(typo.message).toMatch(/untick/);
     const off = checkerErrorAdvice(new Error(save.TYPO_NEEDS_VERSION));
-    expect(off.message).toMatch(/not switched on/);
+    expect(off.message).toMatch(/cannot be corrected here/);
     const stale = checkerErrorAdvice({ code: '40001', message: 'stale question: you saw version 2, it is now at version 3' });
     expect(stale.moveOn).toBe(true);
     expect(stale.message).not.toMatch(/version|40001/);

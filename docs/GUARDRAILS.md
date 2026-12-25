@@ -505,6 +505,13 @@ verified: real HTTP calls with a student JWT (the proofs are SQL-level role simu
       refused, SELECT still works. **Lesson: a view owned by `postgres` needs an explicit revoke of its write privileges by
       name; `revoke ... from public` and RLS on the table beneath do not cover it.** Open: `alter default privileges ... revoke
       all on tables from anon, authenticated` so a future view is closed by default (not done, a wider change).
+- [x] **Student links and likes belong to their owner (22 Dec 2026).** `student_teachers`: a student reads only their own
+      rows, `anon` has no access (`20261222100000`, applied live). `teacher_upvotes`: a person reads only their own rows and
+      admins read all (`20261222110000`, applied live 23 Dec 2026 after the dashboard change). Public like
+      counts come from `teacher_upvote_totals()`, SECURITY DEFINER on purpose because it returns a teacher and a number,
+      never a person; `src/lib/upvotes-private.test.ts` stops a screen from counting the raw table. **Lesson: narrowing a
+      SELECT rule also narrows `delete ... where`, with no error. Admins clear a teacher's likes that way, so list every
+      delete on a table before closing its reads.**
 - [x] **F5 Local path in `source`.** Three verifier RPCs returned `audit_questions.source` with `snippet_path` (a laptop file
       path). `20261011180000` returns `source - 'snippet_path'`. The 24,851 stored rows still carry the key (a data change,
       not made).

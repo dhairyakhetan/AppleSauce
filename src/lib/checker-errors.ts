@@ -68,11 +68,11 @@ export function checkerErrorAdvice(err: unknown): CheckerErrorAdvice {
     };
   }
   if (/changing options is not switched on/i.test(text)) {
-    return { message: 'Changing options is not switched on yet. Ask the HOD. Your typing is kept.', moveOn: false };
+    return { message: 'The options cannot be changed here. Press Ask the HOD and say what is wrong. Your typing is kept.', moveOn: false };
   }
   if (/typo corrections are not switched on/i.test(text)) {
     return {
-      message: 'Typo corrections are not switched on yet. Fix only reading mistakes for now, or press Ask the HOD.',
+      message: 'A typo in the printed paper cannot be corrected here. Fix only reading mistakes, or press Ask the HOD.',
       moveOn: false,
     };
   }

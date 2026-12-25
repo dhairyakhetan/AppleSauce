@@ -4,6 +4,7 @@ import { errorWords } from '@/lib/hod-publish';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { EmptyNote, ListSkeleton, LoadError, Tile, ago } from '@/components/hod/HodShared';
+import { useDiscardGuard } from '@/components/hod/HodConfirm';
 import { VerifierDetailsForm } from '@/components/hod/VerifierDetailsForm';
 import { useConfirm } from '@/components/ui/use-confirm';
 import { actionToneClass } from '@/lib/checker-button-styles';
@@ -161,6 +162,9 @@ export function ProfileRow({ p, api, scope, choices }: { p: HodVerifierProfile; 
     toggleRef.current?.focus();
   }
 
+  const planned = open ? planProfileSave(draft, selected, p) : null;
+  const { cancel, discardDialog } = useDiscardGuard(Boolean(planned?.setDetails || planned?.setSubjects), closeForm);
+
   async function save() {
     const plan = planProfileSave(draft, selected, p);
     setProblem(plan.problem);
@@ -279,7 +283,7 @@ export function ProfileRow({ p, api, scope, choices }: { p: HodVerifierProfile; 
           aria-controls={open ? formId : undefined}
           disabled={busy}
           className={actionToneClass('muted')}
-          onClick={() => (open ? closeForm() : openForm())}
+          onClick={() => (open ? cancel() : openForm())}
         >
           Edit details
         </button>
@@ -300,7 +304,7 @@ export function ProfileRow({ p, api, scope, choices }: { p: HodVerifierProfile; 
             busy={busy}
             autoFocus={justOpened}
             onSave={() => void save()}
-            onCancel={closeForm}
+            onCancel={cancel}
             formId={`${formId}-form`}
           />
         </div>
@@ -327,6 +331,7 @@ export function ProfileRow({ p, api, scope, choices }: { p: HodVerifierProfile; 
         </div>
       ) : null}
       {confirmDialog}
+      {discardDialog}
     </li>
   );
 }

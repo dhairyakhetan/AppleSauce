@@ -38,9 +38,9 @@ describe('verify screen wiring (QA 2026-10-11)', () => {
   });
 
   it('finding 8: typed work is autosaved, restored, and dropped only after a successful answer', () => {
-    expect(screen).toContain('saveDraft(scope, question, now)');
-    expect(screen).toContain('loadDraft(scope, question, lost)');
-    expect(screen).toMatch(/await action\(\);\s+if \(dropDraft\) clearDraft\(scope, questionId\)/);
+    expect(screen).toContain('saveDraft(draftsScope, question, now)');
+    expect(screen).toContain('loadDraft(draftsScope, question, lost)');
+    expect(screen).toMatch(/await action\(\);\s+if \(dropDraft\) clearDraft\(draftsScope, questionId\)/);
   });
 
   it('finding 20: a second click in the same tick does not send a second request', () => {

@@ -215,6 +215,15 @@ function yearsToExperienceBucket(years: number): string | null {
   return null;
 }
 
+/* Words and phrases extractFiltersFromQuery reads as a group of subjects. They are not in the subject map, so
+   extractNameFromQuery takes them out by name; the phrases come before the single words inside them. */
+const SUBJECT_GROUP_WORDS =
+  /\b(?:(?:2nd|3rd|second|third)\s+lang(?:uage)?|competitive\s+exams?|social\s+studies|humanities|literature|language|commerce|science|sci|sst)\b/gi;
+
+/* Words around a class or a lesson that are never part of a teacher's name. Not in STOP_WORDS: "class" and
+   "grade" are what class-number extraction looks for. */
+const LESSON_WORDS = new Set(['class', 'classes', 'grade', 'std', 'standard', 'coaching', 'lesson', 'lessons']);
+
 const ADDRESS_INDICATORS = new Set([
   'sector', 'sec', 'ward', 'block', 'phase', 'lane', 'road', 'st', 'street', 'no', 'flat', 'apt', 'plot', 'number', 'pin'
 ]);
@@ -308,10 +317,13 @@ function fuzzyVocabMatch(word: string, vocab: Iterable<string>): string | null {
  * middle of "mathematics" and leave "ematics" behind, which then gets fuzzy
  * matched against teacher names. Escaped too, since these terms come from the
  * subjects table and may contain regex characters.
+ *
+ * The character in front is captured and put back rather than looked back at:
+ * iPhones before iOS 16.4 cannot read a "look behind" pattern.
  */
 function stripTerm(text: string, term: string): string {
   if (!term) return text;
-  return text.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(term)}(?![\\p{L}\\p{N}])`, 'giu'), ' ');
+  return text.replace(new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegex(term)}(?![\\p{L}\\p{N}])`, 'giu'), '$1 ');
 }
 
 export function extractFiltersFromQuery(query: string, subjects?: { name: string; slug: string }[]): Partial<FilterState> {
@@ -678,6 +690,7 @@ export function extractNameFromQuery(query: string, extractedFilters: Partial<Fi
 
   // Remove extracted subjects from query
   if (extractedFilters.subjects && extractedFilters.subjects.length > 0) {
+    remainingQuery = remainingQuery.replace(SUBJECT_GROUP_WORDS, ' ');
     extractedFilters.subjects.forEach(subject => {
       // Remove subject and its variations
       remainingQuery = stripTerm(remainingQuery, subject.toLowerCase());
@@ -723,6 +736,11 @@ export function extractNameFromQuery(query: string, extractedFilters: Partial<Fi
     });
   }
 
+  // Remove "online", "offline", "group" and "solo"
+  [...(extractedFilters.modeOfTeaching ?? []), ...(extractedFilters.classSize ?? [])].forEach(word => {
+    remainingQuery = stripTerm(remainingQuery, word.toLowerCase());
+  });
+
   // Remove experience phrases so they don't end up in name part
   if (extractedFilters.minExperience != null) {
     remainingQuery = remainingQuery.replace(/\b\d+\s*\+\s*(?:year|years|yr|yrs)(?:\s+experience)?\b/gi, ' ');
@@ -733,7 +751,7 @@ export function extractNameFromQuery(query: string, extractedFilters: Partial<Fi
   // Remove stop words and clean up
   const words = remainingQuery.split(/\s+/).filter(w => {
     const word = w.trim();
-    if (word.length === 0 || STOP_WORDS.has(word)) return false;
+    if (word.length === 0 || STOP_WORDS.has(word) || LESSON_WORDS.has(word)) return false;
 
     // A misspelled term that the extractor resolved fuzzily is still sitting
     // here verbatim — stripTerm only removes correctly spelled aliases. Left in,

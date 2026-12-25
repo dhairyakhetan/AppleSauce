@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { MathText } from '@/components/papers/math-text';
 import { OptionList, OrDivider, PaperHeader, QuestionMeta, QuestionRow, SectionTitle } from '@/components/papers/printed-paper';
 import { PaperRowEditor, rowKindWords } from '@/components/hod/PaperRowEditor';
+import { useDiscardGuard } from '@/components/hod/HodConfirm';
 import { deskLink, quietButton } from '@/components/hod/HodShared';
 import { actionToneClass } from '@/lib/checker-button-styles';
 import { alternativeRuns, formatPaperTime, marksShownInText, paperHeaderLines, partIndent, sectionHeadings, showIncompleteNote } from '@/lib/bank-paper-display';
@@ -491,7 +492,14 @@ function SheetHeading({
   const [value, setValue] = useState(label);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useUnsavedMark(key, editing && value.trim() !== label.trim());
+  const dirty = editing && value.trim() !== label.trim();
+  useUnsavedMark(key, dirty);
+  const { cancel, discardDialog } = useDiscardGuard(dirty, () => {
+    setEditing(false);
+    setValue(label);
+    setError(null);
+    backToRow(key);
+  });
   const inputRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
     if (editing) inputRef.current?.focus();
@@ -555,16 +563,12 @@ function SheetHeading({
             type="button"
             className={quietButton}
             disabled={busy}
-            onClick={() => {
-              setEditing(false);
-              setValue(label);
-              setError(null);
-              backToRow(key);
-            }}
+            onClick={cancel}
           >
             Cancel
           </button>
         </div>
+        {discardDialog}
       </li>
     );
   }
@@ -779,7 +783,13 @@ function GeneralInstructionsBlock({
   const [value, setValue] = useState(text ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useUnsavedMark('general-instructions', editing && value !== (text ?? ''));
+  const dirty = editing && value !== (text ?? '');
+  useUnsavedMark('general-instructions', dirty);
+  const { cancel, discardDialog } = useDiscardGuard(dirty, () => {
+    setValue(text ?? '');
+    setError(null);
+    close();
+  });
   const areaRef = useRef<HTMLTextAreaElement | null>(null);
   useEffect(() => {
     if (editing) areaRef.current?.focus();
@@ -832,15 +842,12 @@ function GeneralInstructionsBlock({
             type="button"
             className={quietButton}
             disabled={busy}
-            onClick={() => {
-              setValue(text ?? '');
-              setError(null);
-              close();
-            }}
+            onClick={cancel}
           >
             Cancel
           </button>
         </div>
+        {discardDialog}
       </section>
     );
   }

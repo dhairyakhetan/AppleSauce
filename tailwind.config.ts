@@ -52,7 +52,14 @@ export default {
       screens: {
         short: { raw: "(max-height: 620px)" },
         "short-landscape": { raw: "(max-height: 560px) and (orientation: landscape)" },
+        /* A laptop at 400% zoom is about 320 x 205. Bars pinned to the edges covered 84% of it. */
+        tiny: { raw: "(max-height: 300px)" },
       },
+      /* `min-h-screen` / `h-screen` = the height a phone really shows. 100vh is the
+         height with the browser bar hidden, so with the bar showing, the bottom of
+         a full-height screen sat under it. Browsers without dvh keep the first value. */
+      minHeight: { screen: ["100vh", "100dvh"] as unknown as string },
+      height: { screen: ["100vh", "100dvh"] as unknown as string },
       fontFamily: {
         sans: ['Geist', 'system-ui', '-apple-system', 'sans-serif'],
         /* `serif` used to duplicate the sans stack verbatim — a lie, since

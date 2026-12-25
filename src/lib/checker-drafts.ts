@@ -14,12 +14,17 @@
  *     to another question is refused, so the previous question's words can
  *     never be sent with this question's id.
  *
- *  2. A draft autosave in sessionStorage, per question, so typed work
- *     survives a refresh, the two Back buttons and a lease that ran out.
+ *  2. A draft autosave in localStorage, per person and question, so typed
+ *     work survives a refresh, closing the tab, the two Back buttons and a
+ *     lease that ran out. The person is part of the key (draftScope), a draft
+ *     older than DRAFT_MAX_AGE_MS is dropped, and sign-out clears them all.
+ *     Drafts kept by the older version (sessionStorage, no person in the key)
+ *     are moved across the first time their question opens.
  *     Every storage call is wrapped: private mode and blocked storage just
  *     mean no autosave.
  */
 
+import { DRAFT_PREFIX, clearAllDrafts, legacyStore, store } from '@/lib/checker-draft-store';
 import { stripLeadingNumberPrefix } from '@/lib/checker-body';
 import { fromEditable, optionsChange, toEditable, type EditableOption } from '@/lib/option-editing';
 
@@ -177,7 +182,23 @@ export function planAnswer(input: PlanInput, ownerNow: string): AnswerPlan {
 /* Autosave                                                                  */
 /* ------------------------------------------------------------------------ */
 
-const DRAFT_PREFIX = 'shikshaq.checker.draft.';
+
+export { clearAllDrafts };
+
+/** A kept draft older than this is forgotten (a week). */
+export const DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The scope drafts are kept under: the site scope AND the person, so a shared computer never offers one person's
+ *  typed words to another. */
+export function draftScope(scope: string, userId: string | null | undefined): string {
+  return `${scope}.${userId || 'anon'}`;
+}
+
+/** The scope the older version used (no person in it): the part before the first dot. */
+function legacyScopeOf(scope: string): string {
+  const dot = scope.indexOf('.');
+  return dot === -1 ? scope : scope.slice(0, dot);
+}
 
 interface StoredDraft {
   v: number | null;
@@ -188,21 +209,15 @@ interface StoredDraft {
   typoNote: string;
   /** Absent in drafts kept before options could be edited. */
   options?: EditableOption[];
+  /** When it was kept (ms since epoch). Absent in drafts moved over from the older version. */
+  t?: number;
 }
 
 function storageKey(scope: string, questionId: string): string {
   return `${DRAFT_PREFIX}${scope}.${questionId}`;
 }
 
-function store(): Storage | null {
-  try {
-    return typeof window !== 'undefined' ? window.sessionStorage : null;
-  } catch {
-    return null;
-  }
-}
-
-export function saveDraft(scope: string, q: DraftQuestion, d: Drafts, storage: Storage | null = store()): void {
+export function saveDraft(scope: string, q: DraftQuestion, d: Drafts, storage: Storage | null = store(), now: number = Date.now()): void {
   if (!storage) return;
   try {
     const value: StoredDraft = {
@@ -213,6 +228,7 @@ export function saveDraft(scope: string, q: DraftQuestion, d: Drafts, storage: S
       printedTypo: d.printedTypo,
       typoNote: d.typoNote,
       options: d.options,
+      t: now,
     };
     storage.setItem(storageKey(scope, q.id), JSON.stringify(value));
   } catch {
@@ -220,9 +236,9 @@ export function saveDraft(scope: string, q: DraftQuestion, d: Drafts, storage: S
   }
 }
 
-/** Forget every kept draft in this tab. Done at sign-out: the next person on the tab must never be offered
- *  the last person's typed words (the key has no user in it, only the question and its version). */
-export function clearAllDrafts(storage: Storage | null = store()): void {
+/** Forget drafts older than DRAFT_MAX_AGE_MS, and ones that cannot be read. A draft with no age (moved over from the
+ *  older version) starts its week now. Never throws. */
+export function pruneDrafts(storage: Storage | null = store(), now: number = Date.now()): void {
   if (!storage) return;
   try {
     const keys: string[] = [];
@@ -230,16 +246,35 @@ export function clearAllDrafts(storage: Storage | null = store()): void {
       const k = storage.key(i);
       if (k && k.startsWith(DRAFT_PREFIX)) keys.push(k);
     }
-    keys.forEach((k) => storage.removeItem(k));
+    for (const k of keys) {
+      const raw = storage.getItem(k);
+      let parsed: Partial<StoredDraft> | null = null;
+      try {
+        parsed = raw ? (JSON.parse(raw) as Partial<StoredDraft>) : null;
+      } catch {
+        parsed = null;
+      }
+      if (!parsed || typeof parsed !== 'object') {
+        storage.removeItem(k);
+      } else if (typeof parsed.t !== 'number') {
+        storage.setItem(k, JSON.stringify({ ...parsed, t: now }));
+      } else if (now - parsed.t > DRAFT_MAX_AGE_MS) {
+        storage.removeItem(k);
+      }
+    }
   } catch {
-    /* blocked storage: nothing was kept anyway */
+    /* blocked storage: nothing to tidy */
   }
 }
 
-export function clearDraft(scope: string, questionId: string, storage: Storage | null = store()): void {
-  if (!storage) return;
+export function clearDraft(scope: string, questionId: string, storage: Storage | null = store(), legacy: Storage | null = legacyStore()): void {
   try {
-    storage.removeItem(storageKey(scope, questionId));
+    storage?.removeItem(storageKey(scope, questionId));
+  } catch {
+    /* nothing to do */
+  }
+  try {
+    legacy?.removeItem(storageKey(legacyScopeOf(scope), questionId));
   } catch {
     /* nothing to do */
   }
@@ -267,19 +302,45 @@ function storedOptions(raw: unknown, q: DraftQuestion): EditableOption[] {
   return ok ? (raw as EditableOption[]) : toEditable(q.options);
 }
 
+/** A draft the older version kept in this tab: moved to the per-person key once, then removed from the tab. */
+function adoptLegacyDraft(scope: string, questionId: string, storage: Storage, legacy: Storage | null, now: number): string | null {
+  if (!legacy) return null;
+  try {
+    const legacyKey = storageKey(legacyScopeOf(scope), questionId);
+    const raw = legacy.getItem(legacyKey);
+    if (!raw) return null;
+    legacy.removeItem(legacyKey);
+    const parsed = JSON.parse(raw) as Partial<StoredDraft> | null;
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.body !== 'string') return null;
+    const moved = JSON.stringify({ ...parsed, t: now });
+    storage.setItem(storageKey(scope, questionId), moved);
+    return moved;
+  } catch {
+    return null;
+  }
+}
+
 /** The draft kept for this question, or null. Never throws. */
 export function loadDraft(
   scope: string,
   q: DraftQuestion,
   lost: string | null = null,
   storage: Storage | null = store(),
+  legacy: Storage | null = legacyStore(),
+  now: number = Date.now(),
 ): RestoredDraft | null {
   if (!storage) return null;
   try {
-    const raw = storage.getItem(storageKey(scope, q.id));
+    const key = storageKey(scope, q.id);
+    let raw = storage.getItem(key);
+    if (!raw) raw = adoptLegacyDraft(scope, q.id, storage, legacy, now);
     if (!raw) return null;
     const s = JSON.parse(raw) as Partial<StoredDraft> | null;
     if (!s || typeof s !== 'object' || typeof s.body !== 'string') return null;
+    if (typeof s.t === 'number' && now - s.t > DRAFT_MAX_AGE_MS) {
+      storage.removeItem(key);
+      return null;
+    }
     const drafts: Drafts = {
       body: s.body,
       number: typeof s.number === 'string' ? s.number : '',

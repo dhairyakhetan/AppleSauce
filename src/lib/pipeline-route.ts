@@ -317,6 +317,35 @@ export async function fetchPipelineRoute(): Promise<PipelineRoute> {
 
 export const realPipelineRouteApi: PipelineRouteApi = { route: fetchPipelineRoute };
 
+/* ------------------------------------------------------- the owner's numbers */
+
+export interface OwnerNumber {
+  id: 'laptop' | 'processed' | 'readyToUpload' | 'uploaded' | 'checked' | 'live';
+  label: string;
+  /** null = not sent by the desk yet, shown as "?", never as 0. */
+  count: number | null;
+  meaning: string;
+}
+
+/**
+ * The six numbers the owner asks for, with the owner's own meanings (20 Dec 2026): processed = the AI has split the
+ * paper into questions; uploaded = words AND pictures are here; checked = only when an HOD agrees, which puts the paper
+ * live in the same step. The papers folder counts them the same way (pipeline/tools/paper_numbers.py); papers the AI has
+ * split that are still only on the main computer cannot be seen from here, so they are not in "processed".
+ */
+export function ownerNumbers(route: PipelineRoute): OwnerNumber[] {
+  const processed = route.desk.papers;
+  const waiting = Math.min(route.open.papersByPile.none, processed);
+  return [
+    { id: 'laptop', label: 'On the computer', count: route.drive ? route.drive.totalPdfs : null, meaning: 'Paper PDFs saved on the main computer.' },
+    { id: 'processed', label: 'Processed', count: processed, meaning: 'The AI has split the paper into questions.' },
+    { id: 'readyToUpload', label: 'Ready to upload', count: waiting, meaning: 'Processed. Their pictures wait for space.' },
+    { id: 'uploaded', label: 'Uploaded', count: processed - waiting, meaning: 'Words and pictures are both here.' },
+    { id: 'checked', label: 'Checked', count: route.live ? route.live.onRoute : null, meaning: 'An HOD agreed, so the paper went live.' },
+    { id: 'live', label: 'Live', count: route.live ? route.live.total : null, meaning: 'On the site, with the earlier library.' },
+  ];
+}
+
 /* ------------------------------------------------------------------- stops */
 
 export type MainStopId = 'computer' | 'read' | 'pictures' | 'students' | 'needsYou' | 'ready' | 'live';
@@ -603,7 +632,7 @@ export function buildMainStops(route: PipelineRoute, audience: Audience = 'admin
       step: 3,
       title: 'Pictures waiting',
       meaning: pictures
-        ? 'Pictures of cleared questions, queued on the main computer. They go up only when you say so.'
+        ? 'Pictures queued on the main computer. They go up as space frees up, the longest waiting paper first.'
         : 'The desk has not sent the picture numbers yet.',
       count: pictures ? pictures.queuedPapers : null,
       unit: 'paper',

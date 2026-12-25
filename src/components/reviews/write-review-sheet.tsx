@@ -48,7 +48,8 @@ export interface WriteReviewSheetProps {
   onOpenChange: (open: boolean) => void;
   submitting: boolean;
   error: string | null;
-  onSubmit: (comment: string, isAnonymous: boolean, rating: number | null) => Promise<void> | void;
+  /** Resolve to false when the post did not go through: the typed review is then kept so it can be sent again. */
+  onSubmit: (comment: string, isAnonymous: boolean, rating: number | null) => Promise<boolean | void> | boolean | void;
 }
 
 export function WriteReviewSheet({ open, onOpenChange, submitting, error, onSubmit }: WriteReviewSheetProps) {
@@ -61,7 +62,8 @@ export function WriteReviewSheet({ open, onOpenChange, submitting, error, onSubm
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!comment.trim() || !confirmed) return;
-    await onSubmit(comment.trim(), isAnonymous, rating || null);
+    const posted = await onSubmit(comment.trim(), isAnonymous, rating || null);
+    if (posted === false) return;
     setComment("");
     setIsAnonymous(false);
     setRating(0);

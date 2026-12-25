@@ -18,6 +18,8 @@ interface UpvotesContextType {
   upvotedCount: number;
   upvotedTeacherIds: Set<string>;
   upvoteCounts: Map<string, number>; // teacherId -> count
+  /** The counts could not be read and none are kept: a count is unknown, not zero. */
+  countsFailed: boolean;
 }
 
 const UpvotesContext = createContext<UpvotesContextType | undefined>(undefined);
@@ -41,6 +43,7 @@ const setCachedCounts = (counts: Map<string, number>) => {
 export function UpvotesProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const [upvoteCounts, setUpvoteCounts] = useState<Map<string, number>>(new Map());
+  const [countsFailed, setCountsFailed] = useState(false);
 
   // Per-user "did I upvote this teacher" set: cache, stale-while-revalidate
   // load, shared focus-bus refresh — all handled by the shared hook. Counts
@@ -64,9 +67,12 @@ export function UpvotesProvider({ children }: { children: ReactNode }) {
   // Load upvote counts for all teachers (public data)
   useEffect(() => {
     async function loadUpvoteCounts() {
+      /* getCache only returns a copy that is still inside its five minutes, so a
+         copy that comes back is fresh: use it and ask the database nothing. */
       const cachedCounts = getCachedCounts();
       if (cachedCounts) {
         setUpvoteCounts(cachedCounts);
+        return;
       }
 
       try {
@@ -88,7 +94,7 @@ export function UpvotesProvider({ children }: { children: ReactNode }) {
 
         if (error) {
           logger.error('upvotes-context.loadUpvoteCounts', error);
-          if (cachedCounts) return;
+          setCountsFailed(true);
           return;
         }
 
@@ -98,9 +104,11 @@ export function UpvotesProvider({ children }: { children: ReactNode }) {
         });
 
         setUpvoteCounts(counts);
+        setCountsFailed(false);
         setCachedCounts(counts);
       } catch (error) {
         logger.error('upvotes-context.loadUpvoteCounts.catch', error);
+        setCountsFailed(true);
       }
     }
 
@@ -171,13 +179,20 @@ export function UpvotesProvider({ children }: { children: ReactNode }) {
           const { error } = await supabase.from('teacher_upvotes').insert({ user_id: user.id, teacher_id: teacherId });
 
           if (error) {
-            revert();
-
             if (isDuplicateError(error)) {
+              /* The upvote is already there: the heart stays on. Only the count
+                 goes back, because that +1 was never a new upvote. */
+              setUpvoteCounts((prev) => {
+                const next = new Map(prev);
+                next.set(teacherId, Math.max(0, (next.get(teacherId) || 0) - 1));
+                setCachedCounts(next);
+                return next;
+              });
               toast.error('You have already upvoted this teacher');
               return true;
             }
 
+            revert();
             throw error;
           }
 
@@ -202,8 +217,9 @@ export function UpvotesProvider({ children }: { children: ReactNode }) {
       upvotedCount: upvotedTeacherIds.size,
       upvotedTeacherIds,
       upvoteCounts,
+      countsFailed,
     }),
-    [isRelated, toggleUpvote, getUpvoteCount, loading, upvotedTeacherIds, upvoteCounts]
+    [isRelated, toggleUpvote, getUpvoteCount, loading, upvotedTeacherIds, upvoteCounts, countsFailed]
   );
 
   return <UpvotesContext.Provider value={value}>{children}</UpvotesContext.Provider>;

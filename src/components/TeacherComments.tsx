@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { setAuthIntent } from '@/lib/auth-intent';
 import { supabase } from '@/integrations/supabase/client';
@@ -11,6 +11,8 @@ import { saveAuthRedirect } from '@/utils/authRedirect';
 import { ReviewCard, type ReviewCardData } from '@/components/reviews/review-card';
 import { WriteReviewSheet } from '@/components/reviews/write-review-sheet';
 import { ListLoading, ListError } from '@/components/ui/list-states';
+import { loadGate } from '@/lib/verifier-papers';
+import { reviewAverage, useTeacherReviews, type TeacherReview } from '@/lib/teacher-reviews';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,25 +24,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 
-interface Comment {
-  id: string;
-  comment: string;
-  rating: number | null;
-  created_at: string;
-  updated_at: string;
-  user_id: string;
-  is_anonymous: boolean;
-  approved: boolean;
-  approved_by: string | null;
-  approved_at: string | null;
-  profiles: {
-    full_name: string | null;
-    role: string | null;
-    school_college: string | null;
-    grade: string | null;
-    avatar_url: string | null;
-  } | null;
-}
+type Comment = TeacherReview;
 
 interface TeacherCommentsProps {
   teacherId: string;
@@ -89,10 +73,11 @@ export function TeacherComments({ teacherId, subject, teacherSlug, teacherName, 
   const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const [comments, setComments] = useState<Comment[]>([]);
-  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /* The words under the post form (a failed post, a failed delete). Kept apart
+     from the list's own load error, which replaces the list: a failed post must
+     not blank the reviews that did load. */
+  const [postError, setPostError] = useState<string | null>(null);
   const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
   /* Which review the confirm dialog is asking about. micro-06-non-negotiables
      rule 4 forbids a browser alert for a confirmation; window.confirm is also
@@ -112,100 +97,22 @@ export function TeacherComments({ teacherId, subject, teacherSlug, teacherName, 
      to have something to say about them, and the approval queue already
      handles quality. Sign-in is still required; that check stays below. */
 
-  useEffect(() => {
-    fetchComments();
-  }, [teacherId, user]);
+  /* The reviews come from one shared read (src/lib/teacher-reviews.ts), keyed
+     on the person's id rather than the sign-in object, so a token refresh does
+     not bring the spinner back. The profile page reads the same query for its
+     search-engine markup. */
+  const reviewsQuery = useTeacherReviews(teacherId, user?.id);
+  const gate = loadGate(reviewsQuery);
+  const loading = gate === 'loading';
+  const listError = gate === 'error';
+  const comments: Comment[] = reviewsQuery.data ?? [];
 
-  async function fetchComments() {
-    try {
-      setLoading(true);
-      setError(null);
-
-      // Fetch approved comments, or pending comments if they're the current user's
-      // The RLS policies will handle filtering:
-      // - Public can see approved comments
-      // - Users can see their own pending comments
-      const { data: commentsData, error: commentsError } = await supabase
-        /* Reads go through teacher_comments_public; only writes and the
-           own-row delete touch the base table. `anon` has no SELECT on
-           teacher_comments.user_id any more — that column joined against an
-           unfiltered public_profiles undid "post as anonymous" for all 158
-           anonymous reviews. The view nulls the author id on anonymous rows
-           EXCEPT your own, so you can still find and delete a review you
-           posted anonymously. */
-        .from('teacher_comments_public')
-        .select('id, comment, rating, created_at, updated_at, user_id, is_anonymous, approved')
-        .eq('teacher_id', teacherId)
-        .order('created_at', { ascending: false });
-
-      if (commentsError) {
-        if (import.meta.env.DEV) {
-          console.error('Comments fetch error:', commentsError);
-        }
-        throw commentsError;
-      }
-
-      if (!commentsData || commentsData.length === 0) {
-        setComments([]);
-        return;
-      }
-
-      const commentsWithDefaults = commentsData.map((comment) => ({
-        ...comment,
-        approved: (comment as any).approved ?? true,
-        approved_by: (comment as any).approved_by ?? null,
-        approved_at: (comment as any).approved_at ?? null,
-      }));
-
-      const filteredComments = commentsWithDefaults.filter(
-        (comment) => comment.approved || (user && comment.user_id === user.id),
-      );
-
-      /* Boolean filter is load-bearing now: teacher_comments_public returns
-         user_id as NULL for anonymous reviews, and passing those straight into
-         .in('id', …) sent the string "null" to PostgREST, which rejected the
-         whole request with 'invalid input syntax for type uuid'. Anonymous
-         rows have no profile to look up by design. */
-      const userIds = [...new Set(filteredComments.map((c) => c.user_id).filter(Boolean))];
-      if (userIds.length === 0) {
-        setComments([]);
-        return;
-      }
-
-      // Use public_profiles view to avoid exposing PII (email, phone, address, etc.)
-      const { data: profilesData, error: profilesError } = await supabase
-        .from('public_profiles')
-        .select('id, full_name, role, school_college, grade, avatar_url')
-        .in('id', userIds);
-
-      if (profilesError && import.meta.env.DEV) {
-        console.error('Profiles fetch error:', profilesError);
-      }
-
-      const profilesMap = new Map((profilesData || []).map((profile) => [profile.id, profile]));
-
-      const commentsWithProfiles = filteredComments.map((comment) => ({
-        ...comment,
-        profiles: profilesMap.get(comment.user_id) || null,
-      }));
-
-      setComments(commentsWithProfiles);
-    } catch (err: any) {
-      if (import.meta.env.DEV) {
-        console.error('Error fetching comments:', err);
-      }
-      setError(err.message || 'Failed to load reviews');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleSubmit(comment: string, isAnonymous: boolean, rating: number | null) {
-    if (!user || !comment.trim()) return;
+  async function handleSubmit(comment: string, isAnonymous: boolean, rating: number | null): Promise<boolean> {
+    if (!user || !comment.trim()) return false;
 
     try {
       setSubmitting(true);
-      setError(null);
+      setPostError(null);
 
       // Only require approval for anonymous comments. Non-anonymous comments
       // are approved immediately.
@@ -226,13 +133,15 @@ export function TeacherComments({ teacherId, subject, teacherSlug, teacherName, 
 
       setWriteSheetOpen(false);
       setJustSubmitted(approved ? 'approved' : 'pending');
-      await fetchComments();
+      await reviewsQuery.refetch();
       setVisibleCommentsCount(5);
+      return true;
     } catch (err: any) {
       if (import.meta.env.DEV) {
         console.error('Error submitting comment:', err);
       }
-      setError(err.message || 'Failed to submit review');
+      setPostError(err.message || 'Failed to submit review');
+      return false;
     } finally {
       setSubmitting(false);
     }
@@ -244,7 +153,7 @@ export function TeacherComments({ teacherId, subject, teacherSlug, teacherName, 
 
     try {
       setDeletingCommentId(commentId);
-      setError(null);
+      setPostError(null);
 
       const { error } = await supabase
         .from('teacher_comments')
@@ -255,7 +164,7 @@ export function TeacherComments({ teacherId, subject, teacherSlug, teacherName, 
       if (error) throw error;
 
       toast.success('Review deleted successfully');
-      await fetchComments();
+      await reviewsQuery.refetch();
     } catch (err: any) {
       if (import.meta.env.DEV) {
         console.error('Error deleting comment:', err);
@@ -279,6 +188,7 @@ export function TeacherComments({ teacherId, subject, teacherSlug, teacherName, 
       navigate(`/auth?redirect=${encodeURIComponent(location.pathname)}`);
       return;
     }
+    setPostError(null);
     setWriteSheetOpen(true);
   };
 
@@ -300,11 +210,7 @@ export function TeacherComments({ teacherId, subject, teacherSlug, teacherName, 
      or as if they were five stars. Below three ratings there is no average
      shown: one person's opinion rendered as "5.0" reads like a track record
      and is not one. */
-  const rated = comments.filter((c) => typeof c.rating === 'number' && c.rating > 0);
-  const average =
-    rated.length >= 3
-      ? Math.round((rated.reduce((sum, c) => sum + (c.rating ?? 0), 0) / rated.length) * 10) / 10
-      : null;
+  const { rated: ratedCount, average } = reviewAverage(comments);
 
   return (
     <div className="min-w-0">
@@ -325,7 +231,7 @@ export function TeacherComments({ teacherId, subject, teacherSlug, teacherName, 
               <Star className="h-[13px] w-[13px] fill-current" aria-hidden="true" />
               <span className="tabular-nums">{average.toFixed(1)}</span>
               <span className="font-semibold text-warm-meta">
-                ({rated.length} rating{rated.length === 1 ? '' : 's'})
+                ({ratedCount} rating{ratedCount === 1 ? '' : 's'})
               </span>
             </span>
           )}
@@ -401,8 +307,8 @@ export function TeacherComments({ teacherId, subject, teacherSlug, teacherName, 
           sticker moment below (VISUAL_DIRECTION §4 names it a LOUD moment). */}
       {loading ? (
         <ListLoading count={3} media={0} lines={3} className="grid-flow-col auto-cols-[16rem] overflow-x-hidden" />
-      ) : error ? (
-        <ListError onRetry={fetchComments} />
+      ) : listError ? (
+        <ListError onRetry={() => reviewsQuery.refetch()} />
       ) : comments.length === 0 ? (
         /* The house empty-state shape (design.md §3, the same shell ListEmpty
            and ListOverFiltered use), not a bespoke card. This was a tilted
@@ -491,8 +397,7 @@ export function TeacherComments({ teacherId, subject, teacherSlug, teacherName, 
           {comments.length > visibleCommentsCount && (
             <div className="mt-4 flex justify-center">
               <Button variant="muted" size={44} onClick={() => setVisibleCommentsCount((prev) => prev + 5)}>
-                Load more reviews (
-                <span className="tabular-nums">{comments.length - visibleCommentsCount}</span> remaining)
+                {`Load more reviews (${comments.length - visibleCommentsCount} remaining)`}
               </Button>
             </div>
           )}
@@ -503,7 +408,7 @@ export function TeacherComments({ teacherId, subject, teacherSlug, teacherName, 
         open={writeSheetOpen}
         onOpenChange={setWriteSheetOpen}
         submitting={submitting}
-        error={error}
+        error={postError}
         onSubmit={handleSubmit}
       />
 

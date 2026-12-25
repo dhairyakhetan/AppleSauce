@@ -10,7 +10,7 @@
  */
 
 import type { ContextRow } from '@/lib/checker-context';
-import type { CheckerQuestion } from '@/lib/checker-api';
+import type { CheckerQuestion, QuestionDiagram } from '@/lib/checker-api';
 import { checkerSaveRoute, TYPO_NEEDS_VERSION } from '@/lib/checker-save';
 
 export type VerdictAction = 'pass' | 'fix' | 'skip' | 'ask_help' | 'ask_ai_redo';
@@ -38,6 +38,11 @@ export interface VerdictAndNextInput {
 export type NextQuestionWithContext = CheckerQuestion & {
   /** checker_question_context rows for this question; [] when it is not part of a larger one. */
   context: ContextRow[];
+  /** How sure the computer was (whole percent, or null for none). Present only when the server sent it with the question;
+   *  absent from an older function and for a question read the plain way. Seeded into the cache by checker-next-seed.ts. */
+  ai_sure?: number | null;
+  /** The stored diagram rows of the question, as verifier_question_diagrams returns them. Same rule as `ai_sure`. */
+  diagrams?: unknown[];
 };
 
 export interface VerdictAndNext {
@@ -98,4 +103,36 @@ export function normaliseVerdictAndNext(data: unknown): VerdictAndNext {
     next,
     next_paper_id: next && typeof raw.next_paper_id === 'string' ? raw.next_paper_id : null,
   };
+}
+
+/** How sure the computer was, as a whole percent from 0 to 100, or null when there is no number.
+ *  The one reading of checker_question_ai_sure's answer, shared with the answer that carries it along with the next question. */
+export function normaliseAiSure(data: unknown): number | null {
+  if (typeof data !== 'number' || !Number.isFinite(data)) return null;
+  return Math.min(100, Math.max(0, Math.round(data)));
+}
+
+/** The stored diagrams of a question, from the rows verifier_question_diagrams returns. A row with no plain object
+ *  path inside the bucket is left out (never an absolute or climbing path). Not an array: no diagrams. */
+export function normaliseQuestionDiagrams(rows: unknown): QuestionDiagram[] {
+  if (!Array.isArray(rows)) return [];
+  const out: QuestionDiagram[] = [];
+  for (const r of rows as Array<Record<string, unknown>>) {
+    if (!r || typeof r !== 'object') continue;
+    const path = typeof r.storage_path === 'string' ? r.storage_path.trim() : '';
+    if (!path || path.startsWith('/') || path.includes('..')) continue;
+    const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    out.push({
+      id: typeof r.figure_id === 'string' && r.figure_id ? r.figure_id : path,
+      path,
+      page: num(r.page),
+      ord: num(r.ord) ?? 0,
+      width: num(r.width),
+      height: num(r.height),
+      kind: typeof r.kind === 'string' && r.kind ? r.kind : 'diagram',
+      caption: typeof r.caption === 'string' && r.caption.trim() ? r.caption.trim() : null,
+      fromStem: r.from_stem === true,
+    });
+  }
+  return out;
 }

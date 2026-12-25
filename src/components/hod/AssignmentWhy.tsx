@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { HodApi } from '@/lib/hod-api';
 import { errorWords, reasonMark } from '@/lib/hod-publish';
+import { loadGate } from '@/lib/verifier-papers';
 import { cn } from '@/lib/utils';
 
 /* "Why this paper?": the plain reasons a paper was given (or would be given) to
@@ -29,7 +30,7 @@ export function AssignmentWhy({ api, scope, checkerId, paperId }: { api: HodApi;
       </button>
       {open ? (
         <div className="mt-2 rounded-2xl bg-card p-3" aria-live="polite">
-          {q.isLoading ? (
+          {loadGate(q) === 'loading' ? (
             <p className="text-[13px] text-warm-secondary">Working it out...</p>
           ) : q.isError ? (
             <p role="alert" className="text-[13px] text-destructive">

@@ -1,6 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type Fuse from 'fuse.js';
 import { supabase } from '@/integrations/supabase/client';
+import { pageAllTeachers } from '@/lib/teachers';
+import { loadPausedSlugs, withoutPaused } from '@/lib/paused-teachers';
+import { loadSubmittedPapers, type SubmittedPaper } from '@/lib/submitted-papers';
 import { loadPaperIndex, hasYear } from '@/lib/question-bank';
 import { bankSubjectToSite } from '@/lib/subject-vocabulary';
 import { parsePaperQuery, paperQueryHasFacets, paperMatchesParsedQuery } from '@/lib/paper-query';
@@ -65,39 +68,34 @@ let teachersCache: TeacherHit[] | null = null;
 let papersCache: PaperHit[] | null = null;
 let loadPromise: Promise<void> | null = null;
 
-// Raised from 500 (which had no ORDER BY, so which 500 rows you got — and therefore which
-// teachers were searchable at all — was undefined) to 2000, with a deterministic order so the
-// same rows are always included. 2000 is the practical ceiling for teachers searchable via the
-// name/subject/location Fuse index today; past that, teachers again become unsearchable and this
-// cap would need to be paginated properly (mirroring Browse.tsx's paginated fetch).
-const TEACHER_INDEX_LIMIT = 2000;
+/* Teachers are read a page at a time (lib/teachers.ts pageAllTeachers: 500 a page, up to four pages)
+   in a fixed order, so which teachers are searchable never depends on a server row cap. One request
+   used to ask for 2000 rows, but the server answers at most 1000, so the number here was never what
+   decided it. */
+const TEACHER_INDEX_PAGE = 500;
+const TEACHER_INDEX_PAGES = 4;
 const PAPER_INDEX_LIMIT = 500;
 
+/* False while the list of paused teachers could not be read: the index is then built without the pause
+   filter (better than no search), and ensureLoaded asks again the next time it runs, so the paused
+   teachers do not stay in the search for the whole visit. */
+let pauseKnown = true;
+
+/* The same for the submitted papers: false while they could not be read. A failed read of that short list must not take
+   teacher search away with it, and must not stand as "there are none" for the rest of the visit either. */
+let submittedKnown = true;
+
 async function loadIndex(): Promise<void> {
-  const [teachersRes, papersRes, bankRes] = await Promise.all([
-    supabase
-      .from('teachers_list')
-      .select('id,name,slug,subjects,location,honorific,is_featured')
-      .order('name', { ascending: true })
-      .order('id', { ascending: true })
-      .limit(TEACHER_INDEX_LIMIT),
-    supabase
-      .from('papers')
-      /* No file_url. It is revoked from anon at the column level (migration
-         20260909000003_gate_paper_file_url.sql) and PostgREST fails the WHOLE
-         request when a named column is forbidden -- it does not omit it. So
-         this query returned 401 for every signed-out visitor, which is most of
-         them, and the papers half of site search was silently empty for them.
-         Verified as a real anonymous caller: selecting it returns
-         "permission denied for table papers".
-         Nothing here needs it either. openPaper() in SearchControl stopped
-         using it when paper opening moved behind the reader's gate, and
-         PaperReader.tsx already dropped it for exactly this reason. */
-      .select('id,title,school,subject,class,board,exam_type,year')
-      .eq('is_published', true)
-      .order('year', { ascending: false })
-      .order('id', { ascending: true })
-      .limit(PAPER_INDEX_LIMIT),
+  const [teachersPaged, submittedRows, bankRes] = await Promise.all([
+    pageAllTeachers({
+      selectCols: 'id,name,slug,subjects,location,honorific,is_featured',
+      pageSize: TEACHER_INDEX_PAGE,
+      maxPages: TEACHER_INDEX_PAGES,
+    }),
+    /* The submitted `papers` list is one shared read (lib/submitted-papers.ts, no file_url: the
+       column is closed to signed-out visitors and naming it fails the whole request). null = the read
+       failed: the index is built without them and ensureLoaded asks again. */
+    loadSubmittedPapers().catch(() => null),
     /* The question bank was invisible to search: 193 papers you could reach
        from /past-papers but could not find by typing their school's name.
        It is the light 31KB index, not the 2.5MB bank, and it is caught on its
@@ -105,29 +103,20 @@ async function loadIndex(): Promise<void> {
     loadPaperIndex().catch(() => []),
   ]);
 
-  let teachersData = teachersRes.data ?? [];
+  // One failed request used to be kept as "there are no teachers" for the rest of the visit.
+  if (teachersPaged.failed) throw new Error('search index: teachers could not be read');
+  let teachersData = teachersPaged.rows as Array<Omit<TeacherHit, 'shikshaq'>>;
 
-  // Exclude paused listings (Shikshaqmine.is_paused — the self-service pause toggle teachers
-  // flip from their dashboard). is_paused IS live (migration
-  // 20260816160605_add_is_paused_to_shikshaqmine, boolean not null default false, confirmed
-  // against the running database) — the fail-soft handling below is not compensating for a
-  // missing column any more. It stays anyway: this is a separate, isolated query specifically
-  // so a pause-filter failure of ANY kind (RLS, a future rename, a transient error) costs only
-  // the pause filter and never the search index itself. Do NOT merge this column into the main
-  // teachers select; doing that in Browse rejected the whole query and wiped out all teacher
-  // data — that failure mode has nothing to do with whether the column exists.
+  /* Paused listings (the self-service switch on a teacher's dashboard) stay out of search. The list
+     is the shared one (lib/paused-teachers.ts). If it cannot be read the index still builds, and
+     pauseKnown stays false so the next ensureLoaded tries again. */
   if (teachersData.length > 0) {
-    const { data: pausedRows, error: pausedError } = await supabase
-      .from('Shikshaqmine')
-      .select('Slug')
-      .eq('is_paused', true)
-      .returns<{ Slug: string | null }[]>();
-    if (pausedError && import.meta.env.DEV) {
-      console.warn('Search index: pause filter skipped:', pausedError.message);
-    }
-    const pausedSlugs = new Set((pausedRows ?? []).map((r) => r.Slug));
-    if (pausedSlugs.size > 0) {
-      teachersData = teachersData.filter((t) => !pausedSlugs.has(t.slug));
+    try {
+      const paused = await loadPausedSlugs();
+      teachersData = withoutPaused(teachersData, paused);
+      pauseKnown = true;
+    } catch {
+      pauseKnown = false;
     }
   }
 
@@ -181,10 +170,20 @@ async function loadIndex(): Promise<void> {
       year: hasYear(b.year) ? Number(String(b.year).slice(0, 4)) : 0,
     };
   });
-  papersCache = [...(papersRes.data ?? []), ...bankHits];
+  submittedKnown = submittedRows !== null;
+  papersCache = [...submittedPaperHits(submittedRows ?? []), ...bankHits];
+}
+
+function submittedPaperHits(rows: SubmittedPaper[]): PaperHit[] {
+  return [...rows]
+    .sort((x, y) => y.year - x.year || x.id.localeCompare(y.id))
+    .slice(0, PAPER_INDEX_LIMIT)
+    .map(({ id, title, school, subject, class: cls, board, exam_type, year }) => ({ id, title, school, subject, class: cls, board, exam_type, year }));
 }
 
 export function invalidateSearchIndexCache() {
+  pauseKnown = true;
+  submittedKnown = true;
   teachersCache = null;
   papersCache = null;
   loadPromise = null;
@@ -238,6 +237,8 @@ export function useSearchIndex() {
     papersCache ? Array.from(new Set(papersCache.map((p) => displaySchool(p.school)))).filter(isRealSchoolLabel).sort() : []
   );
   const papersFuse = useRef<Fuse<PaperHit> | null>(null);
+  /** The list papersFuse was built from, so a list that grew since is noticed. */
+  const builtFrom = useRef<PaperHit[] | null>(null);
   const searchByNameRef = useRef<typeof SearchByNameFn | null>(null);
   const building = useRef(false);
 
@@ -246,6 +247,7 @@ export function useSearchIndex() {
     searchByNameRef.current = searchByNameFn;
     /* board/exam_type/year were not searchable at all, so "ICSE 2024" and
        "prelim" matched nothing however many such papers existed. */
+    builtFrom.current = papersCache;
     papersFuse.current = new FuseCtor(papersCache ?? [], {
       includeScore: true,
       threshold: 0.35,
@@ -285,7 +287,29 @@ export function useSearchIndex() {
 
   const ensureLoaded = useCallback(async () => {
     if (teachersCache !== null && papersCache !== null) {
-      if (!papersFuse.current) await buildFuseIndexes();
+      if (!pauseKnown) {
+        // The paused list failed when the index was built: ask again now, and drop any paused teachers it names.
+        try {
+          const paused = await loadPausedSlugs();
+          teachersCache = withoutPaused(teachersCache, paused);
+          pauseKnown = true;
+        } catch {
+          /* still unknown: the next call tries again */
+        }
+      }
+      if (!submittedKnown) {
+        try {
+          const rows = await loadSubmittedPapers();
+          // Another search box may have added them while this one waited.
+          if (!submittedKnown) {
+            submittedKnown = true;
+            if (rows.length > 0) papersCache = [...submittedPaperHits(rows), ...papersCache];
+          }
+        } catch {
+          /* still unknown: the next call tries again */
+        }
+      }
+      if (!papersFuse.current || builtFrom.current !== papersCache) await buildFuseIndexes();
       setReady(true);
       return;
     }

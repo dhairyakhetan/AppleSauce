@@ -64,7 +64,7 @@
 }
 .games-mark.error { text-decoration-color: hsl(var(--destructive)); background: hsl(var(--destructive) / 0.12); }
 .games-mark.warn { text-decoration-color: hsl(var(--brand-hover)); background: hsl(var(--brand-subtle)); }
-@media (max-width: 640px) {
+@media (max-width: 639.98px) {
   .games-editor textarea { height: 300px; }
   .games-editor textarea,
   .games-editor .games-backdrop-in { font-size: 14px; }

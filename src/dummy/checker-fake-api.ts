@@ -12,7 +12,7 @@
  * lets the preview force the failure states a real checker hits.
  */
 
-import type { CheckerApi, CheckerQuestion, LeaderboardRow, QueueFacetRow, UndoResult, VerdictAndNext } from '@/lib/checker-api';
+import type { CheckerApi, CheckerQuestion, QueueFacetRow, UndoResult, VerdictAndNext } from '@/lib/checker-api';
 import { verdictAndNextArgs } from '@/lib/checker-verdict-next';
 import type { MyAssignment } from '@/lib/checker-progress';
 import { isVerifierGrade, type MyPaper, type PaperQuestion, type PaperQuestionState, type VerifierProfile } from '@/lib/verifier-papers';
@@ -635,10 +635,6 @@ export function createFakeCheckerApi(): FakeCheckerApi {
       return Array.from({ length: n }, (_, i) => ({ page: i + 1, object_path: `pages/${paperId}/${i + 1}.jpg` }));
     },
 
-    async checkedTodayCount() {
-      return today;
-    },
-
     async myStats() {
       await gate();
       return { today_count: today, total_count: total };
@@ -648,17 +644,6 @@ export function createFakeCheckerApi(): FakeCheckerApi {
       await gate();
       // Made-up numbers for the preview: a paper is finished roughly every ten questions.
       return { papers_today: Math.floor(today / 10), papers_total: Math.floor(total / 10) };
-    },
-
-    async leaderboard(): Promise<LeaderboardRow[]> {
-      await gate();
-      const rows = [
-        { first_name: 'Riya', weekly_count: 58 },
-        { first_name: 'Arjun', weekly_count: 44 },
-        { first_name: 'You', weekly_count: 12 + today },
-        { first_name: 'Sana', weekly_count: 9 },
-      ].sort((a, b) => b.weekly_count - a.weekly_count);
-      return rows.map((r, i) => ({ rank: i + 1, ...r }));
     },
 
     async getPreferences() {

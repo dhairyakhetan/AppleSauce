@@ -87,10 +87,11 @@ export default function Join() {
         <BentoStack>
           {/* Handoff JN-002: pitch panel. */}
           <BentoPanel fill="card" edge="top" className="px-[22px] pt-[14px] pb-[26px]">
-            <h1 className="mt-5 text-balance font-display text-[38px] font-normal leading-[.98] tracking-[-0.04em] text-foreground lg:text-[44px] lg:leading-[1.02] lg:tracking-[-0.04em]">
+            <h1 className="mt-5 text-balance font-display text-[clamp(32px,9.6vw,38px)] font-normal leading-[.98] tracking-[-0.04em] text-foreground lg:text-[44px] lg:leading-[1.02] lg:tracking-[-0.04em]">
               Teach on Shikshaq.{' '}
               <AnnotatedHighlight tone="block-brand" weight={800} tilt={-1.5}>
-                Keep every rupee.
+                {/* One line at every width: broken in two, the orange block read as a mistake. */}
+                <span className="whitespace-nowrap">Keep every rupee.</span>
               </AnnotatedHighlight>
             </h1>
             <p className="mt-4 text-[16px] leading-[1.6] text-warm-secondary">
@@ -104,9 +105,10 @@ export default function Join() {
             </div>
             <Link
               to="/join/apply"
-              /* Handoff AU-004a: variant G. /join/apply gates on sign-in, so
-                 record the intent as the visitor sets off rather than after
-                 the redirect has already lost the reason. */
+              /* Handoff AU-004a: variant G. /join/apply does not ask for sign-in
+                 today (the form takes an email and sends the application). The
+                 intent is recorded as the visitor sets off, so if a sign-in is
+                 ever put in front of it the sign-in page already knows why. */
               onClick={() => setAuthIntent({ kind: 'teacher' })}
               className="mt-[22px] flex h-[54px] items-center justify-center rounded-full bg-panel text-[15px] font-extrabold text-background transition-transform duration-tap hover:-translate-y-0.5 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >

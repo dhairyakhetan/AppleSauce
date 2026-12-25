@@ -15,7 +15,7 @@ import { useRequireRole } from '@/hooks/use-require-role';
 import { supabase } from '@/integrations/supabase/client';
 import { getTeachersByIds, getShikshaqmineBasicBySlugs } from '@/lib/teachers';
 import { TeacherCard } from '@/components/TeacherCard';
-import { PaperCard, type PaperCardPaper } from '@/components/PaperCard';
+import { PaperCard } from '@/components/PaperCard';
 import { GoalRing } from '@/components/papers/goal-ring';
 import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/ui/chip';
@@ -35,6 +35,10 @@ import { EyesPanel } from '@/components/home/EyesPanel';
 import { useSentenceBuilder } from '@/hooks/useSentenceBuilder';
 import { useChromeConfig } from '@/components/layout/AppShell';
 import { setAuthIntent } from '@/lib/auth-intent';
+import { saveAuthRedirect } from '@/utils/authRedirect';
+import { loadMyPaperReads, myPaperReadsKey } from '@/lib/my-paper-reads';
+import { readPapersForCards } from '@/lib/my-paper-reads-cards';
+import { loadPaperIndex } from '@/lib/question-bank';
 import { usePageMeta } from '@/hooks/usePageMeta';
 
 type TabKey = 'saved' | 'contacted' | 'papers';
@@ -59,11 +63,6 @@ interface RowTeacher {
 
 interface ContactedTeacher extends RowTeacher {
   contactedAt: number;
-}
-
-interface ReadPaper {
-  read_at: string;
-  paper: PaperCardPaper;
 }
 
 function timeAgo(ts: number): string {
@@ -203,6 +202,8 @@ export default function Account() {
     if (!user) {
       // Handoff AU-004a: variant F — "Your shelf".
       setAuthIntent({ kind: 'dashboard' });
+      // Come back here after signing in, not to the home page.
+      saveAuthRedirect('/account');
       navigate('/auth');
     }
   }, [user, navigate]);
@@ -266,41 +267,33 @@ export default function Account() {
 
   // ---------------------------------------------------------------- Papers
   const WEEKLY_GOAL = 5;
+  /* What this reader has opened. Null means "not known" (the read failed or the
+     function is not there yet): the tab says it could not load, and the count
+     badge is left off, never a 0. The paper details come from the library index
+     the rest of the site already shares; a paper no longer listed is left out. */
   const paperReadsQuery = useQuery({
-    queryKey: ['paperReads', user?.id],
-    queryFn: async () => {
-      const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-      const [{ data, error }, weekRes, totalRes] = await Promise.all([
-        supabase
-          .from('paper_reads')
-          .select('read_at, papers(id, title, school, subject, class, board, exam_type, year)')
-          .eq('user_id', user!.id)
-          .order('read_at', { ascending: false })
-          .limit(40),
-        supabase
-          .from('paper_reads')
-          .select('id', { count: 'exact', head: true })
-          .eq('user_id', user!.id)
-          .gte('read_at', weekAgo),
-        supabase
-          .from('paper_reads')
-          .select('id', { count: 'exact', head: true })
-          .eq('user_id', user!.id),
-      ]);
-      if (error) throw error;
-
-      const mapped: ReadPaper[] = (data ?? [])
-        .filter((row: any) => row.papers)
-        .map((row: any) => ({ read_at: row.read_at, paper: row.papers as PaperCardPaper }));
-      return { readPapers: mapped, readThisWeek: weekRes.count ?? 0, totalPapersRead: totalRes.count ?? 0 };
-    },
+    queryKey: myPaperReadsKey(user?.id),
+    queryFn: loadMyPaperReads,
     enabled: !!user,
+    staleTime: 5 * 60 * 1000,
   });
-  const readPapers = paperReadsQuery.data?.readPapers ?? [];
-  const papersLoading = paperReadsQuery.isPending;
-  const papersError = paperReadsQuery.isError;
-  const readThisWeek = paperReadsQuery.data?.readThisWeek ?? 0;
-  const totalPapersRead = paperReadsQuery.data?.totalPapersRead ?? 0;
+  const paperReads = paperReadsQuery.data ?? null;
+  const paperIndexQuery = useQuery({
+    queryKey: ['bank-index'],
+    staleTime: Infinity,
+    gcTime: Infinity,
+    queryFn: () => loadPaperIndex(),
+    enabled: !!paperReads && paperReads.recent.length > 0,
+  });
+  const readPapers = useMemo(
+    () => (paperReads && paperIndexQuery.data ? readPapersForCards(paperReads.recent, paperIndexQuery.data) : []),
+    [paperReads, paperIndexQuery.data],
+  );
+  const papersLoading =
+    paperReadsQuery.isPending || (!!paperReads && paperReads.recent.length > 0 && paperIndexQuery.isPending);
+  const papersError = (!paperReadsQuery.isPending && paperReads === null) || paperIndexQuery.isError;
+  const readThisWeek = paperReads?.week ?? 0;
+  const totalPapersRead = paperReads?.total ?? null;
 
   // ---------------------------------------------------------------- Header
   const userEmail = user?.email || profile?.email || '';
@@ -511,7 +504,7 @@ export default function Account() {
   // The account could not be read: say so with a retry, never the role chooser (site-wide audit B1).
   if (profileFailed) return <ProfileLoadFailed onRetry={retryProfile} />;
 
-  const counts: Record<TabKey, number> = {
+  const counts: Record<TabKey, number | null> = {
     saved: likedCount,
     contacted: contactedTeachers.length,
     papers: totalPapersRead,
@@ -570,13 +563,15 @@ export default function Account() {
                 }`}
               >
                 {tab.label}
-                <span
-                  className={`inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums ${
-                    selected ? 'bg-brand text-brand-foreground' : 'bg-card text-warm-secondary'
-                  }`}
-                >
-                  {counts[tab.key]}
-                </span>
+                {counts[tab.key] != null && (
+                  <span
+                    className={`inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums ${
+                      selected ? 'bg-brand text-brand-foreground' : 'bg-card text-warm-secondary'
+                    }`}
+                  >
+                    {counts[tab.key]}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -699,7 +694,12 @@ export default function Account() {
             {papersLoading ? (
               <ListLoading count={3} media={0} lines={2} />
             ) : papersError ? (
-              <ListError onRetry={() => paperReadsQuery.refetch()} />
+              <ListError
+                onRetry={() => {
+                  void paperReadsQuery.refetch();
+                  if (paperIndexQuery.isError) void paperIndexQuery.refetch();
+                }}
+              />
             ) : readPapers.length > 0 ? (
               <div className="flex flex-col gap-2.5">
                 {readPapers.map(({ paper, read_at }) => (

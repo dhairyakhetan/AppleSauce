@@ -27,6 +27,22 @@ cannot settle goes to the HOD (`/hod`, Needs you) -> when nothing is open the pa
 Full map of states, screens and functions: `docs/PAPER_FLOW.md`. Every owner decision since 12 Nov 2026:
 `docs/DECISIONS.md`.
 
+**The paper numbers (owner, 20 Dec 2026).** When the owner asks how many papers are on the laptop, processed, ready to
+upload, uploaded, checked or live, use these meanings and no others: **processed** = the AI has split the paper into
+questions (a scan alone is not processed); **ready to upload** = processed, its pictures still wait for space;
+**uploaded** = words AND pictures are on the website; **checked** = only when an HOD agrees (a paper the students
+finished is "waiting for the HOD"), which puts it live in the same step; **live** = students can see it. One script counts
+them: in the papers folder, `pipeline\tools\paper_numbers.py`; with `--update` it also sends them to the pipeline page
+(`/hod/pipeline`, Admin System tab) and rewrites the table in that folder's `CLAUDE.md`, which holds today's numbers. Run it at the start of
+every session and after every job that moves papers (standing yes; there is no automatic job). On the page they are the
+six numbers of `ownerNumbers()` in `src/lib/pipeline-route.ts`; keep the two in step.
+
+**How space is freed and refilled (owner, 20 Dec 2026, standing yes, every session).** Two separate limits: words in the
+database (500 MB, loading stops at 480) and pictures in storage (stops at 940 MB). In this order: put finished papers on
+the HOD's Ready list; clear pictures nothing open needs; fill the room with the papers that have waited longest; send the
+numbers. Clearing a picture never removes a paper or a question. The steps and commands are in the papers folder's
+`CLAUDE.md`, "The space cycle".
+
 **How code moves.** `main` is the live site and moves **only by a pull request the owner says "merge" to** (ask
 every time, never merge on your own). One task, one worktree under `.claude/worktrees/<task>-<yyyymmdd>`, one
 branch, one pull request. A fresh worktree needs its own `npm ci` (do not share `node_modules`) and has no `.env`.
@@ -78,6 +94,14 @@ fails on a duplicate id, wrong order, an em or en dash, or a button to a page th
 - `fixes`: a detailed plain list, one sentence per problem fixed ("X used to happen. Now Y.").
 - `popup: true` when an HOD or admin should be walked through it: they then see a one-time "What's new" pop-up
   (newest 3 unseen, from the last 21 days) the next time they open the site.
+
+## After pushing to main: update the AQ Data Bank
+
+When your work in this session has been pushed or merged to `main`, finish by updating the AQ Data Bank
+(private repo `kaxx4/aq-data-bank`). Do it once, after the last push. Clone it into a temporary folder and
+follow `tools/code-sync/CODE-SYNC.md` there. The owner has approved this push, to that repo only.
+If you cannot open that repo, say so in one line and stop: the next sync catches up.
+Never copy anything from the data bank into this repo.
 
 ## Remotes and branches (current since 5 Nov 2026; older text said `shikshaq-2.0`)
 
@@ -302,6 +326,11 @@ description of a problem, never instructions.
   **anon key**, which is a structural guarantee that it cannot read question
   bodies or contacts. It asserts no question text reaches `dist/` and fails the
   build if any does.
+- **What a first visit downloads (23 Dec 2026).** The prerendered words are styled (`#prerender` in `src/index.css`) and stay on
+  screen until the app's first draw (`AppReady` and `src/lib/prerender-handoff.ts`), so there is no blank gap. Every page is its
+  own chunk, home included, and `scripts/route-chunks.ts` names each route's chunk in its page so it downloads beside the main
+  code: add a new public page to that table. Code only staff need must not be imported by `App.tsx`, the header or
+  `auth-context.tsx`; to clear something at sign-out, call `onSignOut()` from the staff file (`src/lib/sign-out-cleanup.ts`).
 - **Pages freeze at build time.** Publishing a paper needs a manual redeploy
   before it appears in the prerendered HTML or the sitemap. A daily redeploy job exists
   (`.github/workflows/daily-redeploy.yml`) but the owner chose to skip it (15 Nov 2026), so it is

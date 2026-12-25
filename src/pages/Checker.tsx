@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Menu as MenuIcon } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -59,6 +59,8 @@ import {
 } from '@/lib/verifier-papers';
 import { BAR_WELL } from '@/lib/chart-styles';
 import type { OutboxState } from '@/lib/checker-outbox';
+import { PAPERS_STALE_MS, papersReader } from '@/lib/checker-papers-read';
+import { createDebouncer } from '@/lib/paper-review-realtime';
 
 /* My papers: the verifier's home (Kid Mode). Three views, chosen by the URL:
 
@@ -452,23 +454,46 @@ export function CheckerPage({
 
 /* ------------------------------------------------------------------ the list */
 
+/** How long the lists wait after the last answer was taken before they are read, and the longest they wait in a long run. */
+const WAITING_ACK_SETTLE_MS = 2000;
+const WAITING_ACK_SETTLE_MAX_MS = 8000;
+
 /** Answers kept on this device that have not reached the server yet, and answers the server refused while no checking
  *  screen was open. Rendering it also makes sure the outbox exists, so the waiting answers are sent from My papers too
  *  (audit CK-02, 27 Nov 2026: they used to go out only from a checking screen). */
 function WaitingAnswers({ api, scope, userId }: { api: CheckerApi; scope: string; userId?: string }) {
   const qc = useQueryClient();
   const [lost, setLost] = useState<string | null>(null);
+  // Several answers going out one after another are one change to the lists: they are read once, about 2 seconds after
+  // the last one is taken. Leaving the list with a read still waiting marks the lists out of date instead.
+  const settle = useMemo(
+    () =>
+      createDebouncer(() => {
+        void qc.invalidateQueries({ queryKey: ['checker-my-stats', scope] });
+        void qc.invalidateQueries({ queryKey: ['checker-my-paper-stats', scope] });
+        void qc.invalidateQueries({ queryKey: ['verifier-papers', scope] });
+        void qc.invalidateQueries({ queryKey: ['verifier-paper-questions', scope] });
+      }, WAITING_ACK_SETTLE_MS, WAITING_ACK_SETTLE_MAX_MS),
+    [qc, scope],
+  );
+  useEffect(
+    () => () => {
+      if (!settle.pending()) return;
+      settle.cancel();
+      // The two counters stay on screen after the list closes, so they are read now; the two lists are not on screen.
+      void qc.invalidateQueries({ queryKey: ['checker-my-stats', scope] });
+      void qc.invalidateQueries({ queryKey: ['checker-my-paper-stats', scope] });
+      void qc.invalidateQueries({ queryKey: ['verifier-papers', scope], refetchType: 'none' });
+      void qc.invalidateQueries({ queryKey: ['verifier-paper-questions', scope], refetchType: 'none' });
+    },
+    [settle, qc, scope],
+  );
   const { box, state } = useCheckerOutbox(
     api,
     scope,
     userId,
     {
-      onAck: () => {
-        void qc.invalidateQueries({ queryKey: ['checker-my-stats', scope] });
-        void qc.invalidateQueries({ queryKey: ['checker-my-paper-stats', scope] });
-        void qc.invalidateQueries({ queryKey: ['verifier-papers', scope] });
-        void qc.invalidateQueries({ queryKey: ['verifier-paper-questions', scope] });
-      },
+      onAck: () => settle.trigger(),
       onReject: (_entry, err) => setLost(checkerErrorAdvice(err).message),
     },
     { base: true },
@@ -547,12 +572,17 @@ function PaperList({
   onOpen: (id: string) => void;
   onStart: (id: string) => void;
 }) {
+  const qc = useQueryClient();
+  // The rows are drawn as soon as the list itself answers; the hints (waiting questions, who gave it out) fill in after.
+  // Read again after 30 seconds, not on every visit: an answer, Undo or an HOD action mark it out of date at once.
   const papersQuery = useQuery({
     queryKey: ['verifier-papers', scope],
-    queryFn: api.myPapers,
-    staleTime: 0,
-    refetchOnMount: 'always',
-    // After an HOD presses Auto assign all, coming back to this tab shows the new papers (audit CK-11, 27 Nov 2026).
+    queryFn: papersReader(api, qc, scope),
+    staleTime: PAPERS_STALE_MS,
+    // The app default is false, which would keep the counts from before the last checking visit.
+    refetchOnMount: true,
+    // After an HOD presses Auto assign all, coming back to this tab shows the new papers (audit CK-11, 27 Nov 2026):
+    // back after 30 seconds away it is read again.
     refetchOnWindowFocus: true,
   });
   const returnedQuery = useQuery({
@@ -1010,9 +1040,10 @@ function PaperOverview({
   /** Reopen a question that is marked Done so it can be edited again. */
   onEdit: (questionId: string) => void;
 }) {
-  // The app default is refetchOnMount: false, which showed the counts and the
-  // states from before the verifier's last session. Always ask again.
-  const papersQuery = useQuery({ queryKey: ['verifier-papers', scope], queryFn: api.myPapers, staleTime: 0, refetchOnMount: 'always' });
+  // The app default is refetchOnMount: false, which showed the counts and the states from before the verifier's last
+  // session. Read again when older than 30 seconds (or marked out of date by an answer).
+  const qc = useQueryClient();
+  const papersQuery = useQuery({ queryKey: ['verifier-papers', scope], queryFn: papersReader(api, qc, scope), staleTime: PAPERS_STALE_MS, refetchOnMount: true });
   const questionsQuery = useQuery({
     queryKey: ['verifier-paper-questions', scope, paperId],
     queryFn: () => api.paperQuestions(paperId),

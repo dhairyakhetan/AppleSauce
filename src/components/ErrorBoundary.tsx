@@ -160,7 +160,7 @@ export class ErrorBoundary extends Component<Props, State> {
           role="status"
           aria-live="polite"
           style={{
-            minHeight: '100vh',
+            minHeight: '100dvh',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -187,7 +187,7 @@ export class ErrorBoundary extends Component<Props, State> {
       <div
         role="alert"
         style={{
-          minHeight: '100vh',
+          minHeight: '100dvh',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',

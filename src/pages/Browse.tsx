@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo, useCallback, useRef, Fragment, type CSSProperties } from 'react';
-import { useSearchParams, Link, useNavigate, useLocation } from 'react-router-dom';
+import { useSearchParams, Link, useLocation } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
-import { useAuth } from '@/lib/auth-context';
+import { useRequireRole } from '@/hooks/use-require-role';
 import { SearchControl } from '@/components/SearchControl';
 import { recordSignal } from '@/lib/intent/signals';
 import { useIntent } from '@/lib/intent-context';
@@ -28,13 +28,14 @@ import { BentoStack, BentoPanel } from '@/components/layout/PageContainer';
 import { ListLoading, ListEmpty, ListOverFiltered, ListError, ListEnd } from '@/components/ui/list-states';
 import { useUpvotes } from '@/lib/upvotes-context';
 import { RegionNotice } from '@/components/RegionNotice';
-import { extractFiltersFromQuery, extractNameFromQuery } from '@/utils/searchKeywordExtractor';
+import { extractNameFromQuery } from '@/utils/searchKeywordExtractor';
 import { searchByName, searchByNameWithScores } from '@/utils/searchByName';
 import { filterShikshaqRecords } from '@/lib/teacher-facet-match';
 import { firstMatchingToken, tokenizeFacetField, subjectFilterSynonyms } from '@/lib/teacher-badge-match';
-import { getCache, setCache, CACHE_TTL, getTeachersListCacheKey, getShikshaqmineChunkCacheKey} from '@/utils/cache';
+import { BROWSE_COLUMNS, forgetBrowseList, loadBrowseList } from '@/lib/browse-list';
+import { getCache, setCache, CACHE_TTL, getShikshaqmineChunkCacheKey } from '@/utils/cache';
 import { getSubjectPalette } from '@/lib/subject-palette';
-import { deriveExperienceYears, pageAllTeachers, fetchShikshaqmineChunked } from '@/lib/teachers';
+import { deriveExperienceYears, fetchShikshaqmineChunked } from '@/lib/teachers';
 import { PaperSheetCard, type PaperSheetCardPaper } from '@/components/papers/paper-sheet-card';
 import { loadPaperIndex, hasYear } from '@/lib/question-bank';
 import { bankClassMatches } from '@/utils/romanNumerals';
@@ -48,6 +49,22 @@ import type { SubjectContent } from '@/content/subject-seo';
 import { generateSubjectPageSchemas, generateBoardPageSchemas, generateBrowsePageSchemas } from '@/utils/structuredDataGenerators';
 import { injectSchemas } from '@/utils/injectSchemas';
 import { reportLoadError } from '@/lib/load-error';
+import { applyServerPrefilters } from '@/lib/teacher-prefilter';
+import {
+  EMPTY_FILTERS,
+  filtersEqual,
+  filtersToParams,
+  leftoverQueryText,
+  mergeTextAndPicked,
+  parseFilterParams,
+  resolveTeacherRequest,
+  extractTextFilters,
+  textHasFilters,
+} from '@/lib/browse-filters';
+import { filterSubmittedPapers, subjectPromoCounts } from '@/lib/browse-papers';
+import { loadSubmittedPapersOrNone } from '@/lib/submitted-papers';
+import { loadApprovedReviewCount } from '@/lib/approved-review-count';
+import { createTtlCache } from '@/lib/ttl-cache';
 
 
 interface Teacher {
@@ -55,7 +72,6 @@ interface Teacher {
   name: string;
   slug: string;
   image_url: string | null;
-  bio: string | null;
   location: string | null;
   subjects: { name: string; slug: string } | null;
   subjects_from_shikshaq?: string | null;
@@ -127,56 +143,7 @@ interface BrowseProps {
 const SHIKSHAQ_COLUMNS =
   'Slug, Subjects, "Classes Taught for Backend", "Classes Taught", "School Boards Catered", "Class Size (Group/ Solo)", Area, "Mode of Teaching", "Place of Teaching", "Min Fees", "Max Fees", "Sir/Ma\'am?", "Years they started teaching"';
 
-// PostgREST's `.or()` filter-string syntax uses `,` to separate conditions and `%`/`_` as
-// ILIKE wildcards — strip them from user-supplied filter values so they can't break the
-// query string or widen a match in an unintended way.
-function escOrValue(v: string): string {
-  return v.replace(/[%_,()]/g, '');
-}
-
-function orIlike(column: string, values: string[]): string {
-  return values.map((v) => `${column}.ilike.%${escOrValue(v)}%`).join(',');
-}
-
-/**
- * Broad, deliberately over-inclusive server-side prefilter over Shikshaqmine: every
- * condition is a plain substring ILIKE, so it can't reproduce filterShikshaqRecords'
- * exact whole-token-boundary matching (e.g. "5" here would also match "15"). That's fine
- * — every row this returns is re-checked by filterShikshaqRecords client-side before
- * reaching the UI. What this must NEVER do is exclude a row filterShikshaqRecords would
- * have accepted, so each OR list mirrors (or widens) filterShikshaqRecords' synonym
- * handling for the two subject aliases that don't share a substring relationship
- * (Accountancy/Accounts, Social Studies/History & Civics/Geography — the Computer(s) and
- * Drawing variants are already covered because one is a substring of the other).
- */
-function applyServerPrefilters(query: any, f: FilterState) {
-  if (f.subjects.length > 0) {
-    const expanded = f.subjects.flatMap((s) => {
-      const lower = s.toLowerCase();
-      if (lower === 'accountancy') return [s, 'Accounts'];
-      if (lower === 'social studies') return [s, 'History & Civics', 'Geography'];
-      return [s];
-    });
-    query = query.or(orIlike('Subjects', expanded));
-  }
-  if (f.classes.length > 0) {
-    // Both the backend (token) and display (free-text) class columns can carry a match.
-    query = query.or([orIlike('Classes Taught for Backend', f.classes), orIlike('Classes Taught', f.classes)].join(','));
-  }
-  if (f.boards.length > 0) query = query.or(orIlike('School Boards Catered', f.boards));
-  if (f.classSize.length > 0) query = query.or(orIlike('Class Size (Group/ Solo)', f.classSize));
-  if (f.areas.length > 0) query = query.or(orIlike('Area', f.areas));
-  if (f.modeOfTeaching.length > 0) query = query.or(orIlike('Mode of Teaching', f.modeOfTeaching));
-  if (f.placeOfTeaching.length > 0) query = query.or(orIlike('Place of Teaching', f.placeOfTeaching));
-  // Fee-overlap prefilter, widened with "OR unset" on each side so teachers who only have
-  // one of Min/Max Fees populated (handled specially by filterShikshaqRecords) aren't lost.
-  if (f.maxFees != null) query = query.or(`Min Fees.lte.${f.maxFees},Min Fees.is.null`);
-  if (f.minFees != null) query = query.or(`Max Fees.gte.${f.minFees},Max Fees.is.null`);
-  // minExperience is NOT prefiltered: "Years they started teaching" is a free-text column
-  // and the exact arithmetic (currentYear - yearStarted) already runs cheaply client-side
-  // over the (now much smaller) candidate set, so pushing it server-side buys nothing.
-  return query;
-}
+// The `.or()` strings for the server prefilter live in lib/teacher-prefilter.ts (pure, tested).
 
 /* Every Shikshaqmine row, unfiltered — the pool the "Without {filter} · {n}"
    options are counted against.
@@ -219,6 +186,102 @@ function loadRelaxPool(): Promise<any[]> {
       });
   }
   return relaxPoolCache;
+}
+
+/* How long Browse keeps teacher data it has already read: the full list (in the
+   browser's storage, so a new tab or a reload can use it) and what each filter
+   combination returned (in memory). Five minutes, not the thirty the shared
+   cache defaults to: a teacher added, paused or edited shows up quickly. */
+const BROWSE_CACHE_MS = 5 * 60 * 1000;
+
+/** What a filter combination returned: the candidate rows and the teachers behind them. */
+interface PrefilterHit {
+  candidateRecords: any[];
+  teachersData: any[];
+  truncated: boolean;
+}
+const prefilterCache = createTtlCache<PrefilterHit>(BROWSE_CACHE_MS, 20);
+const prefiltersOnTheirWay = new Map<string, Promise<PrefilterHit>>();
+const SHIKSHAQ_PREFILTER_LIMIT = 1500;
+
+/** The teachers for a set of filters. Asks Shikshaqmine FIRST, with a broad filter the database applies
+ *  (applyServerPrefilters), so a filter change never reads every teacher's details. The cards of the teachers that
+ *  survive come from the kept list of all teachers, asked for at the same moment: one wait instead of two. A teacher
+ *  that list does not have (listed in the last few minutes, or the list did not load) is asked for by name. */
+async function readFiltered(filters: FilterState): Promise<PrefilterHit> {
+  const everyTeacher = loadBrowseList().then((list) => list.rows).catch(() => [] as any[]);
+  const ask = (withPaused: boolean) =>
+    applyServerPrefilters(
+      supabase.from('Shikshaqmine').select(SHIKSHAQ_COLUMNS + (withPaused ? ', is_paused' : '')) as any,
+      filters,
+    ).limit(SHIKSHAQ_PREFILTER_LIMIT);
+
+  let res = await ask(true);
+  if (res.error) {
+    // is_paused may not exist in this environment: fail soft and retry without it rather than losing the whole
+    // filtered result set over one column.
+    if (import.meta.env.DEV) {
+      console.warn('Shikshaqmine prefilter (with is_paused) failed, retrying without it:', res.error.message);
+    }
+    res = await ask(false);
+  }
+  if (res.error) throw res.error; // shown as "could not load", never as "no teachers"
+  const candidateRecords: any[] = res.data || [];
+
+  // The database filter is deliberately over-inclusive (plain substring ILIKE): the real predicate restores exact
+  // token-boundary semantics before this reaches the UI or EmptyResults.
+  const slugs = [
+    ...new Set(
+      filterShikshaqRecords(candidateRecords, filters)
+        .filter((r: any) => r.Slug && !r.is_paused)
+        .map((r: any) => r.Slug as string),
+    ),
+  ];
+  const kept = new Map<string, any>((await everyTeacher).map((t) => [t.slug, t]));
+  const missing = slugs.filter((slug) => !kept.has(slug));
+  const chunks: string[][] = [];
+  for (let i = 0; i < missing.length; i += 200) chunks.push(missing.slice(i, i + 200));
+  const results = await Promise.all(
+    chunks.map((chunk) => supabase.from('teachers_list').select(BROWSE_COLUMNS).in('slug', chunk)),
+  );
+  const failedChunk = results.find((r) => r.error);
+  if (failedChunk?.error) throw failedChunk.error;
+
+  return {
+    candidateRecords,
+    teachersData: [
+      ...slugs.flatMap((slug) => kept.get(slug) ?? []),
+      ...results.flatMap((r) => (r.data as any[]) || []),
+    ],
+    truncated: candidateRecords.length >= SHIKSHAQ_PREFILTER_LIMIT,
+  };
+}
+
+/** Asked again for the same filters within a few minutes (a filter tapped on, off and on again): answered from memory.
+ *  Asked while the same question is on its way: waits for that one. Pull to refresh empties the memory. */
+function loadFiltered(key: string, filters: FilterState): Promise<PrefilterHit> {
+  const hit = prefilterCache.get(key);
+  if (hit) return Promise.resolve(hit);
+  let asked = prefiltersOnTheirWay.get(key);
+  if (!asked) {
+    asked = readFiltered(filters)
+      .then((found) => {
+        prefilterCache.set(key, found);
+        return found;
+      })
+      .finally(() => prefiltersOnTheirWay.delete(key));
+    prefiltersOnTheirWay.set(key, asked);
+  }
+  return asked;
+}
+
+/** The teachers this address opens with, asked for just before the page is drawn (lib/first-page.ts). */
+// eslint-disable-next-line react-refresh/only-export-components
+export function firstReads(search: string): void {
+  const req = resolveTeacherRequest(new URLSearchParams(search), []);
+  if (req.waitingForSubjects) return;
+  const asked = req.hasEffective && !req.isNameSearch ? loadFiltered(req.key, req.effective) : loadBrowseList();
+  asked.catch(() => {}); // the page asks again, and says so if it fails
 }
 
 /**
@@ -270,64 +333,37 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
   // Retrying just bumps this counter, which the fetch effect below depends on.
   const [fetchError, setFetchError] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
-  const { user, loading: authLoading, profile: userProfile, profileLoading } = useAuth();
-  const navigate = useNavigate();
   const location = useLocation();
   const returnToBrowseUrl = location.pathname + location.search;
 
-  // Redirect using centralized profile from auth context instead of an extra fetch
-  useEffect(() => {
-    if (authLoading || profileLoading) return;
-    if (!user) return;
-
-    if (!userProfile || !userProfile.role) {
-      navigate('/select-role', { replace: true });
-      return;
-    }
-    if (userProfile.role === 'teacher' && userProfile.terms_agreement !== true) {
-      navigate('/teacher-terms-agreement', { replace: true });
-    }
-  }, [user, authLoading, userProfile, profileLoading, navigate]);
+  // The shared guard. This page used to carry its own copy, which had missed the
+  // "could not read the account" fix and sent a teacher on a bad connection to the role picker.
+  useRequireRole();
   
-  // Helper function to parse array from URL params
-  const parseArrayParam = (param: string | null): string[] => {
-    if (!param) return [];
-    return param.split(',').filter(Boolean);
-  };
-
-  // Helper function to serialize array to URL param
-  const serializeArrayParam = (arr: string[]): string | null => {
-    return arr.length > 0 ? arr.join(',') : null;
-  };
-
   // Initialize filters from URL params
   /* Upvote counts come from UpvotesProvider, which already fetches the whole
      teacher_upvote_stats view once and caches it. This page used to refetch the
      same view on every mount with `.in('teacher_id', [147 ids])` — a ~7KB URL
      that tripped a CORS preflight, so a warm navigation back to Browse paid an
      OPTIONS plus a GET for data the app was already holding. */
-  const { upvoteCounts } = useUpvotes();
+  const { upvoteCounts, countsFailed } = useUpvotes() as { upvoteCounts: Map<string, number>; countsFailed?: boolean };
   const upvoteCountsRef = useRef(upvoteCounts);
   upvoteCountsRef.current = upvoteCounts;
 
-  const [filters, setFilters] = useState<FilterState>(() => {
-    const minFeesParam = searchParams.get('filter_minFees');
-    const maxFeesParam = searchParams.get('filter_maxFees');
-    return {
-      subjects: parseArrayParam(searchParams.get('filter_subjects')),
-      classes: parseArrayParam(searchParams.get('filter_classes')),
-      boards: parseArrayParam(searchParams.get('filter_boards')),
-      classSize: parseArrayParam(searchParams.get('filter_classSize')),
-      areas: parseArrayParam(searchParams.get('filter_areas')),
-      modeOfTeaching: parseArrayParam(searchParams.get('filter_modeOfTeaching')),
-      placeOfTeaching: parseArrayParam(searchParams.get('filter_placeOfTeaching')),
-      minFees: minFeesParam ? parseInt(minFeesParam) : null,
-      maxFees: maxFeesParam ? parseInt(maxFeesParam) : null,
-      minExperience: searchParams.get('filter_experience') || null,
-      schools: parseArrayParam(searchParams.get('filter_schools')),
-      examTypes: parseArrayParam(searchParams.get('filter_examTypes')),
-    };
-  });
+  const [filters, setFiltersState] = useState<FilterState>(() => parseFilterParams(searchParams));
+  /* Every change a PERSON makes to a filter (a chip, the sheet, the rail) goes through here, so the
+     address effect below can tell it from an automatic one: a person's change adds a Back step, an
+     automatic one (the address catching up with the page, a subject page writing its own filter)
+     replaces the current step. `bakeTextRef` carries the other thing a person's change means: if the
+     search text had supplied filters, they are written into the address as real filters and the
+     text keeps only its leftover words, so removing a chip that came from the text really removes it. */
+  const userChangeRef = useRef(false);
+  const bakeTextRef = useRef(false);
+  const setFilters = useCallback((next: FilterState) => {
+    userChangeRef.current = true;
+    bakeTextRef.current = true;
+    setFiltersState(next);
+  }, []);
   const [displayedTeachers, setDisplayedTeachers] = useState<Teacher[]>([]);
 
   /* The mobile and desktop card blocks below each independently re-derived
@@ -344,15 +380,18 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
   // In-place Teachers/Past-papers toggle — no navigation, same URL, this
   // page's own filter state reused for both. See handleSearchModeChange.
   const [viewMode, setViewMode] = useState<'teachers' | 'papers'>('teachers');
-  const [papers, setPapers] = useState<PaperSheetCardPaper[]>([]);
-  const [papersTotal, setPapersTotal] = useState(0);
-  const [papersPage, setPapersPage] = useState(0);
+  /* Every match is already in memory (the bank index loads whole), so "more" is
+     a longer slice, not another request. The old next-page request asked only the
+     empty `papers` table, so this list stopped at 24 of 687 with no word why. */
+  const [matchedPapers, setMatchedPapers] = useState<PaperSheetCardPaper[]>([]);
+  const [papersShown, setPapersShown] = useState(0);
   const [papersLoading, setPapersLoading] = useState(false);
-  const [papersLoadingMore, setPapersLoadingMore] = useState(false);
   const [papersLoadError, setPapersLoadError] = useState(false);
   const bankPapersRef = useRef<PaperSheetCardPaper[] | null>(null);
   const [papersRetryToken, setPapersRetryToken] = useState(0);
   const PAPERS_PAGE_SIZE = 24;
+  const papers = useMemo(() => matchedPapers.slice(0, papersShown), [matchedPapers, papersShown]);
+  const papersTotal = matchedPapers.length;
 
   useEffect(() => {
     if (viewMode !== 'papers') return;
@@ -376,6 +415,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
           exam_type: b.exam,
           year: hasYear(b.year) ? Number(String(b.year).slice(0, 4)) : 0,
           file_url: null,
+          questionCount: b.questionCount,
           needsReview: b.needsReview,
         };
       });
@@ -386,14 +426,13 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
     async function fetchPapers() {
       setPapersLoading(true);
       setPapersLoadError(false);
-      setPapersPage(0);
       try {
         const bank = await loadBankOnce();
         const eq = (want: string[], value: string) =>
           want.length === 0 || want.some((w) => w.toLowerCase() === value.toLowerCase());
         // bank_papers.cls stores numeric classes as Roman numerals ("X"), while
-        // filters.classes is Arabic ("10") -- see bankClassMatches. The 18-row
-        // `papers` table query below is untouched: its `class` column is
+        // filters.classes is Arabic ("10") -- see bankClassMatches. The submitted
+        // `papers` list is filtered separately below: its `class` column is
         // already Arabic-numeral native.
         const eqClass = (want: string[], value: string) =>
           want.length === 0 || want.some((w) => bankClassMatches(w, value));
@@ -413,30 +452,20 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
           eqSubject(filters.subjects, p.subject) && eqClass(filters.classes, p.class) && eq(filters.boards, p.board)
           && eq(rawSchoolFilters, p.school) && eq(filters.examTypes, p.exam_type));
 
-        let query = supabase
-          .from('papers')
-          .select('id,title,school,subject,class,board,exam_type,year', { count: 'exact' })
-          .eq('is_published', true);
-        if (filters.subjects.length > 1) query = query.in('subject', filters.subjects);
-        else if (filters.subjects.length === 1) query = query.eq('subject', filters.subjects[0]);
-        if (filters.classes.length > 1) query = query.in('class', filters.classes);
-        else if (filters.classes.length === 1) query = query.eq('class', filters.classes[0]);
-        if (filters.boards.length > 1) query = query.in('board', filters.boards);
-        else if (filters.boards.length === 1) query = query.eq('board', filters.boards[0]);
-        if (rawSchoolFilters.length > 1) query = query.in('school', rawSchoolFilters);
-        else if (rawSchoolFilters.length === 1) query = query.eq('school', rawSchoolFilters[0]);
-        if (filters.examTypes.length > 1) query = query.in('exam_type', filters.examTypes);
-        else if (filters.examTypes.length === 1) query = query.eq('exam_type', filters.examTypes[0]);
-        const { data, error, count } = await query
-          .order('year', { ascending: false })
-          .order('school', { ascending: true })
-          .range(0, PAPERS_PAGE_SIZE - 1);
-        if (error) throw error;
+        /* The submitted-paper list is one shared read, filtered here with the same meaning the
+           database query had (equals, any of the picked values). A failed read leaves it empty
+           rather than hiding the library papers, which are the bulk of this list. */
+        const submitted = filterSubmittedPapers(await loadSubmittedPapersOrNone(), {
+          subjects: filters.subjects,
+          classes: filters.classes,
+          boards: filters.boards,
+          schools: rawSchoolFilters,
+          examTypes: filters.examTypes,
+        });
         if (cancelled) return;
 
-        const merged = [...bankMatches, ...((data as PaperSheetCardPaper[]) ?? [])];
-        setPapers(merged.slice(0, PAPERS_PAGE_SIZE));
-        setPapersTotal((count ?? 0) + bankMatches.length);
+        setMatchedPapers([...bankMatches, ...submitted]);
+        setPapersShown(PAPERS_PAGE_SIZE);
       } catch {
         if (!cancelled) setPapersLoadError(true);
       } finally {
@@ -449,49 +478,11 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewMode, filters.subjects.join(','), filters.classes.join(','), filters.boards.join(','), filters.schools.join(','), filters.examTypes.join(','), papersRetryToken]);
 
-  // Was inline in the "Load more" button's onClick — pulled out so the
-  // infinite-scroll sentinel below can call the exact same function a click
-  // used to.
-  const loadMorePapers = useCallback(async () => {
-    setPapersLoadingMore(true);
-    try {
-      const nextPage = papersPage + 1;
-      const from = nextPage * PAPERS_PAGE_SIZE;
-      let query = supabase
-        .from('papers')
-        .select('id,title,school,subject,class,board,exam_type,year')
-        .eq('is_published', true);
-      if (filters.subjects.length > 1) query = query.in('subject', filters.subjects);
-      else if (filters.subjects.length === 1) query = query.eq('subject', filters.subjects[0]);
-      if (filters.classes.length > 1) query = query.in('class', filters.classes);
-      else if (filters.classes.length === 1) query = query.eq('class', filters.classes[0]);
-      if (filters.boards.length > 1) query = query.in('board', filters.boards);
-      else if (filters.boards.length === 1) query = query.eq('board', filters.boards[0]);
-      // The same school and exam type filters as page 1 (fetchPapers above), or page 2 onward shows excluded papers.
-      const rawSchoolFilters = filters.schools.flatMap((label) => rawSchoolsFor(label));
-      if (rawSchoolFilters.length > 1) query = query.in('school', rawSchoolFilters);
-      else if (rawSchoolFilters.length === 1) query = query.eq('school', rawSchoolFilters[0]);
-      if (filters.examTypes.length > 1) query = query.in('exam_type', filters.examTypes);
-      else if (filters.examTypes.length === 1) query = query.eq('exam_type', filters.examTypes[0]);
-      const { data, error } = await query
-        .order('year', { ascending: false })
-        .order('school', { ascending: true })
-        .range(from - (bankPapersRef.current?.length ?? 0), from - (bankPapersRef.current?.length ?? 0) + PAPERS_PAGE_SIZE - 1);
-      if (error) throw error;
-      setPapers((prev) => [...prev, ...((data as PaperSheetCardPaper[]) ?? [])]);
-      setPapersPage(nextPage);
-    } catch {
-      // Leave existing results in place; the sentinel fires again on the
-      // next scroll-into-view rather than needing a click to retry.
-    } finally {
-      setPapersLoadingMore(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [papersPage, filters.subjects.join(','), filters.classes.join(','), filters.boards.join(','), filters.schools.join(','), filters.examTypes.join(',')]);
+  const loadMorePapers = useCallback(() => setPapersShown((n) => n + PAPERS_PAGE_SIZE), []);
 
   const papersInfiniteScrollRef = useInfiniteScroll({
     hasMore: papers.length < papersTotal,
-    loading: papersLoadingMore,
+    loading: papersLoading,
     onLoadMore: loadMorePapers,
   });
 
@@ -552,13 +543,17 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
   const loadingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   // Ref to debounce filter-driven refetches
   const fetchDebounceRef = useRef<NodeJS.Timeout | null>(null);
+  /** True until this page has asked for its first list. */
+  const firstListRef = useRef(true);
   // Monotonically increasing id guarding against out-of-order fetch responses: typing quickly
   // can fire overlapping requests, and without this the LAST TO RESOLVE (not the last issued)
   // would win and overwrite newer results with a stale response.
   const fetchIdRef = useRef(0);
-  // Whether the base teachers_list fetch hit the pagination safety cap (see MAX_TEACHER_PAGES
+  // Whether the base teachers_list fetch hit the pagination safety cap (see MAX_PAGES in lib/browse-list.ts
   // below) and some teachers are therefore not represented in this result set.
   const [resultsTruncated, setResultsTruncated] = useState(false);
+  // True when some teachers' details did not load (their rows are missing from the answer).
+  const [partialLoad, setPartialLoad] = useState(false);
   // Snapshot of the Shikshaqmine records + effective filters behind the most recent
   // fetch, so the EmptyResults "relax a filter" options can be computed with real
   // counts (components/EmptyResults.md) without a second Supabase round trip.
@@ -637,16 +632,15 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
   const { data: siteCounts } = useSiteCounts();
   useChromeConfig({ preFooter: 'B2', preFooterCounts: { teachers: siteCounts?.teachers ?? undefined, reviews: reviewsCount } });
 
+  /* One shared read (kept five minutes) from the public reviews view. A failure draws no
+     reviews line, never a zero. */
   useEffect(() => {
     let cancelled = false;
-    supabase
-      .from('teacher_comments')
-      .select('id', { count: 'exact', head: true })
-      .eq('approved', true)
-      .then(({ count, error }) => {
-        if (cancelled || error || count == null) return;
-        setReviewsCount(count);
-      });
+    loadApprovedReviewCount()
+      .then((count) => {
+        if (!cancelled) setReviewsCount(count);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -674,27 +668,12 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
        to another is how a promo ends up understating by 98%.
 
        Subject is matched through the vocabulary map, so the site's "Maths"
-       finds bank rows whose subject is "Mathematics". */
-    Promise.all([
-      supabase
-        .from('papers')
-        .select('school')
-        .eq('is_published', true)
-        .ilike('subject', `%${pageContext.label}%`),
-      loadPaperIndex().catch(() => []),
-    ]).then(([pdfRes, bankRows]) => {
+       finds bank rows whose subject is "Mathematics". Only papers a reader can
+       open count (not "Coming soon"), so this agrees with the library's totals. */
+    Promise.all([loadSubmittedPapersOrNone(), loadPaperIndex().catch(() => [])]).then(([submitted, bankRows]) => {
       if (cancelled) return;
-      const label = pageContext.label;
-      const pdf = pdfRes.error ? [] : (pdfRes.data ?? []);
-      const bank = (bankRows as { subject: string; school: string; hasSchool: boolean }[])
-        .filter((b) => bankSubjectMatches(label, b.subject));
-      const count = pdf.length + bank.length;
-      if (count === 0) return; // never a zero, never a fabricated stat
-      const schools = new Set<string>([
-        ...pdf.map((p) => p.school).filter(Boolean),
-        ...bank.filter((b) => b.hasSchool).map((b) => b.school),
-      ]);
-      setSubjectPapers({ count, schools: schools.size });
+      // Counts what a reader can open: papers still marked "Coming soon" are left out, as everywhere else.
+      setSubjectPapers(subjectPromoCounts(pageContext.label, submitted, bankRows));
     });
     return () => {
       cancelled = true;
@@ -734,8 +713,11 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
   }, [manageSeo, seo, loading, teachers.length]);
 
   const [subjectsRetry, setSubjectsRetry] = useState(0);
+  // True once the subject list failed to load. A `?subject=` address cannot be named without it.
+  const [subjectsFailed, setSubjectsFailed] = useState(false);
   useEffect(() => {
     async function fetchSubjects() {
+      setSubjectsFailed(false);
       // Check cache first
       const cacheKey = 'subjects';
       const cached = getCache<Subject[]>(cacheKey);
@@ -750,6 +732,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
         .order('name');
 
       if (error) {
+        setSubjectsFailed(true);
         reportLoadError('browse.subjects', error, { what: 'the subject filter', retry: () => setSubjectsRetry((n) => n + 1) });
         return;
       }
@@ -785,110 +768,46 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
     // Clean up expired cache on mount
   }, [subjectsRetry]);
 
-  // Sync selectedSubject with URL parameter when it changes
+  // Sync selectedSubject and selectedClass with the address when it changes (Back and Forward included)
   useEffect(() => {
-    const subjectFromUrl = searchParams.get('subject') || '';
-    setSelectedSubject(subjectFromUrl);
+    setSelectedSubject(searchParams.get('subject') || '');
+    setSelectedClass(searchParams.get('class') || '');
   }, [searchParams]);
 
-  // Update URL when filters change (but not when URL changes filters)
+  /* Filters to address. Runs only when the FILTERS changed: when it is the address that changed
+     (Back, Forward, a new search) the effect after the intent one brings the filters in line, and
+     writing the old filters back here would undo the move.
+
+     A change a person made adds one Back step; anything automatic replaces the current step. Fee
+     boxes change on every keystroke, so a second person-made change within a couple of seconds
+     of the last one replaces that step too: one burst, one Back step. */
+  const prevFiltersRef = useRef(filters);
+  const lastPushAtRef = useRef(0);
   useEffect(() => {
+    if (prevFiltersRef.current === filters) return;
     // Skip if we're in the middle of syncing from URL
     if (isUpdatingUrlRef.current) {
       return;
     }
+    prevFiltersRef.current = filters;
+    const byPerson = userChangeRef.current;
+    const bakeText = bakeTextRef.current;
+    userChangeRef.current = false;
+    bakeTextRef.current = false;
 
-    const newParams = new URLSearchParams(searchParams);
-    
-    // Update filter params - ensure ALL filters are synced to URL
-    const subjectsParam = serializeArrayParam(filters.subjects);
-    if (subjectsParam) {
-      newParams.set('filter_subjects', subjectsParam);
-    } else {
-      newParams.delete('filter_subjects');
-    }
+    const newParams = filtersToParams(searchParams, filters);
 
-    const classesParam = serializeArrayParam(filters.classes);
-    if (classesParam) {
-      newParams.set('filter_classes', classesParam);
-    } else {
-      newParams.delete('filter_classes');
-    }
-
-    const boardsParam = serializeArrayParam(filters.boards);
-    if (boardsParam) {
-      newParams.set('filter_boards', boardsParam);
-    } else {
-      newParams.delete('filter_boards');
-    }
-
-    const classSizeParam = serializeArrayParam(filters.classSize);
-    if (classSizeParam) {
-      newParams.set('filter_classSize', classSizeParam);
-    } else {
-      newParams.delete('filter_classSize');
-    }
-
-    const areasParam = serializeArrayParam(filters.areas);
-    if (areasParam) {
-      newParams.set('filter_areas', areasParam);
-    } else {
-      newParams.delete('filter_areas');
-    }
-
-    const modeParam = serializeArrayParam(filters.modeOfTeaching);
-    if (modeParam) {
-      newParams.set('filter_modeOfTeaching', modeParam);
-    } else {
-      newParams.delete('filter_modeOfTeaching');
-    }
-
-    const placeParam = serializeArrayParam(filters.placeOfTeaching);
-    if (placeParam) {
-      newParams.set('filter_placeOfTeaching', placeParam);
-    } else {
-      newParams.delete('filter_placeOfTeaching');
-    }
-
-    // Handle fees filters
-    if (filters.minFees != null) {
-      newParams.set('filter_minFees', filters.minFees.toString());
-    } else {
-      newParams.delete('filter_minFees');
-    }
-
-    if (filters.maxFees != null) {
-      newParams.set('filter_maxFees', filters.maxFees.toString());
-    } else {
-      newParams.delete('filter_maxFees');
-    }
-
-    if (filters.minExperience != null) {
-      newParams.set('filter_experience', filters.minExperience);
-    } else {
-      newParams.delete('filter_experience');
-    }
-
-    /* Papers-mode facets. These were READ from the URL in three places and
-       written back in none, which loses a selection rather than merely
-       omitting it: newParams starts as a copy of the current URL, so an
-       existing filter_schools was carried along, but an UPDATED one never
-       reached the URL. The URL therefore kept the stale value, and the
-       URL-to-filters effect below rebuilds state from the URL on the next
-       params change — writing the stale selection back over the new one.
-       The reader's choice reverted on a later, unrelated interaction. */
-    const schoolsParam = serializeArrayParam(filters.schools);
-    if (schoolsParam) {
-      newParams.set('filter_schools', schoolsParam);
-    } else {
-      newParams.delete('filter_schools');
-    }
-
-    const examTypesParam = serializeArrayParam(filters.examTypes);
-    if (examTypesParam) {
-      newParams.set('filter_examTypes', examTypesParam);
-    } else {
-      newParams.delete('filter_examTypes');
+    /* If the search text had supplied filters, a person's change turns them into real filters in
+       the address and the text keeps only its leftover words. Otherwise the text would hand a
+       removed chip straight back. */
+    const q = searchParams.get('q');
+    if (byPerson && bakeText && q) {
+      const fromText = extractTextFilters(q, subjects);
+      if (textHasFilters(fromText)) {
+        const rest = leftoverQueryText(q, fromText, subjects);
+        if (rest) newParams.set('q', rest);
+        else newParams.delete('q');
+      }
     }
 
     // Only update URL if params actually changed (avoid infinite loop)
@@ -896,13 +815,16 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
     const newParamsStr = newParams.toString();
     if (currentParams !== newParamsStr) {
       isUpdatingUrlRef.current = true;
-      setSearchParams(newParams, { replace: true });
+      const now = Date.now();
+      const addStep = byPerson && now - lastPushAtRef.current > 2000;
+      if (byPerson) lastPushAtRef.current = now;
+      setSearchParams(newParams, { replace: !addStep });
       // Reset flag after a short delay to allow URL update to complete
       setTimeout(() => {
         isUpdatingUrlRef.current = false;
       }, 0);
     }
-  }, [filters, searchParams, setSearchParams]);
+  }, [filters, searchParams, setSearchParams, subjects]);
 
   const { intent } = useIntent();
 
@@ -992,97 +914,69 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
     });
   }, [filters, pageContext?.label, viewMode]);
 
-  // Extract filters from search query and merge with URL filters
+  // Address to filters: what the search text says and what the person picked, together.
   useEffect(() => {
     // Skip if we just updated the URL ourselves
     if (isUpdatingUrlRef.current) {
       return;
     }
 
-    const minFeesParam = searchParams.get('filter_minFees');
-    const maxFeesParam = searchParams.get('filter_maxFees');
-    const urlFilters = {
-      subjects: parseArrayParam(searchParams.get('filter_subjects')),
-      classes: parseArrayParam(searchParams.get('filter_classes')),
-      boards: parseArrayParam(searchParams.get('filter_boards')),
-      classSize: parseArrayParam(searchParams.get('filter_classSize')),
-      areas: parseArrayParam(searchParams.get('filter_areas')),
-      modeOfTeaching: parseArrayParam(searchParams.get('filter_modeOfTeaching')),
-      placeOfTeaching: parseArrayParam(searchParams.get('filter_placeOfTeaching')),
-      minFees: minFeesParam ? parseInt(minFeesParam) : null,
-      maxFees: maxFeesParam ? parseInt(maxFeesParam) : null,
-      minExperience: searchParams.get('filter_experience') || null,
-      schools: parseArrayParam(searchParams.get('filter_schools')),
-      examTypes: parseArrayParam(searchParams.get('filter_examTypes')),
-    };
-
-    // Extract filters from search query (q parameter)
+    /* Per group: if the person picked something there, theirs stand; otherwise the text's. The
+       same rule the fetch below uses (mergeTextAndPicked), so the chips always show what the
+       results were really filtered by. */
     const searchQuery = searchParams.get('q');
-    let extractedFilters: Partial<FilterState> = {};
-    if (searchQuery && searchQuery.trim().length >= 2) {
-      extractedFilters = extractFiltersFromQuery(searchQuery, subjects);
+    const urlFilters = parseFilterParams(searchParams);
+    const mergedFilters = searchQuery
+      ? mergeTextAndPicked(extractTextFilters(searchQuery, subjects), urlFilters)
+      : urlFilters;
+
+    // Only update if filters actually differ (prevent unnecessary updates), whatever order the values are in
+    if (!filtersEqual(mergedFilters, filters)) {
+      // Update filters - the URL sync effect above then writes any the text supplied into the address.
+      // Not setFilters: this is the address catching up, not a person's change.
+      setFiltersState(mergedFilters);
     }
+  }, [searchParams, subjects]); // Don't include filters to prevent loops - only run when searchParams (or the subject list the text is read against) change
 
-    // If there's a search query, use ONLY the extracted filters (clear previous search filters)
-    // If no search query, use URL filters (from filter panel selections)
-    // Always create new arrays to ensure React detects the change
-    const mergedFilters: FilterState = {
-      subjects: searchQuery ? [...(extractedFilters.subjects || [])] : [...urlFilters.subjects],
-      classes: searchQuery ? [...(extractedFilters.classes || [])] : [...urlFilters.classes],
-      boards: searchQuery ? [...(extractedFilters.boards || [])] : [...urlFilters.boards],
-      classSize: searchQuery ? [...(extractedFilters.classSize || [])] : [...urlFilters.classSize],
-      areas: searchQuery ? [...(extractedFilters.areas || [])] : [...urlFilters.areas],
-      modeOfTeaching: searchQuery ? [...(extractedFilters.modeOfTeaching || [])] : [...urlFilters.modeOfTeaching],
-      placeOfTeaching: searchQuery ? [...(extractedFilters.placeOfTeaching || [])] : [...urlFilters.placeOfTeaching],
-      minFees: searchQuery ? (extractedFilters.minFees ?? null) : urlFilters.minFees,
-      maxFees: searchQuery ? (extractedFilters.maxFees ?? null) : urlFilters.maxFees,
-      minExperience: searchQuery ? (extractedFilters.minExperience ?? null) : urlFilters.minExperience,
-      schools: searchQuery ? [...(extractedFilters.schools || [])] : [...urlFilters.schools],
-      examTypes: searchQuery ? [...(extractedFilters.examTypes || [])] : [...urlFilters.examTypes],
-    };
-
-    // Only update if filters actually differ (prevent unnecessary updates)
-    // Sort arrays before comparing to handle order differences
-    const filtersChanged = 
-      JSON.stringify([...mergedFilters.subjects].sort()) !== JSON.stringify([...filters.subjects].sort()) ||
-      JSON.stringify([...mergedFilters.classes].sort()) !== JSON.stringify([...filters.classes].sort()) ||
-      JSON.stringify([...mergedFilters.boards].sort()) !== JSON.stringify([...filters.boards].sort()) ||
-      JSON.stringify([...mergedFilters.classSize].sort()) !== JSON.stringify([...filters.classSize].sort()) ||
-      JSON.stringify([...mergedFilters.areas].sort()) !== JSON.stringify([...filters.areas].sort()) ||
-      JSON.stringify([...mergedFilters.modeOfTeaching].sort()) !== JSON.stringify([...filters.modeOfTeaching].sort()) ||
-      JSON.stringify([...mergedFilters.placeOfTeaching].sort()) !== JSON.stringify([...filters.placeOfTeaching].sort()) ||
-      mergedFilters.minFees !== filters.minFees ||
-      mergedFilters.maxFees !== filters.maxFees ||
-      mergedFilters.minExperience !== filters.minExperience;
-
-    if (filtersChanged) {
-      // Update filters - the URL sync effect will handle updating the URL
-      // Don't block URL sync - let it run normally to update the URL with all filters
-      setFilters(mergedFilters);
-    }
-  }, [searchParams]); // Don't include filters to prevent loops - only run when searchParams change
+  /* The request the page is fetching right now (its normalised key), so the same request arriving
+     a second time is recognised and left alone. The subject page writes its own filter into the
+     address and the subject list lands a moment later: both used to look like "new filters" and
+     each ran the whole teacher fetch again, about 268 kB a time. */
+  const inFlightKeyRef = useRef<string | null>(null);
+  // The sort now in the address, read when a fetch lands (a sort change must not be lost to a fetch that was already running).
+  const sortParamRef = useRef('upvotes');
 
   useEffect(() => {
+    // What will really be asked, worked out once from the address and the subject list. Two
+    // addresses that ask the same thing give the same key, whatever order or spelling they use.
+    const req = resolveTeacherRequest(searchParams, subjects);
+    const requestKey = `${req.key}|${retryToken}`;
+    const sortParam = searchParams.get('sort') || 'upvotes';
+    sortParamRef.current = sortParam;
+
+    // A `?subject=` address needs the subject list to be named. If the list failed there is nothing
+    // to wait for: say so, with a Retry, rather than sit on a skeleton.
+    if (req.waitingForSubjects) {
+      if (subjectsFailed) {
+        setFetchError(true);
+        setLoading(false);
+      }
+      return;
+    }
+
+    // Already on its way for exactly this: nothing to start (and nothing to cancel).
+    if (inFlightKeyRef.current === requestKey) return;
+
     async function fetchTeachers() {
       // Claim this fetch's id so we can tell, when it resolves, whether a newer fetch
       // (triggered by the user changing the query/filters again) has since superseded it.
       const myFetchId = ++fetchIdRef.current;
       const isStale = () => fetchIdRef.current !== myFetchId;
 
-      // Don't fetch if subjects haven't loaded yet (needed for subject filtering)
-      if (subjects.length === 0 && searchParams.get('subject')) {
-        return;
-      }
-
-      const sortParam = searchParams.get('sort') || 'upvotes';
-      const nonSortParams = new URLSearchParams(searchParams);
-      nonSortParams.delete('sort');
-      const nonSortKey = nonSortParams.toString();
-
       // If ONLY the sort control changed, re-order the already-fetched result set from
       // cache instead of re-running the whole query — the sort applies to the full result
       // set either way, so there's nothing new to fetch.
-      if (lastFetchKeyRef.current === nonSortKey && lastEnrichedRef.current) {
+      if (lastFetchKeyRef.current === requestKey && lastEnrichedRef.current) {
         const { enriched, upvoteMap } = lastEnrichedRef.current;
         const sorted = applySortOrder(enriched, sortParam, upvoteMap);
         setAllTeachersData(sorted);
@@ -1090,8 +984,19 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
         setDisplayedTeachers(sorted.slice(0, pageSize));
         setTeachers(sorted);
         setHasMore(sorted.length > pageSize);
+        /* A filter added and taken away again lands here while the added filter's fetch is still running. Taking
+           a new id above made that fetch stale, so it will never clear up after itself: do it here, or the page
+           stays "loading" and picking the same filter again is mistaken for a request already on its way. */
+        inFlightKeyRef.current = null;
+        if (loadingTimeoutRef.current) {
+          clearTimeout(loadingTimeoutRef.current);
+          loadingTimeoutRef.current = null;
+        }
+        setLoading(false);
+        setFetchError(false);
         return;
       }
+      inFlightKeyRef.current = requestKey;
 
       /* P1-2/P2-5: previous results now stay on screen while this fetch
          resolves, hand-rolling the same shape a `useQuery({ placeholderData:
@@ -1117,8 +1022,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
       }
 
       // If there's a search query, show loading immediately to prevent flash of all teachers
-      const searchQuery = searchParams.get('q');
-      if (searchQuery && searchQuery.trim().length >= 2) {
+      if (req.hasQuery) {
         setLoading(true);
       } else {
         // For filter-only changes, use a delay to prevent flickering on fast filters
@@ -1128,226 +1032,48 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
       }
 
       try {
-        const subjectFilter = searchParams.get('subject');
-        const classFilter = searchParams.get('class');
-        const selectCols = 'id, name, slug, image_url, bio, location, is_featured, subjects(name, slug)';
-
-        // ---- Compute effective filters up front (decides the fetch strategy below) ----
-        const minFeesParam = searchParams.get('filter_minFees');
-        const maxFeesParam = searchParams.get('filter_maxFees');
-        const urlFilters: FilterState = {
-          subjects: parseArrayParam(searchParams.get('filter_subjects')),
-          classes: parseArrayParam(searchParams.get('filter_classes')),
-          boards: parseArrayParam(searchParams.get('filter_boards')),
-          classSize: parseArrayParam(searchParams.get('filter_classSize')),
-          areas: parseArrayParam(searchParams.get('filter_areas')),
-          modeOfTeaching: parseArrayParam(searchParams.get('filter_modeOfTeaching')),
-          placeOfTeaching: parseArrayParam(searchParams.get('filter_placeOfTeaching')),
-          minFees: minFeesParam ? parseInt(minFeesParam) : null,
-          maxFees: maxFeesParam ? parseInt(maxFeesParam) : null,
-          minExperience: searchParams.get('filter_experience') || null,
-          schools: parseArrayParam(searchParams.get('filter_schools')),
-          examTypes: parseArrayParam(searchParams.get('filter_examTypes')),
-        };
-
-        // Include class/subject from the quick-pick dropdowns (combine with filter panel selections)
-        const classFromDropdown = (selectedClass && selectedClass !== 'all') ? selectedClass : null;
-        const classFromUrl = (classFilter && classFilter !== 'all') ? classFilter : null;
-        const effectiveClassFilters = Array.from(new Set([
-          ...urlFilters.classes,
-          ...(classFromDropdown ? [classFromDropdown] : []),
-          ...(classFromUrl ? [classFromUrl] : []),
-        ]));
-
-        let effectiveSubjectFilters = [...urlFilters.subjects];
-        if (subjectFilter && subjectFilter !== 'all') {
-          const selSubject = subjects.find(s => s.slug === subjectFilter);
-          if (selSubject) {
-            if (!effectiveSubjectFilters.includes(selSubject.name)) {
-              effectiveSubjectFilters = [...effectiveSubjectFilters, selSubject.name];
-            }
-          } else if (import.meta.env.DEV) {
-            console.warn('Subject not found in subjects list:', subjectFilter);
-          }
-        }
-
-        const hasActiveFilters = effectiveSubjectFilters.length > 0 || effectiveClassFilters.length > 0 ||
-            urlFilters.boards.length > 0 || urlFilters.classSize.length > 0 ||
-            urlFilters.areas.length > 0 || urlFilters.modeOfTeaching.length > 0 ||
-            urlFilters.placeOfTeaching.length > 0 ||
-            urlFilters.minFees != null || urlFilters.maxFees != null ||
-            urlFilters.minExperience != null ||
-            urlFilters.schools.length > 0 || urlFilters.examTypes.length > 0;
-
-        let effectiveFilters: FilterState = {
-          subjects: effectiveSubjectFilters,
-          classes: effectiveClassFilters,
-          boards: urlFilters.boards,
-          classSize: urlFilters.classSize,
-          areas: urlFilters.areas,
-          modeOfTeaching: urlFilters.modeOfTeaching,
-          placeOfTeaching: urlFilters.placeOfTeaching,
-          minFees: urlFilters.minFees,
-          maxFees: urlFilters.maxFees,
-          minExperience: urlFilters.minExperience,
-          schools: urlFilters.schools,
-          examTypes: urlFilters.examTypes,
-        };
-
-        // If there's a search query, REPLACE all filters with ones extracted from it
-        // (don't merge with previous filter-panel selections).
-        let extractedFilters: Partial<FilterState> = {};
-        if (searchQuery && searchQuery.trim().length >= 2) {
-          extractedFilters = extractFiltersFromQuery(searchQuery, subjects);
-          // When query is exactly a subject-only term (e.g. "neet", "ap"), treat as subject filter only so
-          // we don't run name search and match similar names (e.g. "Neeta", "Aparna")
-          const subjectOnlyQueries: Record<string, string> = { 'ap': 'AP', 'neet': 'NEET' };
-          const q = searchQuery.trim().toLowerCase();
-          if (subjectOnlyQueries[q]) {
-            const subj = subjectOnlyQueries[q];
-            if (!(extractedFilters.subjects || []).includes(subj)) {
-              extractedFilters = { ...extractedFilters, subjects: [...(extractedFilters.subjects || []), subj] };
-            }
-          }
-          effectiveFilters = {
-            subjects: extractedFilters.subjects || [],
-            classes: extractedFilters.classes || [],
-            boards: extractedFilters.boards || [],
-            classSize: extractedFilters.classSize || [],
-            areas: extractedFilters.areas || [],
-            modeOfTeaching: extractedFilters.modeOfTeaching || [],
-            placeOfTeaching: extractedFilters.placeOfTeaching || [],
-            minFees: urlFilters.minFees,
-            maxFees: urlFilters.maxFees,
-            minExperience: extractedFilters.minExperience ?? urlFilters.minExperience,
-            schools: extractedFilters.schools || [],
-            examTypes: extractedFilters.examTypes || [],
-          };
-        }
-
-        const hasActiveFiltersAfterExtraction =
-          effectiveFilters.subjects.length > 0 ||
-          effectiveFilters.classes.length > 0 ||
-          effectiveFilters.boards.length > 0 ||
-          effectiveFilters.classSize.length > 0 ||
-          effectiveFilters.areas.length > 0 ||
-          effectiveFilters.modeOfTeaching.length > 0 ||
-          effectiveFilters.placeOfTeaching.length > 0 ||
-          effectiveFilters.minFees != null ||
-          effectiveFilters.maxFees != null ||
-          effectiveFilters.minExperience != null;
+        /* What the person picked and what the typed words say, together (lib/browse-filters.ts): per
+           group, a pick stands, otherwise the text's. Picks used to be thrown away whenever there was
+           any text. */
+        const {
+          searchQuery,
+          isNameSearch,
+          text: extractedFilters,
+          effective: effectiveFilters,
+          hasPicked: hasActiveFilters,
+          hasEffective: hasActiveFiltersAfterExtraction,
+        } = req;
 
         // Name search needs to fuzzy-scan every teacher's name — it can't be pushed
         // server-side without a dedicated search index/RPC, so that path keeps the
-        // original full-fetch strategy. Structural filters WITHOUT a name search are the
-        // common case this hook is optimizing (every "Apply filter" click) and get the
-        // new server-side-prefiltered path below.
-        const isNameSearch = !!(searchQuery && searchQuery.trim().length >= 3);
+        // original full-fetch strategy (now from the cached full list when there is one).
+        // Structural filters WITHOUT a name search are the common case (every "Apply filter"
+        // click) and get the server-side-prefiltered path below.
 
-        const TEACHER_PAGE_SIZE = 500;
-        const MAX_TEACHER_PAGES = 6; // safety cap: up to 3000 teachers fetched per query
-        const limit = TEACHER_PAGE_SIZE * MAX_TEACHER_PAGES;
         let truncated = false;
         let teachersData: any[] = [];
         let allShikshaqData: any[] | null = null;
         let filteredTeachers: any[] = [];
+        let somePartial = false;
 
         if (hasActiveFiltersAfterExtraction && !isNameSearch) {
-          // ---- Server-side filtered path ----
-          // Query Shikshaqmine FIRST with a broad server-side prefilter (applyServerPrefilters),
-          // then fetch only the teachers_list rows that survived it — instead of fetching every
-          // teacher and every teacher's Shikshaqmine row on every filter change.
-          const SHIKSHAQ_PREFILTER_LIMIT = 1500;
-          const runShikshaqQuery = async (withPaused: boolean) => {
-            let q = (supabase.from('Shikshaqmine').select(SHIKSHAQ_COLUMNS + (withPaused ? ', is_paused' : '')) as any);
-            q = applyServerPrefilters(q, effectiveFilters);
-            return q.limit(SHIKSHAQ_PREFILTER_LIMIT);
-          };
-
-          let shikRes = await runShikshaqQuery(true);
+          // ---- Server-side filtered path ---- (loadFiltered, above the component)
+          const found = await loadFiltered(req.key, effectiveFilters);
           if (isStale()) return;
-          if (shikRes.error) {
-            // is_paused may not exist in this environment — fail soft and retry without it
-            // rather than losing the whole filtered result set over one column.
-            if (import.meta.env.DEV) {
-              console.warn('Shikshaqmine prefilter (with is_paused) failed, retrying without it:', shikRes.error.message);
-            }
-            shikRes = await runShikshaqQuery(false);
-            if (isStale()) return;
-          }
-
-          const candidateRecords: any[] = shikRes.error ? [] : (shikRes.data || []);
-          if (shikRes.error && import.meta.env.DEV) {
-            console.error('Error fetching Shikshaqmine prefilter:', shikRes.error.message);
-          }
-          allShikshaqData = candidateRecords;
-
-          // Exact-match pass: the server prefilter above is deliberately over-inclusive
-          // (plain substring ILIKE), so re-run the real predicate to restore exact
-          // token-boundary semantics before this reaches the UI or EmptyResults.
-          const matchingRecords = filterShikshaqRecords(candidateRecords, effectiveFilters);
-          lastQueryRef.current = { shikshaqRecords: candidateRecords, effectiveFilters };
-
-          let matchingSlugs = matchingRecords.map((r: any) => r.Slug).filter(Boolean);
-          if (candidateRecords.some((r: any) => 'is_paused' in r)) {
-            const pausedSlugs = new Set(candidateRecords.filter((r: any) => r.is_paused).map((r: any) => r.Slug));
-            matchingSlugs = matchingSlugs.filter((slug) => !pausedSlugs.has(slug));
-          }
-
-          if (matchingSlugs.length > 0) {
-            const chunkSize = 200;
-            const chunks: string[][] = [];
-            for (let i = 0; i < matchingSlugs.length; i += chunkSize) chunks.push(matchingSlugs.slice(i, i + chunkSize));
-            const results = await Promise.all(
-              chunks.map((chunk) => supabase.from('teachers_list').select(selectCols).in('slug', chunk))
-            );
-            if (isStale()) return;
-            teachersData = results.flatMap((r) => r.data || []);
-          }
-
-          truncated = candidateRecords.length >= SHIKSHAQ_PREFILTER_LIMIT;
+          allShikshaqData = found.candidateRecords;
+          teachersData = found.teachersData;
+          truncated = found.truncated;
+          lastQueryRef.current = { shikshaqRecords: found.candidateRecords, effectiveFilters };
           filteredTeachers = teachersData;
         } else {
           // ---- Full-fetch path (name search, or the unfiltered default view) ----
-          const hasFiltersOrSearch = !!searchQuery || hasActiveFilters;
-
-          let cachedTeachers: { rows: any[]; truncated: boolean } | null = null;
-          if (!hasFiltersOrSearch) {
-            const cacheKey = getTeachersListCacheKey(limit);
-            cachedTeachers = getCache<{ rows: any[]; truncated: boolean }>(cacheKey);
-          }
-
-          if (cachedTeachers) {
-            teachersData = cachedTeachers.rows;
-            truncated = cachedTeachers.truncated;
-          } else {
-            /* Paging mechanics now live in lib/teachers.ts. Only the "how
-               many rows, in what order, up to what cap" part moved; nothing
-               about filters went with it. */
-            const paged = await pageAllTeachers({
-              selectCols,
-              pageSize: TEACHER_PAGE_SIZE,
-              maxPages: MAX_TEACHER_PAGES,
-              isStale,
-            });
-
-            if (isStale()) return;
-
-            if (paged.failed) {
-              setTeachers([]);
-              if (loadingTimeoutRef.current) clearTimeout(loadingTimeoutRef.current);
-              setLoading(false);
-              return;
-            }
-
-            truncated = paged.truncated;
-            teachersData = paged.rows;
-
-            if (!hasFiltersOrSearch) {
-              const cacheKey = getTeachersListCacheKey(limit);
-              setCache(cacheKey, { rows: teachersData, truncated }, CACHE_TTL.TEACHERS_LIST);
-            }
-          }
+          /* The full teacher list is the same rows whatever the search or filters are (they are
+             applied to it afterwards), so a name search reads the kept list too instead of
+             downloading every teacher again after each pause in typing. */
+          const list = await loadBrowseList();
+          if (isStale()) return;
+          teachersData = list.rows;
+          truncated = list.truncated;
 
           if (teachersData.length > 0) {
             /* Chunking mechanics and the is_paused fallback now live in
@@ -1362,15 +1088,14 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
                 key: (slugs, withPaused) =>
                   getShikshaqmineChunkCacheKey(slugs) + (withPaused ? '_ispaused' : '_nopaused'),
                 get: (key) => getCache<any[]>(key),
-                set: (key, rows) => setCache(key, rows, CACHE_TTL.SHIKSHAQMINE_CHUNK),
+                set: (key, rows) => setCache(key, rows, Math.min(CACHE_TTL.SHIKSHAQMINE_CHUNK, BROWSE_CACHE_MS)),
               },
             });
             if (isStale()) return;
 
             allShikshaqData = chunked.rows;
-            if (chunked.partialFailure && import.meta.env.DEV) {
-              console.error('Error fetching some Shikshaqmine data');
-            }
+            // Some teachers' details did not arrive: say so below the heading (with a Retry) rather than showing a short list as complete.
+            somePartial = chunked.partialFailure;
 
             if (allShikshaqData.some((r: any) => 'is_paused' in r)) {
               const pausedSlugs = new Set(allShikshaqData.filter((r: any) => r.is_paused).map((r: any) => r.Slug));
@@ -1408,7 +1133,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
             lastQueryRef.current = { shikshaqRecords: recordsToFilter, effectiveFilters };
             // Was matchingSlugs.includes(t.slug) inside this filter -- an O(n) array
             // scan run once per teacher, so up to ~3000 teachers x ~3000 matching
-            // slugs (both capped at MAX_TEACHER_PAGES*TEACHER_PAGE_SIZE /
+            // slugs (both capped at MAX_PAGES*PAGE_SIZE in lib/browse-list.ts /
             // SHIKSHAQ_PREFILTER_LIMIT) was up to ~9M string comparisons on every
             // filtered fetch on this, the full-fetch (name-search) path. A Set
             // lookup is O(1) per teacher instead.
@@ -1483,10 +1208,11 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
         // the newer results with stale ones.
         if (isStale()) return;
 
-        lastFetchKeyRef.current = nonSortKey;
+        lastFetchKeyRef.current = requestKey;
         lastEnrichedRef.current = { enriched: enrichedTeachers, upvoteMap };
+        setPartialLoad(somePartial);
 
-        const sortedTeachers = applySortOrder(enrichedTeachers, sortParam, upvoteMap);
+        const sortedTeachers = applySortOrder(enrichedTeachers, sortParamRef.current, upvoteMap);
 
         setAllTeachersData(sortedTeachers);
         // Page size 24, loaded by the infinite-scroll sentinel further down.
@@ -1513,6 +1239,8 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
            kind of change nobody would connect to this block. Same behaviour,
            no hazard. */
         if (!isStale()) {
+          // Finished (or failed): the same request may be started again, e.g. by Retry.
+          inFlightKeyRef.current = null;
           if (loadingTimeoutRef.current) {
             clearTimeout(loadingTimeoutRef.current);
             loadingTimeoutRef.current = null;
@@ -1531,9 +1259,10 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
     // made typing a name feel slow (a network round trip and a re-render
     // per character, sometimes arriving out of order). Debounced like every
     // other filter now, letting keystrokes coalesce into one request.
-    const searchQuery = searchParams.get('q');
-    const debounceMs = searchQuery ? 300 : 250;
+    // The first list of the page has nothing to wait for: nobody has typed or tapped yet.
+    const debounceMs = firstListRef.current ? 0 : req.searchQuery ? 300 : 250;
     fetchDebounceRef.current = setTimeout(() => {
+      firstListRef.current = false;
       fetchTeachers();
     }, debounceMs);
 
@@ -1547,31 +1276,52 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
         fetchDebounceRef.current = null;
       }
     };
-  }, [searchParams, subjects, retryToken]);
+  }, [searchParams, subjects, retryToken, subjectsFailed]);
 
+  /* The list can land before the upvote counts do (a first visit asks for both). It was then ordered
+     as if nobody had any upvotes, i.e. A to Z, and stayed that way. When the counts arrive after a list
+     that was sorted without them, sort it again (same rows, at least as many on screen as before). */
+  useEffect(() => {
+    const kept = lastEnrichedRef.current;
+    if (!kept || kept.upvoteMap.size > 0 || upvoteCounts.size === 0) return;
+    lastEnrichedRef.current = { enriched: kept.enriched, upvoteMap: upvoteCounts };
+    if (sortParamRef.current !== 'upvotes') return;
+    const sorted = applySortOrder(kept.enriched, 'upvotes', upvoteCounts);
+    setAllTeachersData(sorted);
+    setDisplayedTeachers((shown) => sorted.slice(0, Math.max(shown.length, 24)));
+    setTeachers(sorted);
+  }, [upvoteCounts]);
+
+  /* A person who asks again (Retry, or pulling the page down) wants fresh rows, not the five
+     minutes of kept ones. The subject list is asked again too when that is what failed. */
   const handleRetry = () => {
+    prefilterCache.clear();
+    forgetBrowseList();
     setFetchError(false);
+    if (subjectsFailed) setSubjectsRetry((n) => n + 1);
     setRetryToken((t) => t + 1);
   };
 
   const handleSubjectChange = (value: string) => {
     setSelectedSubject(value);
+    const next = new URLSearchParams(searchParams);
     if (value && value !== 'all') {
-      searchParams.set('subject', value);
+      next.set('subject', value);
     } else {
-      searchParams.delete('subject');
+      next.delete('subject');
     }
-    setSearchParams(searchParams);
+    setSearchParams(next);
   };
 
   const handleClassChange = (value: string) => {
     setSelectedClass(value);
+    const next = new URLSearchParams(searchParams);
     if (value && value !== 'all') {
-      searchParams.set('class', value);
+      next.set('class', value);
     } else {
-      searchParams.delete('class');
+      next.delete('class');
     }
-    setSearchParams(searchParams);
+    setSearchParams(next);
   };
 
   // Sort control state lives directly in the `sort` URL param (no separate React state
@@ -1611,20 +1361,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
   const clearFilters = () => {
     setSelectedSubject('');
     setSelectedClass('');
-    setFilters({
-      subjects: [],
-      classes: [],
-      boards: [],
-      classSize: [],
-      areas: [],
-      modeOfTeaching: [],
-      placeOfTeaching: [],
-      minFees: null,
-      maxFees: null,
-      minExperience: null,
-      schools: [],
-      examTypes: [],
-    });
+    setFilters({ ...EMPTY_FILTERS });
     setSearchParams({});
     setDisplayedTeachers([]);
     setHasMore(true);
@@ -2080,7 +1817,9 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
             hasZeroResults ? (
               <>Tuition teachers <span className="font-black">in Kolkata</span></>
             ) : (
-              <>{resultCountLabel} tuition teacher{teachers.length === 1 ? '' : 's'} <span className="font-black">in Kolkata</span></>
+              /* Three digits wide from the start: with a bare … the heading was one line on a phone,
+                 then two when the number came, and pushed the search box down. */
+              <><span className="inline-block min-w-[3ch]">{resultCountLabel}</span> tuition teacher{teachers.length === 1 ? '' : 's'} <span className="font-black">in Kolkata</span></>
             )
           )}
         </h1>
@@ -2104,6 +1843,29 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
         {!loading && resultsTruncated && (
           <p className="mt-2 text-xs font-medium text-warm-meta">
             Showing the first {teachers.length} results. Narrow your search to see more.
+          </p>
+        )}
+
+        {/* Some teachers' details did not arrive: the list is shorter than it should be, and saying
+            nothing would pass it off as complete. */}
+        {!loading && viewMode === 'teachers' && partialLoad && (
+          <p className="mt-2 text-xs font-medium text-warm-meta" role="status">
+            Some teachers could not be loaded, so this list may be short.{' '}
+            <button
+              type="button"
+              onClick={handleRetry}
+              className="font-semibold text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              Try again
+            </button>
+          </p>
+        )}
+
+        {/* The upvote counts did not load, so "most upvoted" has nothing to go on and the list falls
+            back to A to Z. Say so beside the order instead of letting it pass for the real one. */}
+        {!loading && viewMode === 'teachers' && countsFailed && currentSort === 'upvotes' && teachers.length > 0 && (
+          <p className="mt-2 text-xs font-medium text-warm-meta" role="status">
+            Upvote counts did not load, so teachers are in A to Z order for now.
           </p>
         )}
 
@@ -2270,11 +2032,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
                     ))}
                   </div>
                   {papers.length < papersTotal ? (
-                    <div ref={papersInfiniteScrollRef} className="mt-8 flex justify-center">
-                      {papersLoadingMore && (
-                        <span className="text-meta font-semibold text-muted-foreground">Loading…</span>
-                      )}
-                    </div>
+                    <div ref={papersInfiniteScrollRef} className="mt-8 h-12" aria-hidden="true" />
                   ) : (
                     <ListEnd count={papers.length} what="papers" />
                   )}
@@ -2465,10 +2223,13 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
               {subjectPapers.count} past {pageContext!.label.toLowerCase()} paper{subjectPapers.count === 1 ? '' : 's'}, free to read.
             </p>
             <div className="mt-6">
+              {/* h-auto min-h-11 whitespace-normal: a long subject name ("environmental science") wraps
+                  inside the button instead of pushing the page wider than a phone. */}
               <Button
                 asChild
                 variant="indigo"
                 size={44}
+                className="h-auto min-h-11 max-w-full whitespace-normal py-2 text-center"
               >
                 <Link to={`${PAST_PAPERS_PATH}/results?filter_subjects=${encodeURIComponent(pageContext!.label)}`}>
                   Open {pageContext!.label.toLowerCase()} papers

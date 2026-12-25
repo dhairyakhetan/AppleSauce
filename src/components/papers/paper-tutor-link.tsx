@@ -28,7 +28,7 @@ export function PaperTutorLink({
       className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-full bg-white/10 px-4 text-[13px] font-semibold text-white/85 transition-colors duration-tap ease-tap hover:bg-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-panel"
     >
       <GraduationCap className="h-4 w-4 flex-none" strokeWidth={2} aria-hidden="true" />
-      <span className="min-w-0">Find a {subject} tutor</span>
+      <span className="min-w-0">Find {/^[aeiou]/i.test(subject) ? 'an' : 'a'} {subject} teacher</span>
     </Link>
   );
 }

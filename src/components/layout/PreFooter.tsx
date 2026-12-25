@@ -190,7 +190,7 @@ function B2({ counts }: { counts?: B2Counts }) {
           than a stat block. flex-col-reverse, so the DOM keeps <dt> before its
           <dd> (a screen reader still hears "verified teachers, 147") while the
           number sits on top the way the mockup draws it. */}
-      <dl className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+      <dl className="mt-5 grid grid-cols-2 gap-2.5 [&>:last-child:nth-child(odd)]:col-span-2 sm:grid-cols-3 sm:[&>:last-child:nth-child(odd)]:col-span-1">
         {items.map((it) => (
           <div
             key={it.label}

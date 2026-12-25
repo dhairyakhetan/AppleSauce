@@ -16,6 +16,7 @@ import { EyesPanel } from '@/components/home/EyesPanel';
 import { useSentenceBuilder } from '@/hooks/useSentenceBuilder';
 import { useChromeConfig } from '@/components/layout/AppShell';
 import { countTeachersBySubject, subjectsWithTeachers } from '@/lib/subject-counts';
+import { loadPausedSlugsOrNone, withoutPaused } from '@/lib/paused-teachers';
 
 /* Subjects index — the real destination for TopBar's "Subjects" link.
  *
@@ -52,17 +53,19 @@ export default function SubjectsPage() {
     queryKey: ['subjects', 'index'],
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
-      const [subjectsRes, teachersRes] = await Promise.all([
+      const [subjectsRes, teachersRes, paused] = await Promise.all([
         supabase.from('subjects').select('id, name, slug').order('name'),
-        supabase.from('teachers_list').select('subject_id, subjects').limit(1000),
+        supabase.from('teachers_list').select('slug, subject_id, subjects').limit(1000),
+        loadPausedSlugsOrNone(),
       ]);
 
       if (subjectsRes.error) throw subjectsRes.error;
       if (teachersRes.error) throw teachersRes.error;
 
       // Counted the way the home page counts: every subject in a teacher's list, plus their main one.
+      // Teachers who paused their listing are left out, as they are from the teacher total.
       const counts = countTeachersBySubject(
-        (teachersRes.data || []) as { subject_id: string | null; subjects: string | null }[],
+        withoutPaused((teachersRes.data || []) as { slug: string | null; subject_id: string | null; subjects: string | null }[], paused),
         subjectsRes.data || [],
       );
 
@@ -122,7 +125,7 @@ export default function SubjectsPage() {
                  reflows when the real tiles land. */
               <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" aria-busy="true" aria-live="polite">
                 <span className="sr-only">Loading…</span>
-                {[...Array(8)].map((_, i) => (
+                {[...Array(20)].map((_, i) => (
                   <div
                     key={i}
                     className="h-28 rounded-2xl bg-gradient-to-r from-muted via-background to-muted bg-[length:200%_100%] animate-shimmer"
@@ -133,6 +136,7 @@ export default function SubjectsPage() {
               <ListError onRetry={() => query.refetch()} />
             ) : subjects.length > 0 ? (
               <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                <h2 className="sr-only">All subjects</h2>
                 {subjects.map((s) => (
                   <SubjectCard key={s.id} name={s.name} slug={s.slug} context="teachers" teacherCount={s.teacherCount} />
                 ))}

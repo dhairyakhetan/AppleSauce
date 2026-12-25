@@ -4,7 +4,8 @@ import { toast } from 'sonner';
 import { useLikes } from '@/lib/likes-context';
 import { useUpvotes } from '@/lib/upvotes-context';
 import { useAuth } from '@/lib/auth-context';
-import { memo, useState } from 'react';
+import { memo, useCallback, useState } from 'react';
+import { profileLinkState } from '@/lib/profile-back';
 import { imageAtWidth, validateImageSrc } from '@/utils/imageSanitizer';
 import { getSubjectPalette } from '@/lib/subject-palette';
 import { Chip } from '@/components/ui/chip';
@@ -95,6 +96,8 @@ interface TeacherCardProps {
    * already does correctly (fetchpriority="high", loading="eager").
    */
   priority?: boolean;
+  /** The read that fills in fee, area and experience failed: say so instead of showing a card that looks like it has none. */
+  detailsUnavailable?: boolean;
 }
 
 // "₹1,800" / "₹1,200 - ₹1,800" / "₹1,200+" / "Up to ₹1,800". Null when neither is set.
@@ -145,6 +148,7 @@ function TeacherCardComponent({
   maxFees,
   area,
   priority = false,
+  detailsUnavailable = false,
 }: TeacherCardProps) {
   const isSm = size === 'sm';
   const resolvedVariant: TeacherCardVariant = variant ?? (isSm ? 'rail' : 'grid');
@@ -153,6 +157,22 @@ function TeacherCardComponent({
   const displayName = formatDisplayName(name, sirMaam);
   const { user } = useAuth();
   const navigate = useNavigate();
+
+  /* From a list of teachers, open the profile with the list's path and search in
+     the link state, so "Back to results" there returns to the same search. The
+     address is read at the click, not on every render, so 500 cards do not each
+     re-render whenever the address changes. Anywhere else (and for a new tab,
+     or a modified click) the plain link does its normal thing. */
+  const openProfile = useCallback(
+    (e: React.MouseEvent<HTMLAnchorElement>) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const state = profileLinkState(window.location.pathname, window.location.search);
+      if (!state) return;
+      e.preventDefault();
+      navigate(`/tuition-teachers/${slug}`, { state });
+    },
+    [navigate, slug],
+  );
 
   // Hook state drives the heart so likes update instantly everywhere; upvote count is read-only here.
   const { isLiked, toggleLike } = useLikes();
@@ -375,13 +395,15 @@ function TeacherCardComponent({
      grid. Letting the row's own stretch (grid items already default to
      align-items: stretch) push any gap to the true bottom of a shorter
      card reads as normal card-height variance, not a hole under the name.  */
-  const factsRow = !isRail && factsLine && (
+  const factsRow = !isRail && factsLine ? (
     <div className="mt-1">
       <p className={`line-clamp-2 break-words font-semibold tabular-nums text-foreground ${isSm || isRow ? 'text-meta' : 'text-body-secondary'}`}>
         {factsLine}
       </p>
     </div>
-  );
+  ) : !isRail && detailsUnavailable ? (
+    <p className={`mt-1 text-warm-meta ${isSm || isRow ? 'text-meta' : 'text-body-secondary'}`}>Details could not load</p>
+  ) : null;
 
   // Handoff S-003: the badge splits by variant. grid/rail keep it on the
   // photo's bottom-left corner, but neutral now (bg-card/shadow-border, no
@@ -501,6 +523,7 @@ function TeacherCardComponent({
       <>
         <Link
           to={`/tuition-teachers/${slug}`}
+          onClick={openProfile}
           /* Was radius 20 / a 96x120 photo. Bug 8: corners read too sharp for
              the owner's live review — bumped one step up the approved radii
              scale (tailwind.config.ts borderRadius: 2xl 16 / 3xl 24 / 4xl 32)
@@ -534,6 +557,9 @@ function TeacherCardComponent({
             </div>
             {metaRow}
             {rowBadgeRow}
+            {detailsUnavailable && !experienceBadge && !feeBadgeText && (
+              <p className="mt-2 text-meta text-warm-meta">Details could not load</p>
+            )}
           </div>
           <div className="flex flex-none flex-col items-end gap-1">
             {heartButton}
@@ -554,6 +580,7 @@ function TeacherCardComponent({
          thing that still varies (8px mobile / 10px desktop). */}
       <Link
         to={`/tuition-teachers/${slug}`}
+        onClick={openProfile}
         /* No overflow-hidden here (was on this same element as shadow-border/
            shadow-border-hover) — overflow:hidden clips a box's OWN shadow,
            since the shadow paints outside the border box but the clip

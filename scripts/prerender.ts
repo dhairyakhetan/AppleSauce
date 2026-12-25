@@ -42,9 +42,12 @@ import { schoolSlug } from '../src/lib/school-slug';
 import { displaySchool, isRealSchoolLabel } from '../src/lib/school-display';
 import { buildPaperSeo, paperEducationalLevel } from '../src/lib/paper-seo';
 import { bankSubjectToSite } from '../src/lib/subject-vocabulary';
+import { countNoun } from '../src/lib/count-noun';
+import { examLabel } from '../src/lib/exam-label';
 import { isComingSoon, countPapers, countReadableSchools, paperCountLabel } from '../src/lib/readable-papers';
 import { isExcludedPaper } from './excluded-papers';
 import { extractLeakNeedles, findLeak } from './prerender-leak-check';
+import { readManifest, routeChunkTags } from './route-chunks';
 import { SUBJECT_CONTENT, BOARD_CONTENT, type SubjectContent } from '../src/content/subject-seo';
 import { SUBJECT_META, subjectSeoTitle } from '../src/content/subject-meta';
 import { GHAR_PE_HEADING, gharPeParagraph } from '../src/content/ghar-pe';
@@ -83,7 +86,14 @@ const DIST = path.join(__dirname, '..', 'dist');
 const TEMPLATE_PATH = path.join(DIST, 'index.html');
 /* The neutral SPA fallback. See the long comment above writeAppShell(). */
 const SHELL_PATH = path.join(DIST, 'app-shell.html');
+/* Vercel serves dist/404.html, with a real 404 status, for an address that no file
+   and no rewrite in vercel.json matches. It is the same neutral shell, so the app
+   still loads there and shows its own not-found page. */
+const NOT_FOUND_PATH = path.join(DIST, '404.html');
 const PAGE = 1000;
+
+/* Which chunk each route needs (scripts/route-chunks.ts). Read once; null just means no hints. */
+const MANIFEST = readManifest(DIST);
 
 /* Same reasoning as scripts/generate-sitemap.ts: nobody on this team can read
    Vercel's build logs, so a warning reaches no one. Prerendering half the
@@ -205,11 +215,11 @@ function render(template: string, meta: Meta): string {
     );
   }
 
-  const head = `<link rel="canonical" href="${esc(url)}" />${jsonLd(meta.schemas)}`;
+  const head = `${routeChunkTags(MANIFEST, meta.path, template)}<link rel="canonical" href="${esc(url)}" />${jsonLd(meta.schemas)}`;
   html = html.replace('</head>', `${head}</head>`);
 
-  /* A sibling of #root, not a child, and removed by src/main.tsx before
-     createRoot() runs. Inside #root it would depend on React's container
+  /* A sibling of #root, not a child, and taken away in the frame the app first
+     draws (src/lib/prerender-handoff.ts). Inside #root it would depend on React's container
      -clearing behaviour; in a <noscript> it would be ambiguous to a crawler
      that does execute JS. A plain sibling is unambiguous in both cases. */
   html = html.replace(
@@ -303,9 +313,9 @@ function paperRoutes(papers: BankPaper[], template: string): number {
       `<dt>Class</dt><dd>${esc(p.cls)}</dd>`,
       `<dt>Subject</dt><dd>${esc(bankSubjectToSite(p.subject))}</dd>`,
       year ? `<dt>Year</dt><dd>${esc(year)}</dd>` : '',
-      p.exam ? `<dt>Exam</dt><dd>${esc(p.exam)}</dd>` : '',
+      examLabel(p.exam) ? `<dt>Exam</dt><dd>${esc(examLabel(p.exam))}</dd>` : '',
       `<dt>Questions</dt><dd>${esc(p.question_count)}</dd>`,
-      `<dt>Total marks</dt><dd>${esc(p.marks)}</dd>`,
+      Number(p.marks) > 0 ? `<dt>Total marks</dt><dd>${esc(p.marks)}</dd>` : '',
       `</dl>`,
       slug ? `<p><a href="/school/${esc(slug)}">All ${esc(displayName)} question papers</a></p>` : '',
       siblings.length ? `<h2>More from this school</h2>${links(siblings)}` : '',
@@ -434,14 +444,14 @@ function schoolRoutes(papers: BankPaper[], template: string): { count: number; s
        URLs crawlable without relying on the sitemap alone. */
     const paperLinks = list.map((p) => ({
       href: `/past-papers/${p.id}`,
-      label: `Class ${p.cls} ${p.subject}${hasYear(p.year) ? ` ${p.year}` : ''}${p.exam ? ` ${p.exam}` : ''}`,
+      label: `Class ${p.cls} ${p.subject}${hasYear(p.year) ? ` ${p.year}` : ''}${examLabel(p.exam) ? ` ${examLabel(p.exam)}` : ''}`,
     }));
 
     const body = [
       `<h1>${esc(name)} question papers</h1>`,
-      `<p>${esc(split.comingSoon > 0 ? paperCountLabel(split.ready, split.comingSoon) : `${split.ready} past papers`)}`,
+      `<p>${esc(split.comingSoon > 0 ? paperCountLabel(split.ready, split.comingSoon) : countNoun(split.ready, 'past paper'))}`,
       subjects.length ? ` across ${esc(subjects.join(', '))}` : '',
-      years.length ? `, from ${esc(years[years.length - 1])} to ${esc(years[0])}` : '',
+      years.length > 1 ? `, from ${esc(years[years.length - 1])} to ${esc(years[0])}` : years.length ? `, from ${esc(years[0])}` : '',
       `.</p>`,
       `<h2>All papers</h2>`,
       links(paperLinks),
@@ -466,9 +476,9 @@ function schoolRoutes(papers: BankPaper[], template: string): { count: number; s
     ];
 
     const description =
-      (split.ready > 0 ? `${split.ready} past question papers from ${name}` : `Past question papers from ${name}, coming soon`)
+      (split.ready > 0 ? `${countNoun(split.ready, 'past question paper')} from ${name}` : `Past question papers from ${name}, coming soon`)
       + `${subjects.length ? `, covering ${subjects.join(', ')}` : ''}`
-      + `${years.length ? `, ${years[years.length - 1]} to ${years[0]}` : ''}. Free to read with an account.`;
+      + `${years.length > 1 ? `, ${years[years.length - 1]} to ${years[0]}` : years.length ? `, ${years[0]}` : ''}. Free to read with an account.`;
 
     /* One physical file per raw slug the group covers -- an old
        /school/gregorios link renders the same merged page rather than
@@ -510,6 +520,7 @@ interface TeacherRow {
 
 interface ShikshaqmineRow {
   Slug: string;
+  is_paused: boolean | null;
   Title: string | null;
   "Sir/Ma'am?": string | null;
   Subjects: string | null;
@@ -754,7 +765,7 @@ function localityRoutes(template: string, teachers: LocalityTeacher[]): number {
 
     const body = [
       `<h1>${esc(heading)}</h1>`,
-      `<p>${esc(entry.count)} verified ${esc(meta.label)} teachers in ${esc(entry.area)} on Shikshaq.</p>`,
+      `<p>${esc(countNoun(entry.count, `verified ${meta.label} teacher`))} in ${esc(entry.area)} on Shikshaq.</p>`,
       facts.boards.length
         ? `<p>Boards they teach: ${esc(facts.boards.map((b) => `${b.board} (${b.count})`).join(', '))}.</p>`
         : '',
@@ -913,10 +924,10 @@ function siteRoutes(
       '<h1>Free past year question papers</h1>',
       `<p>${esc(paperTotal)} question papers from ${esc(schoolTotal)} schools, read question by question.</p>`,
       boards.length
-        ? `<h2>By board</h2><ul>${boards.map(([b, n]) => `<li>${esc(b)}: ${esc(n)} papers</li>`).join('')}</ul>`
+        ? `<h2>By board</h2><ul>${boards.map(([b, n]) => `<li>${esc(b)}: ${esc(countNoun(n, 'paper'))}</li>`).join('')}</ul>`
         : '',
       paperSubjects.length
-        ? `<h2>By subject</h2><ul>${paperSubjects.map(([sub, n]) => `<li>${esc(sub)}: ${esc(n)} papers</li>`).join('')}</ul>`
+        ? `<h2>By subject</h2><ul>${paperSubjects.map(([sub, n]) => `<li>${esc(sub)}: ${esc(countNoun(n, 'paper'))}</li>`).join('')}</ul>`
         : '',
       `<h2>By school</h2>${links(schoolLinks(schools.slice(0, 40)))}`,
       '<p><a href="/schools">See every school</a></p>',
@@ -1055,6 +1066,10 @@ function siteRoutes(
  * serves a real file before it applies rewrites, so "/" still resolves to
  * dist/index.html, which siteRoutes() overwrites with the prerendered home page.
  *
+ * The same file is written as dist/404.html too: vercel.json now rewrites only
+ * the addresses the app really has, and Vercel serves 404.html, with a real 404
+ * status, for any other. The app still loads there and shows its not-found page.
+ *
  * Asserted rather than trusted: if the shell ever gains a canonical or a
  * prerender block, the build fails.
  */
@@ -1063,6 +1078,7 @@ function writeAppShell(pristineTemplate: string): void {
     fail('The neutral app shell must carry no canonical link and no prerender block.');
   }
   fs.writeFileSync(SHELL_PATH, pristineTemplate, 'utf8');
+  fs.writeFileSync(NOT_FOUND_PATH, pristineTemplate, 'utf8');
 }
 
 // ---------------------------------------------------------------------------
@@ -1078,8 +1094,8 @@ function writeAppShell(pristineTemplate: string): void {
  * enforceable by the build instead of by memory.
  */
 /**
- * question_count counts every row; the Maths hold keeps flagged questions off
- * the page, so the "All N questions" a crawler reads uses the visible count,
+ * question_count counts every question (shared passages are left out); the hold
+ * keeps flagged questions off the page, so the "All N questions" a crawler reads uses the visible count,
  * the same number the browser shows (src/lib/question-bank.ts). Counts only,
  * anon key. A failure keeps question_count and says so: a slightly high number
  * beats a failed deploy nobody here can read the logs of.
@@ -1176,10 +1192,14 @@ async function main(): Promise<void> {
   const mineRows = await fetchAll<ShikshaqmineRow>(
     () => supabase
       .from('Shikshaqmine')
-      .select('"Slug","Title","Sir/Ma\'am?","Subjects","Classes Taught","Area","School Boards Catered","Description","Qualifications etc","Mode of Teaching"') as unknown as Query,
+      .select('"Slug","Title","Sir/Ma\'am?","Subjects","Classes Taught","Area","School Boards Catered","Description","Qualifications etc","Mode of Teaching",is_paused') as unknown as Query,
     'Shikshaqmine',
   );
   const mine = new Map(mineRows.filter((r) => r.Slug).map((r) => [r.Slug.toLowerCase(), r]));
+
+  /* A teacher who paused their listing keeps their own page, but is not counted or
+     listed anywhere, the same as in the app (src/lib/paused-teachers.ts). */
+  const listedTeachers = teachers.filter((t) => !mine.get(t.slug.toLowerCase())?.is_paused);
 
   const localityTeachers = await fetchLocalityTeachers(supabase, fail);
   if (localityTeachers.length === 0) fail('no teachers readable for locality pages');
@@ -1192,7 +1212,7 @@ async function main(): Promise<void> {
     subjects: subjectRoutes(template, localityTeachers),
     localities: localityRoutes(template, localityTeachers),
     site: siteRoutes(
-      template, papers, schoolResult.schools, teachers,
+      template, papers, schoolResult.schools, listedTeachers,
       countPapers(allPapers.map((p) => ({ needsReview: p.needs_review }))).ready,
       /* allPapers was fetched already filtered to published, non-empty rows;
          applyVisibleCounts may since have lowered question_count, which must
@@ -1212,6 +1232,7 @@ async function main(): Promise<void> {
   console.log('   Top-level routes:   ' + counts.site);
   console.log('   ─────────────────────────────');
   console.log('   Total prerendered:  ' + total);
+  if (!MANIFEST) console.warn('   No Vite manifest found: pages were written without their chunk hints.');
 
   const sample = [
     path.join(DIST, 'past-papers', papers[0].id, 'index.html'),

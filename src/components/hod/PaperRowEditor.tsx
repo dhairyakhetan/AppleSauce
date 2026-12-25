@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BodyEditor } from '@/components/checker/BodyEditor';
 import { OptionsEditor } from '@/components/checker/OptionsEditor';
+import { useDiscardGuard } from '@/components/hod/HodConfirm';
 import { quietButton } from '@/components/hod/HodShared';
 import { actionToneClass } from '@/lib/checker-button-styles';
 import { marksTextInvalid } from '@/lib/hod-desk';
@@ -60,10 +61,14 @@ export function PaperRowEditor({
   // The options as they were before the last one was removed, so a slip can be put back.
   const [optsUndo, setOptsUndo] = useState<EditableOption[] | null>(null);
   const marksInvalid = isQuestion && marksTextInvalid(marks);
+  // Words OR at least one option: a question whose lines are all options has an empty body and must still be saveable
+  // (the same rule as the Needs you form). Emptying words that were there is refused when Save is pressed.
+  const nothingToSave = isQuestion && !body.trim() && opts.length === 0;
   const draft = { body, number, marks, instructions, sectionLabel: heading, options: opts };
   const built = buildRowChanges({ ...row, options: row.options_raw }, draft);
   const dirty = 'error' in built || Object.keys(built.changes).length > 0;
   useUnsavedMark(`row-${row.id}`, dirty);
+  const { cancel, discardDialog } = useDiscardGuard(dirty, onCancel);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -164,7 +169,7 @@ export function PaperRowEditor({
         <button
           type="button"
           className={cn(actionToneClass('brand'), 'h-[46.5px]')}
-          disabled={busy || marksInvalid || (isQuestion && !body.trim())}
+          disabled={busy || marksInvalid || nothingToSave}
           onClick={() => save()}
         >
           {busy ? 'Saving...' : 'Save'}
@@ -174,10 +179,11 @@ export function PaperRowEditor({
             Remove this line
           </button>
         ) : null}
-        <button type="button" className={quietButton} disabled={busy} onClick={onCancel}>
+        <button type="button" className={quietButton} disabled={busy} onClick={cancel}>
           Cancel
         </button>
       </div>
+      {discardDialog}
     </div>
   );
 }

@@ -22,12 +22,15 @@ describe('staff routes stay out of search', () => {
 
   it('every staff route in App.tsx is covered by a prefix', () => {
     const app = readFileSync(resolve(__dirname, '../App.tsx'), 'utf8');
-    const paths = [...app.matchAll(/<Route path="(\/(?:checker|hod|teacher-review|games)[^"]*)"/g)].map((m) => m[1]);
+    const paths = [...app.matchAll(/<Route path="(\/(?:admin|checker|hod|teacher-review|games)[^"]*)"/g)].map((m) => m[1]);
     expect(paths.length).toBeGreaterThan(0);
     for (const p of paths) expect(isStaffPath(p.replace(/\/\*$/, ''))).toBe(true);
   });
 
   it('isStaffPath matches staff pages only', () => {
+    expect(isStaffPath('/admin')).toBe(true);
+    expect(isStaffPath('/admin/library/abc')).toBe(true);
+    expect(isStaffPath('/admins')).toBe(false);
     expect(isStaffPath('/checker')).toBe(true);
     expect(isStaffPath('/checker/help')).toBe(true);
     expect(isStaffPath('/hod/pipeline/')).toBe(true);

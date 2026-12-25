@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { stepProblems } from '@/lib/join-apply-steps';
+import { createUploadMemory } from '@/lib/upload-memory';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
 import {
@@ -223,6 +224,7 @@ export default function JoinApply() {
 
 
   const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
+  const sentPhoto = useRef(createUploadMemory<string>());
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -356,8 +358,9 @@ export default function JoinApply() {
 
       const { default: imageCompression } = await import('browser-image-compression');
       const compressedFile = await imageCompression(file, {
-        maxSizeMB: 1,
-        maxWidthOrHeight: 1920,
+        // The biggest a photo is ever shown is about 450px, so 900 is sharp on any phone.
+        maxSizeMB: 0.2,
+        maxWidthOrHeight: 900,
         useWebWorker: true,
         fileType: 'image/jpeg',
       });
@@ -535,11 +538,14 @@ export default function JoinApply() {
       let heroImageUrl = formData.hero_image_url;
       if (selectedImageFile) {
         try {
-          heroImageUrl = await uploadImage(selectedImageFile);
+          // The same photo already sent in this attempt is not sent again on a retry.
+          const alreadySent = sentPhoto.current.get(selectedImageFile);
+          heroImageUrl = alreadySent ?? (await uploadImage(selectedImageFile));
           if (!heroImageUrl) {
             toast.error('Failed to upload image. Please try again.');
             return;
           }
+          sentPhoto.current.set(selectedImageFile, heroImageUrl);
         } catch {
           toast.error('Failed to upload image. Please try again.');
           return;
@@ -584,6 +590,7 @@ export default function JoinApply() {
       }
 
       clearDraft();
+      sentPhoto.current.clear();
       setSubmitted(true);
       toast.success('Application submitted successfully! We will review it and get back to you soon.');
     } catch (error) {
@@ -690,7 +697,7 @@ export default function JoinApply() {
         <h1 ref={stepHeadingRef} tabIndex={-1} className="mt-1.5 font-display text-[30px] font-black leading-[1.02] tracking-[-0.04em] text-background focus:outline-none">{currentStep.head}</h1>
         <p className="mt-2 text-[15px] leading-[1.5] text-background/65">{currentStep.lede}</p>
         <p className="mt-2 text-[13px] leading-[1.5] text-background/60" data-testid="draft-note">
-          {draftRestored ? 'We put back what you had typed. ' : ''}Your answers are kept in this browser tab until you send the form. Closing the tab clears them.
+          {draftRestored ? `We put back what you had typed.${selectedImageFile ? ' ' : ' If you had added a photo, please add it again: a photo cannot be kept. '}` : ''}Your answers are kept in this browser tab until you send the form. Closing the tab clears them.
         </p>
       </BentoPanel>
 
@@ -765,7 +772,7 @@ export default function JoinApply() {
                   </Field>
 
                   <div>
-                    <Eyebrow as="p" id="ja-sir-maam" className="mb-2 whitespace-normal">Sir or Ma'am <span aria-hidden="true" className="text-facet-destructive">*</span><span className="sr-only"> required</span></Eyebrow>
+                    <Eyebrow as="p" id="ja-sir-maam" className="mb-2 whitespace-normal">Sir or Ma'am <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only"> required</span></Eyebrow>
                     <div role="group" aria-labelledby="ja-sir-maam" className="flex gap-2">
                       {SIR_MAAM.map((option) => (
                         <Pill key={option} label={option} selected={formData.sir_maam === option} onClick={() => handleInputChange('sir_maam', option)} />
@@ -868,7 +875,7 @@ export default function JoinApply() {
               <div className="animate-fade-slide-up">
 
                 <div className="mb-6">
-                  <Eyebrow as="p" id="ja-subjects" className="mb-3 whitespace-normal">Subjects <span aria-hidden="true" className="text-facet-destructive">*</span><span className="sr-only"> required</span></Eyebrow>
+                  <Eyebrow as="p" id="ja-subjects" className="mb-3 whitespace-normal">Subjects <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only"> required</span></Eyebrow>
                   <div role="group" aria-labelledby="ja-subjects" className="flex flex-wrap gap-2">
                     {SUBJECTS.map((subject) => {
                       const selected = valueExistsInString(formData.subjects, subject);
@@ -887,7 +894,7 @@ export default function JoinApply() {
                 </div>
 
                 <div className="mb-6">
-                  <Eyebrow as="p" id="ja-boards" className="mb-3 whitespace-normal">Boards catered <span aria-hidden="true" className="text-facet-destructive">*</span><span className="sr-only"> required</span></Eyebrow>
+                  <Eyebrow as="p" id="ja-boards" className="mb-3 whitespace-normal">Boards catered <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only"> required</span></Eyebrow>
                   <div role="group" aria-labelledby="ja-boards" className="flex flex-wrap gap-2">
                     {BOARDS.map((board) => {
                       const selected = valueExistsInString(formData.school_boards_catered, board);
@@ -905,7 +912,7 @@ export default function JoinApply() {
                 </div>
 
                 <div className="mb-6">
-                  <Eyebrow as="p" id="ja-classes" className="mb-3 whitespace-normal">Classes <span aria-hidden="true" className="text-facet-destructive">*</span><span className="sr-only"> required</span></Eyebrow>
+                  <Eyebrow as="p" id="ja-classes" className="mb-3 whitespace-normal">Classes <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only"> required</span></Eyebrow>
                   <div role="group" aria-labelledby="ja-classes" className="grid grid-cols-6 gap-2">
                     {CLASSES.map((cls) => {
                       const selected = valueExistsInString(formData.classes_taught_for_backend, cls);
@@ -917,7 +924,7 @@ export default function JoinApply() {
                 </div>
 
                 <div className="mb-6">
-                  <Eyebrow as="p" id="ja-structure" className="mb-3 whitespace-normal">Structure of classes <span aria-hidden="true" className="text-facet-destructive">*</span><span className="sr-only"> required</span></Eyebrow>
+                  <Eyebrow as="p" id="ja-structure" className="mb-3 whitespace-normal">Structure of classes <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only"> required</span></Eyebrow>
                   <div role="group" aria-labelledby="ja-structure" className="flex flex-wrap gap-2">
                     {CLASS_SIZE.map((size) => {
                       const selected = valueExistsInString(formData.class_size, size);
@@ -982,7 +989,7 @@ export default function JoinApply() {
 
                 {showStudentAreas && (
                   <div className="mb-6">
-                    <Eyebrow as="p" id="ja-areas-student" className="mb-3 whitespace-normal">Areas you teach in (student's home) <span aria-hidden="true" className="text-facet-destructive">*</span><span className="sr-only"> required</span></Eyebrow>
+                    <Eyebrow as="p" id="ja-areas-student" className="mb-3 whitespace-normal">Areas you teach in (student's home) <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only"> required</span></Eyebrow>
                     <div role="group" aria-labelledby="ja-areas-student" className="flex flex-wrap gap-2">
                       {AREAS.map((area) => {
                         const selected = valueExistsInString(formData.students_home_areas, area);
@@ -1002,7 +1009,7 @@ export default function JoinApply() {
 
                 {showTutorAreas && (
                   <div className="mb-6">
-                    <Eyebrow as="p" id="ja-areas-tutor" className="mb-3 whitespace-normal">Areas you teach in (your home) <span aria-hidden="true" className="text-facet-destructive">*</span><span className="sr-only"> required</span></Eyebrow>
+                    <Eyebrow as="p" id="ja-areas-tutor" className="mb-3 whitespace-normal">Areas you teach in (your home) <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only"> required</span></Eyebrow>
                     <div role="group" aria-labelledby="ja-areas-tutor" className="flex flex-wrap gap-2">
                       {AREAS.map((area) => {
                         const selected = valueExistsInString(formData.tutors_home_areas, area);
@@ -1023,7 +1030,7 @@ export default function JoinApply() {
                 <p className="mb-2 text-meta text-warm-meta">We show your locality and radius, like "Doranda, travels 5 km", and nothing more precise than that.</p>
 
                 <div className="mb-6">
-                  <Eyebrow as="p" id="ja-mode" className="mb-3 whitespace-normal">Mode of teaching <span aria-hidden="true" className="text-facet-destructive">*</span><span className="sr-only"> required</span></Eyebrow>
+                  <Eyebrow as="p" id="ja-mode" className="mb-3 whitespace-normal">Mode of teaching <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only"> required</span></Eyebrow>
                   <div role="group" aria-labelledby="ja-mode" className="flex flex-wrap gap-2">
                     {MODE_OF_TEACHING.map((mode) => {
                       const selected = valueExistsInString(formData.mode_of_teaching, mode);

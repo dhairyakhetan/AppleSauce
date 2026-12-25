@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowUpRight, FileText } from 'lucide-react';
 
 import { loadPaperIndex } from '@/lib/question-bank';
-import { supabase } from '@/integrations/supabase/client';
+import { loadSubmittedPapersOrNone } from '@/lib/submitted-papers';
 import { bankSubjectMatches, bankSubjectToSite } from '@/lib/subject-vocabulary';
 import { PAST_PAPERS_PATH } from '@/lib/nav-config';
 import { cn } from '@/lib/utils';
@@ -59,7 +59,9 @@ export function InlinePapersNudge({
      page, which reads as one of them being wrong.
 
      Shared react-query keys, so this is two fetches per session no matter how
-     many nudges render, and the PDF table is 18 rows. */
+     many nudges render. The submitted-paper list is one shared read across the
+     site, filtered here. A failed read just means no nudge: an optional card
+     is not worth a warning in the middle of the results. */
   const { data: bankRows } = useQuery({
     queryKey: ['bank-index'],
     staleTime: Infinity,
@@ -67,16 +69,9 @@ export function InlinePapersNudge({
     queryFn: () => loadPaperIndex(),
   });
   const { data: pdfRows } = useQuery({
-    queryKey: ['pdf-papers-index'],
+    queryKey: ['submitted-papers-index'],
     staleTime: 10 * 60 * 1000,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('papers')
-        .select('subject, class, board')
-        .eq('is_published', true);
-      if (error) return [];
-      return data ?? [];
-    },
+    queryFn: () => loadSubmittedPapersOrNone(),
   });
 
   /* Falls back to the intent index only when the reader has applied no
@@ -95,8 +90,10 @@ export function InlinePapersNudge({
   const eq = (want: string[], value: string | null) =>
     want.length === 0 || want.some((w) => w.toLowerCase() === (value ?? '').toLowerCase());
 
+  // Only papers that open: every other count on the site leaves "coming soon" out, and 687 here beside 681 there read as a mistake.
   const bankMatches = (bankRows ?? []).filter(
     (p) =>
+      !p.needsReview &&
       (effSubjects.length === 0 || effSubjects.some((s) => bankSubjectMatches(s, p.subject))) &&
       eq(effClasses, p.cls) &&
       eq(effBoards, p.board),
@@ -203,10 +200,10 @@ export function InlinePapersNudge({
         {/* Only past two subjects: one alone just repeats the headline in
             smaller type, which is noise rather than a breakdown. */}
         {subjectBreakdown.length > 1 && (
-          <span className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[12px] tabular-nums text-brand-blue-deep/80">
+          <span className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[12px] tabular-nums text-brand-blue-deep">
             {subjectBreakdown.map(([subject, count]) => (
               <span key={subject} className="font-semibold">
-                {count} <span className="font-normal opacity-80">{subject}</span>
+                {count} <span className="font-normal">{subject}</span>
               </span>
             ))}
           </span>
