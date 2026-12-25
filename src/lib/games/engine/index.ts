@@ -8,7 +8,7 @@
  *
  * Which questions a game uses is decided by what the writer wrote, never guessed: see `usableIn`.
  */
-import { fillText, gridForm, shows, rng, shuffle, usable, type Item } from './shared';
+import { fillText, gridForm, oneEach, sharedAnswer, shows, rng, shuffle, usable, type Item } from './shared';
 import { checkChoice, choiceOnly, makeChoice, wrongOptions, type Choice } from './choice';
 import { checkCrossword, CROSSWORD, makeCrossword, type Crossword } from './crossword';
 import { checkFill, makeFill, type FillIn } from './fill';
@@ -27,15 +27,27 @@ const MAKE: { [T in GameType]: (items: Item[], r: () => number) => Extract<Game,
   matching: makeMatching, fill: makeFill, wordsearch: makeWordSearch, crossword: makeCrossword, choice: makeChoice,
 };
 
-/** Everything wrong with a puzzle; empty when it is correct. */
+/** The questions a puzzle shows, by ID. */
+export const idsOf = (g: Game): string[] =>
+  g.type === 'matching' ? g.left.map((x) => x.id)
+    : g.type === 'crossword' ? g.clues.map((x) => x.id)
+    : g.type === 'wordsearch' ? g.words.map((x) => x.id)
+    : g.rows.map((x) => x.id);
+
+/** Everything wrong with a puzzle; empty when it is correct. Two of its questions with the same answer is wrong too. */
 export function checkGame(g: Game, items: Item[]): string[] {
-  switch (g.type) {
-    case 'matching': return checkMatching(g, items);
-    case 'fill': return checkFill(g, items);
-    case 'wordsearch': return checkWordSearch(g, items);
-    case 'crossword': return checkCrossword(g, items);
-    case 'choice': return checkChoice(g, items);
-  }
+  const out = (() => {
+    switch (g.type) {
+      case 'matching': return checkMatching(g, items);
+      case 'fill': return checkFill(g, items);
+      case 'wordsearch': return checkWordSearch(g, items);
+      case 'crossword': return checkCrossword(g, items);
+      case 'choice': return checkChoice(g, items);
+    }
+  })();
+  const ids = new Set(idsOf(g));
+  if (sharedAnswer(items.filter((it) => ids.has(it.id)))) out.push('two of its questions have the same answer');
+  return out;
 }
 
 /**
@@ -62,8 +74,11 @@ export function usableIn(it: Item): GameType[] {
 /** How many times a game is made again, with a new seed, before giving up on it. */
 export const TRIES = 12;
 
-/** The questions a game can use. */
+/** The questions a game can use (every one: `makeGame` then keeps one per answer). */
 export const poolFor = (type: GameType, items: Item[]) => usable(items).filter((it) => usableIn(it).includes(type));
+
+/** How many questions with different answers a game could use: its biggest size from these questions. */
+export const distinctFor = (type: GameType, items: Item[]) => oneEach(poolFor(type, items), rng(1)).length;
 
 /**
  * Not too many hard questions at once: hard questions are kept to a third of what a puzzle can draw from (which of them,
@@ -77,9 +92,17 @@ export function balanced(items: Item[], r: () => number): Item[] {
   return items.filter((it) => it.level !== 'hard' || keep.has(it.id));
 }
 
-/** One game from these questions, checked; null if this game can't be made from them. */
+/** What one puzzle draws from: the game's questions, one per answer (by the seed), hard ones kept to a third. */
+export const gamePool = (type: GameType, items: Item[], seed: number) =>
+  balanced(oneEach(poolFor(type, items), rng(seed ^ 0x2545f491)), rng(seed ^ 0x5bd1e995));
+
+/**
+ * One game from these questions, checked; null if this game can't be made from them. It uses one question per answer
+ * (picked at random by the seed among those that share one), so with few different answers the game is smaller, down
+ * to the game's least size.
+ */
 export function makeGame<T extends GameType>(type: T, items: Item[], seed: number): Extract<Game, { type: T }> | null {
-  const pool = balanced(poolFor(type, items), rng(seed ^ 0x5bd1e995));
+  const pool = gamePool(type, items, seed);
   for (let t = 0; t < TRIES; t++) {
     const g = MAKE[type](pool, rng(seed + t * 0x9e3779b9));
     if (!g) continue;

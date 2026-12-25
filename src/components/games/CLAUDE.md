@@ -242,6 +242,19 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   on a narrow screen, with New puzzle beside it. Each game's instruction is one short sentence or two. An empty Fill
   gap is a grey box that turns white with a blue edge when typed in. `play.e2e.ts` checks the fit and the one row at
   390px.
+- **One question per answer in every game (25 December 2026, owner):** no crossword, word search, matching, fill in the
+  blank or multiple choice round ever has two questions with the same answer, counting their Also answers, compared without
+  capitals, spaces, hyphens, punctuation or a leading "a", "an" or "the" (`answerKey`, `oneEach` and `sharedAnswer` in
+  `engine/shared.ts`). `makeGame` draws from `gamePool` (`poolFor`, then `oneEach` with the seed, then `balanced`), so which
+  of the questions sharing an answer goes in is picked at random and changes with New puzzle; `checkGame` refuses a puzzle
+  with two of them. With few different answers a game is simply smaller, down to its least size (`distinctFor`, which
+  Try the games' `playable` uses); How it plays (`one-question.ts`) never joins a question to others with its answer. Tests:
+  `engine/one-each.test.ts`, the stress test (it checks against `gamePool`).
+- **No limit on how many questions (25 December 2026, owner):** the 30 per topic and 80 per chapter are gone from the
+  checker (`format.ts`, so `check.mjs` too), the guide and the rules page (version 2.1). The database never had them: a
+  send adds to the chapter's stored questions, numbered after them (`max(question_no) + 1`, up to 999 per topic, the
+  question ID's three digits), and a question the chapter already has is left out (`already`), never put in place of
+  the stored one. Test: "has no limit on how many questions..." in `database.test.ts`.
 - **Nothing is guessed from a question.** Each game uses only what was written
   for it: `Also` lines are the only other answers that count, `Fill` is the
   only fill-in sentence, `Wrong` the only multiple-choice options

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { MAX_ALSO, MAX_ANSWER_WORDS, MAX_OPTIONS, MAX_PER_CHAPTER, MAX_PER_TOPIC, MIN_OPTIONS } from '@/lib/games/format';
+import { MAX_ALSO, MAX_ANSWER_WORDS, MAX_OPTIONS, MIN_OPTIONS } from '@/lib/games/format';
 import { cn } from '@/lib/utils';
 import { btn, lineKind } from './helpers';
 import { Coloured, Reveal } from './shared';
@@ -97,7 +97,7 @@ export function Guide() {
             <li><B>Fill:</B> one <C>___</C> that stands for the whole answer; the rest of the sentence doesn't repeat it. Read it with the answer in the gap: "becomes ___" takes "One-fourth", not "Becomes one-fourth".</li>
             <li><B>Wrong options</B> ({MIN_OPTIONS} to {MAX_OPTIONS}): believable, and the same kind as the answer (a year for a year). Never "All of the above".</li>
             <li><B>Any symbol is fine</B> in a question. If an answer needs one a keyboard doesn't have (<C>x²</C>), add an Also line typed with ordinary keys (<C>x^2</C>).</li>
-            <li><B>At most {MAX_PER_TOPIC} questions per topic</B> and {MAX_PER_CHAPTER} per chapter, no two the same.</li>
+            <li><B>No two questions the same.</B> There is no limit on how many: new questions add to the ones the chapter already has.</li>
           </ul>
         </Card>
 

@@ -352,6 +352,25 @@ describe('the fixed list and sending', () => {
     refused(await send('ann@x.in', [Q('Renamed?', 'A', { chapter_id: 'CBSE10SCI04', chapter_no: 4, chapter: 'Carbon', topic_no: 1, topic: 'Covalent bonds', topic_id: null })]), /Topic 1 of chapter 4 is called "Bonds"/);
   });
 
+  it('has no limit on how many questions a topic or chapter has, and a new send adds to the questions stored, never replacing them (owner, 25 December 2026)', async () => {
+    const many = (n: number, from: number) => Array.from({ length: n }, (_, i) => Q(`How many questions, number ${from + i}?`, `Answer ${from + i}`));
+    const first = await sent('ann@x.in', many(85, 0));
+    expect(first.sent).toBe(85);
+    expect(first.question_ids[84]).toBe('CBSE10SCI01T01Q085');
+    const before = await admin(`select question_id, question, answer from games.questions where chapter_id = 'CBSE10SCI01' order by question_id`);
+    // another 40 for the same chapter and topic: numbered after the 85 stored, which stay exactly as they were
+    const more = await sent('ann@x.in', many(40, 85));
+    expect(more.sent).toBe(40);
+    expect(more.question_ids[0]).toBe('CBSE10SCI01T01Q086');
+    const after = await admin(`select question_id, question, answer from games.questions where chapter_id = 'CBSE10SCI01' order by question_id`);
+    expect(after).toHaveLength(125);
+    expect(after.slice(0, 85)).toEqual(before);
+    // a question the chapter already has is left out, never sent twice or put in place of the stored one
+    const again = await sent('ann@x.in', [...many(1, 0), ...many(1, 125)]);
+    expect([again.sent, again.already]).toEqual([1, 1]);
+    expect(await count(`games.questions where chapter_id = 'CBSE10SCI01'`)).toBe(126);
+  });
+
   it('a chapter the list gives no topics takes topics of its own: the first question under a new one adds it', async () => {
     const MH = (q: string, a: string, x: object = {}) =>
       Q(q, a, { board: 'Maharashtra State Board', chapter_id: 'MH10SCI01', chapter: 'Gravitation', topic_no: null, topic_id: null, topic: '', ...x });

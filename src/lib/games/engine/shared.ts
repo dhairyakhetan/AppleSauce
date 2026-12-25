@@ -35,6 +35,44 @@ export const loose = (s: string) => unaccent(s).toLowerCase().replace(/[^\p{L}\p
 /** The answer and every other accepted answer, in the order written. */
 export const answersOf = (it: Pick<Item, 'answer' | 'also'>) => [it.answer, ...(it.also ?? [])];
 
+/**
+ * How an answer is compared when a game picks its questions (owner, 25 December 2026): capitals, spaces, hyphens and
+ * punctuation don't matter, nor a leading "a", "an" or "the". "The Nile", "nile" and "Ni-le" are one answer.
+ */
+export const answerKey = (s: string) =>
+  unaccent(s).toLowerCase().trim().replace(/^(?:a|an|the)\s+(?=\S)/u, '').replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
+
+/** Every key a question answers to: its answer and each of its other accepted answers. */
+export const answerKeys = (it: Pick<Item, 'answer' | 'also'>) => answersOf(it).map(answerKey).filter(Boolean);
+
+/**
+ * One question per answer (owner, 25 December 2026): no game or round ever has two questions with the same answer,
+ * counting their Also answers. When several share one, which of them goes in is picked at random by `r`, so each new
+ * puzzle can bring another; questions that share none are all kept, in their order.
+ */
+export function oneEach(items: readonly Item[], r: () => number): Item[] {
+  const taken = new Set<string>();
+  const keep = new Set<string>();
+  for (const it of shuffle(items, r)) {
+    const ks = answerKeys(it);
+    if (ks.some((k) => taken.has(k))) continue;
+    for (const k of ks) taken.add(k);
+    keep.add(it.id);
+  }
+  return items.filter((it) => keep.has(it.id));
+}
+
+/** Whether two of these questions share an answer (or an Also answer): what `oneEach` never lets into a game. */
+export function sharedAnswer(items: readonly Item[]): boolean {
+  const seen = new Set<string>();
+  for (const it of items) {
+    const ks = new Set(answerKeys(it));
+    for (const k of ks) { if (seen.has(k)) return true; }
+    for (const k of ks) seen.add(k);
+  }
+  return false;
+}
+
 /** The blank in a fill-in sentence: three or more underscores (two stay text, as in Python's __init__). */
 export const BLANK = /_{3,}/g;
 export const blanks = (s: string) => (s.match(BLANK) ?? []).length;

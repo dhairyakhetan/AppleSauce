@@ -4,7 +4,7 @@ import {
   SUBJECTS, titleCase, writeDetail,
 } from './details';
 import {
-  asText, baseName, blockOf, dbRefuses, doubts, EXAMPLE, format, lineLevels, MAX_ANSWER_WORDS, MAX_PER_CHAPTER, MAX_PER_TOPIC, MAX_QUESTION, missing, NO_ANSWER, NO_FILL,
+  asText, baseName, blockOf, dbRefuses, doubts, EXAMPLE, format, lineLevels, MAX_ANSWER_WORDS, MAX_QUESTION, missing, NO_ANSWER, NO_FILL,
   problemsByRow, visibleIssues,
 } from './format';
 import { counts, setStatus, toCSV, toJSON, toRecord, toTSV, type Bank } from './rows';
@@ -149,12 +149,14 @@ describe('the checks, each on the line to fix', () => {
     expect(problems('Q: Square root of 2, written with the root sign\nA: √2\nAlso: sqrt 2\nFill: The square root of 2 is written ___.\nWrong: 2²; 1/2; 2')).toEqual([]);
   });
 
-  it('allows at most 30 questions in a topic and 80 in a chapter', () => {
+  it('has no limit on how many questions a topic or chapter has (owner, 25 December 2026)', () => {
     const blocks = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `Q: Question number ${from + i}\nA: Answer ${from + i}\nFill: Sentence ${from + i} with ___ in it.`).join('\n\n');
-    const topic = format(`${HEAD}Topic 1: T\n${blocks(MAX_PER_TOPIC + 2)}`);
-    expect(topic.issues.filter((x) => /per topic|in topic 1/.test(x.text))).toHaveLength(2);
-    const chapter = format(`${HEAD}${[1, 2, 3].map((t) => `Topic ${t}: T${t}\n${blocks(MAX_PER_TOPIC - 1, t * 100)}`).join('\n')}`);
-    expect(chapter.issues.filter((x) => /per chapter|in this chapter/.test(x.text))).toHaveLength(3 * (MAX_PER_TOPIC - 1) - MAX_PER_CHAPTER);
+    const topic = format(`${HEAD}Topic 1: T\n${blocks(45)}`);
+    expect(topic.rows).toHaveLength(45);
+    expect(topic.issues.filter((x) => /at most|more than/i.test(x.text))).toEqual([]);
+    const chapter = format(`${HEAD}${[1, 2, 3, 4].map((t) => `Topic ${t}: T${t}\n${blocks(40, t * 100)}`).join('\n')}`);
+    expect(chapter.rows).toHaveLength(160);
+    expect(chapter.issues.filter((x) => /at most|more than/i.test(x.text))).toEqual([]);
   });
 
   it('flags the same question twice in a chapter', () => {

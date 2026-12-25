@@ -29,8 +29,6 @@ export const MAX_ANSWER_WORDS = 6;
 export const MAX_ALSO = 5;
 export const MIN_OPTIONS = 3;
 export const MAX_OPTIONS = 5;
-export const MAX_PER_TOPIC = 30;
-export const MAX_PER_CHAPTER = 80;
 
 /**
  * A problem on a line. `text` is what the page shows the person; `fix` is the same thing as a short instruction for a
@@ -155,7 +153,6 @@ export function format(raw: string): { rows: Row[]; issues: Issue[] } {
   const topicNos = new Map<string, number>(); // chapter + topic name → number, for topics written without one
   const topicMax = new Map<string, number>();
   const perTopic = new Map<string, number>();
-  const perChapter = new Map<string, number>();
   const seen = new Map<string, number>();
   const names = new Map<string, { name: string; line: number }>(); // chapter or topic ID → the name it was first given
   const once = new Set<string>();
@@ -351,13 +348,8 @@ export function format(raw: string): { rows: Row[]; issues: Issue[] } {
     const topicKey = `${chapterKey}\u0001${topicNo ?? ''}`;
     const n = (perTopic.get(topicKey) ?? 0) + 1;
     perTopic.set(topicKey, n);
-    const inChapter = (perChapter.get(chapterKey) ?? 0) + 1;
-    perChapter.set(chapterKey, inChapter);
-    const over = (what: string, most: number) => `Remove this question: ${what} can have at most ${most} questions.`;
-    if (topicNo !== null && n === MAX_PER_TOPIC + 1) err(b.line, `Topic ${topicNo} has more than ${MAX_PER_TOPIC} questions from here on: at most ${MAX_PER_TOPIC} per topic.`, over(`topic ${topicNo}`, MAX_PER_TOPIC));
-    else if (topicNo !== null && n > MAX_PER_TOPIC) err(b.line, `More than ${MAX_PER_TOPIC} questions in topic ${topicNo}.`, over(`topic ${topicNo}`, MAX_PER_TOPIC));
-    if (inChapter === MAX_PER_CHAPTER + 1) err(b.line, `The chapter has more than ${MAX_PER_CHAPTER} questions from here on: at most ${MAX_PER_CHAPTER} per chapter.`, over('the chapter', MAX_PER_CHAPTER));
-    else if (inChapter > MAX_PER_CHAPTER) err(b.line, `More than ${MAX_PER_CHAPTER} questions in this chapter.`, over('the chapter', MAX_PER_CHAPTER));
+    // no limit on how many questions a topic or chapter has (owner, 25 December 2026): what is sent adds to what the
+    // chapter already has, and the database numbers it after them
 
     const level = b.level ? levelOf(b.level.v) : undefined;
     const row: Row = {

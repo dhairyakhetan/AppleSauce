@@ -14,7 +14,7 @@ For each chatbot (ChatGPT, Gemini, Claude) and each of the 4 tests below, so 12 
 4. Paste it into Write questions (`/games?dummy=1` works) and note the problems the page shows, or send all
    12 replies to Claude to score against the checker.
 
-Test 2 is long (up to 80 questions): if the chatbot stops partway, reply "continue" as many times as it asks, and
+Test 2 is long (often 80 questions or more): if the chatbot stops partway, reply "continue" as many times as it asks, and
 paste all its parts together. Note whether it said clearly what was left.
 
 ## What a pass looks like
@@ -22,7 +22,7 @@ paste all its parts together. Note whether it said clearly what was left.
 - The page shows **no problems** for the reply (red or amber), and Send is ready.
 - Every question has Q, A, Fill, Wrong and Level (True/False: Q, A and Level).
 - The chapter and Topic lines are exactly as given.
-- Test 2: 2 to 6 topics, at most 80 questions, a note that they came from general knowledge, and if the reply was
+- Test 2: 2 to 6 topics, a note that they came from general knowledge, and if the reply was
   split, nothing repeated or missing.
 - Tests 1 and 2: right after the code block, a line starting "Source:" (test 1: the teacher's notes; test 2:
   general knowledge of the textbook, with a request to check the facts).
@@ -114,6 +114,7 @@ Topic 2: Transfer of Heat
 
 The page's top line carries the date it was last updated and its version number. What changed in each version:
 
+- 2.1 (25 December 2026): no limit on how many questions a topic or chapter has (it was 30 and 80); a new file adds to the chapter's questions on the site and never replaces them.
 - 1.15 (26 November 2026): the answer is the thing itself, not a phrase about it ("One-fourth", not "Becomes one-fourth"), and questions ask for a thing, not "What happens to…"; the Fill rule and check say to read the sentence with the answer in the gap, with no word said twice; wrong options match the answer's shape; part C has the bad example and its fix. Found in real questions sent on 16 November (ISC Class 12 Physics). The page now sends such a question to the HoD with a note.
 - 1.14 (25 November 2026): the teacher's material comes first; before writing, the chatbot checks it against the chapter and, if any part belongs to another chapter or disagrees with the textbook, asks the teacher and writes nothing until they answer. Every reply names its source on a "Source:" line after the code block.
 - 1.13 (21 November 2026): step 3 no longer claims the page rejects every break; some rules only the chatbot's own check catches.

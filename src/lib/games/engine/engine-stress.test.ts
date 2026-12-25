@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { rng, shuffle, type Item } from './shared';
-import { checkGame, GAME_TYPES, makeGame, makePuzzle, poolFor, TRIES, type Game, type GameType } from './index';
+import { checkGame, GAME_TYPES, gamePool, makeGame, makePuzzle, poolFor, TRIES, type Game, type GameType } from './index';
 import { makeChoice } from './choice';
 import { makeCrossword } from './crossword';
 import { makeFill } from './fill';
@@ -90,7 +90,7 @@ describe('stress', () => {
         const items = gen(r);
         const seed = Math.floor(r() * 2 ** 31);
         for (const type of GAME_TYPES) {
-          const pool = poolFor(type, items);
+          const pool = gamePool(type, items, seed);
           const st = stats.get(`${type}|${kind}`) ?? { sets: 0, made: 0, firstTry: 0, retried: 0, impossible: 0, badFromMaker: 0, ms: 0 };
           stats.set(`${type}|${kind}`, st);
           st.sets++;

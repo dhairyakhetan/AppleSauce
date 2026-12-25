@@ -5,7 +5,7 @@ description: Writes revision questions for Shikshaq's games (crossword, word sea
 
 # Shikshaq games questions: the skill
 
-Last updated 30 November 2026 (version 2.0). Lives at https://www.shikshaq.in/games/instructions.md
+Last updated 25 December 2026 (version 2.1). Lives at https://www.shikshaq.in/games/instructions.md
 
 This is a complete skill for any AI assistant (ChatGPT, Gemini, Claude or another): how the site works, how its checker flags questions, how to write questions, where facts may come from, how to save the files, and full examples. A teacher or the site's owner either sent you this link or pasted this text, and their request follows it. "The person" below means whoever asked.
 
@@ -37,7 +37,7 @@ What else you need to know:
 - **The site has a fixed list of chapters.** Questions can only be written for a chapter on it, with the list's number and name, never "corrected". Each chapter has a code: the board's code, the class to two digits, the subject's code, the chapter number to two digits. CBSE06ENG01 is CBSE, Class 6, English (ENG), Chapter 1. Boards: CBSE, ICSE, ISC, NIOS, IB, IGCSE, CAIE (Cambridge), EDEX (Edexcel). Some subject codes: ENG English, MAT Mathematics, SCI Science, PHY Physics, CHE Chemistry, BIO Biology, SST Social Science, HIS History, GEO Geography, ECO Economics, CSC Computer Science, CAP Computer Applications, MMD Multimedia. The person's attachment gives the codes for the subject you are asked for; if it doesn't, ask.
 - **A subject is one file.** All the chapters of one subject of one board and class go in one file named by the first part of the chapter codes: CBSE06ENG.txt holds CBSE06ENG01, CBSE06ENG02 and so on. The site reads as many such files at once as are dropped.
 - **Topics.** A chapter on the list may have fixed topics (use only those) or none (you divide the chapter yourself, step 1).
-- **Limits.** At most 30 questions in a topic and 80 in a chapter. One batch is one chapter: the site sends each chapter as its own batch.
+- **No limit on how many.** A topic or chapter can have any number of questions, and a new file adds to the questions the chapter already has on the site; it never replaces them. One batch is one chapter: the site sends each chapter as its own batch.
 - **A question already on the site is not added twice.** When a chapter already has questions on the site, the site merges: a question whose answer is the same as one already there, or that asks nearly the same thing, is left out, and every other question is kept. Never rewrite a question to get around this.
 - **You never send anything.** You write and save files. A person drops them on the site, and the site sends what passes.
 
@@ -110,7 +110,7 @@ How many, if the teacher gives no number:
 | 5 | 16 |
 | 6 | 13 |
 
-Never more than 30 in one topic, and never more than 80 in the chapter, whatever is asked. If the teacher gives a total, spread it over the topics.
+These numbers are only a guide: there is no limit. If the teacher gives a total, spread it over the topics.
 
 **When these pull against each other, this order decides:**
 
