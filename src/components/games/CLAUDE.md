@@ -413,10 +413,10 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   loaded again each time it opens) made to feel like a game (owner, 26 December 2026, "make it feel like a game"): a dark header
   with a gold trophy, the target, and chips for the dates, the days left and how many players; a podium for the first three
   (second, first, third; gold, silver and bronze blocks that rise one after another, avatars with initials in a colour from the
-  name, a crown on first place, the count counting up, the other unit under each block); the rest ranked under it (place,
+  name, a crown on first place, the questions counting up, the batches under each block); the rest ranked under it (place,
   avatar, name, the target bar, "3 batches · 15 questions"; the reader's row tinted with "You"); and the reader's place pinned
-  at the foot ("#4 · 2 batches behind #3", or "You are in the lead"). The same counts share a place. Everyone who has checked
-  something in this round of the target, members only as the target; most first by the target's unit, then the other. With no
+  at the foot ("#4 · 12 questions behind #3", or "You are in the lead"). The same counts share a place. Everyone who has checked
+  something in this round of the target, members only as the target; most questions first, then batches, whatever the target counts (owner, 26 December 2026). With no
   target it is everyone's batches and questions of the last 7 days. Names only, never an email. The motion is `games-lb-*` in
   `games.css`, still with reduced motion.
   `games.leaderboard()` (anyone on the team; both counts through `target_done`, read once per unit), in `games_pending.sql`;

@@ -1573,12 +1573,10 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
       const t: FakeTarget = now
         ? { unit: now.unit, amount: now.amount, period: now.period, startsAt: now.startsAt, endsAt: now.endsAt, setBy: '' }
         : { unit: 'batches', amount: 1, period: 'date', startsAt: new Date(Date.now() - 7 * 86_400_000).toISOString(), endsAt: new Date(8.64e15).toISOString(), setBy: '' };
-      const main = (p: { batches: number; questions: number }) => (t.unit === 'questions' ? p.questions : p.batches);
-      const other = (p: { batches: number; questions: number }) => (t.unit === 'questions' ? p.batches : p.questions);
       const people = s.team.filter((p) => !p.moderator && (!now || p.role === 'member'))
         .map((p) => ({ name: p.name ?? 'A team member', batches: targetDone(p.email, { ...t, unit: 'batches' }), questions: targetDone(p.email, { ...t, unit: 'questions' }), me: p.email === DUMMY_ME.email }))
         .filter((p) => p.batches > 0 || p.questions > 0)
-        .sort((a, b) => main(b) - main(a) || other(b) - other(a) || a.name.localeCompare(b.name));
+        .sort((a, b) => b.questions - a.questions || b.batches - a.batches || a.name.localeCompare(b.name));
       return { unit: t.unit, amount: now ? now.amount : null, startsAt: t.startsAt, endsAt: now ? now.endsAt : null, people };
     },
     async loadChecked() {

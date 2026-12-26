@@ -130,8 +130,8 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
   const podium = players.slice(0, 3);
   const rest = players.slice(3);
   const me = players.find((p) => p.me);
-  // the nearest place above the reader with more than them
-  const above = me ? players.slice(0, players.indexOf(me)).reverse().find((x) => main(x) > main(me)) : undefined;
+  // the nearest place above the reader with more questions than them
+  const above = me ? players.slice(0, players.indexOf(me)).reverse().find((x) => x.questions > me.questions) : undefined;
   const daysLeft = b?.endsAt ? Math.max(0, Math.ceil((new Date(b.endsAt).getTime() - Date.now()) / 86_400_000)) : null;
   const chip = 'inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[12px] font-semibold tabular-nums text-background/90';
   const counts = (p: Player) => (
@@ -192,8 +192,8 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
                         </p>
                         {p.me && <span className="rounded-full bg-brand px-2 py-0.5 text-[11px] font-semibold text-white">You</span>}
                         <p className="text-center leading-tight">
-                          <b className="block text-[22px] font-semibold tabular-nums text-foreground"><CountUp to={main(p)} delay={place.delay + 250} /></b>
-                          <span className="text-[12px] text-warm-secondary">{b.unit}</span>
+                          <b className="block text-[22px] font-semibold tabular-nums text-foreground"><CountUp to={p.questions} delay={place.delay + 250} /></b>
+                          <span className="text-[12px] text-warm-secondary">{p.questions === 1 ? 'question' : 'questions'}</span>
                         </p>
                         <span className="sr-only">{`${p.batches} batches · ${p.questions} questions`}</span>
                       </div>
@@ -207,7 +207,7 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
               <li aria-hidden className="mx-4 h-2 rounded-b-xl bg-muted sm:mx-6" />
               {podium.length > 0 && (
                 <li className="grid grid-cols-3 gap-2 px-4 pb-1 pt-3 text-center sm:px-6" aria-hidden>
-                  {[podium[1], podium[0], podium[2]].map((p, i) => <p key={i} className="text-[13px] tabular-nums text-warm-secondary">{p && <><b className="font-semibold text-foreground">{b.unit === 'questions' ? p.batches : p.questions}</b> {b.unit === 'questions' ? (p.batches === 1 ? 'batch' : 'batches') : (p.questions === 1 ? 'question' : 'questions')}</>}</p>)}
+                  {[podium[1], podium[0], podium[2]].map((p, i) => <p key={i} className="text-[13px] tabular-nums text-warm-secondary">{p && <><b className="font-semibold text-foreground">{p.batches}</b> {p.batches === 1 ? 'batch' : 'batches'}</>}</p>)}
                 </li>
               )}
               {rest.map((p, i) => (
@@ -232,7 +232,7 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
               <div className="flex items-center gap-3 border-t border-border bg-card px-5 py-3 sm:px-6" data-testid="board-me">
                 <span className="text-[13px] font-semibold text-warm-secondary">Your place</span>
                 <b className="text-[18px] font-semibold tabular-nums text-foreground">#{me.rank}</b>
-                <span className="ml-auto text-[13px] tabular-nums text-warm-secondary">{above ? `${main(above) - main(me)} ${main(above) - main(me) === 1 ? (b.unit === 'questions' ? 'question' : 'batch') : b.unit} behind #${above.rank}` : 'You are in the lead'}</span>
+                <span className="ml-auto text-[13px] tabular-nums text-warm-secondary">{above ? `${above.questions - me.questions} ${above.questions - me.questions === 1 ? 'question' : 'questions'} behind #${above.rank}` : 'You are in the lead'}</span>
               </div>
             ) : null}
           </div>

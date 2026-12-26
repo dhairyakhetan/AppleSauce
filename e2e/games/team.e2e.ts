@@ -127,7 +127,7 @@ test('everyone sees what they have checked on Approve, and Starts on moves a wee
   await expect(page.getByTestId('my-target')).toContainText(/starts (Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d+/);
 });
 
-test('the leaderboard opens from "x/6 batches completed": a podium for the first three, the rest ranked, the reader\'s place pinned', async ({ page }) => {
+test('the leaderboard opens from "x/6 batches completed": most questions first, a podium for the first three, the reader\'s place pinned', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'ISC', grade: 12, subjects: [] })));
   await open(page, '/games/approve');
@@ -145,7 +145,7 @@ test('the leaderboard opens from "x/6 batches completed": a podium for the first
   // the reader, fourth, has a ranked row with both counts and their place pinned at the foot
   await expect(board.getByTestId('board-counts')).toHaveText(/^1 batch · \d+ questions?$/);
   await expect(board.getByTestId('board-me')).toContainText('#4');
-  await expect(board.getByTestId('board-me')).toContainText('2 batches behind #3');
+  await expect(board.getByTestId('board-me')).toContainText('12 questions behind #3');
   // an HoD sees the same board, with no place of their own
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'HoD', exact: true }).click();

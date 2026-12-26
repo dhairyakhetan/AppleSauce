@@ -1485,7 +1485,7 @@ begin
 end $$;
 -- The leaderboard everyone on the team sees from "2/6 batches completed" on Approve (owner, 26 December 2026): those who have
 -- checked something in this round of the target (members only, as the target), each with the batches and the questions they
--- checked then (owner, 26 December 2026), most first by the target's unit, by name only, never an email; with no target,
+-- checked then (owner, 26 December 2026), most questions first (owner: the top has the most questions), by name only, never an email; with no target,
 -- everyone's of the last 7 days. `me` marks the caller's own line.
 create function games.leaderboard() returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
@@ -1503,8 +1503,7 @@ begin
     'ends_at', case when has then t.ends_at end,
     'people', coalesce((
       select jsonb_agg(jsonb_build_object('name', coalesce(x.name, 'A team member'), 'batches', x.batches, 'questions', x.questions, 'me', x.email = me)
-             order by case when t.unit = 'questions' then x.questions else x.batches end desc,
-                      case when t.unit = 'questions' then x.batches else x.questions end desc, coalesce(x.name, x.email))
+             order by x.questions desc, x.batches desc, coalesce(x.name, x.email))
       from (select m.email, m.name,
                    games.target_done(m.email, row(t.only_row, 'batches', t.amount, t.period, t.starts_at, t.ends_at, t.set_by, t.set_at)::games.target) as batches,
                    games.target_done(m.email, row(t.only_row, 'questions', t.amount, t.period, t.starts_at, t.ends_at, t.set_by, t.set_at)::games.target) as questions

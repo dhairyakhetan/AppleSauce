@@ -1308,8 +1308,8 @@ describe("The team's target", () => {
     const board = async (who: string) => await value(who, 'select games.leaderboard()') as Board;
     refused(await as('stranger@x.in', 'select games.leaderboard()'), /Only people on the games team/);
     refused(await run(db, 'anon', {}, 'select games.leaderboard()'), /permission denied/);
-    const by = (b: Board) => (p: Board['people'][number]) => (b.unit === 'questions' ? p.questions : p.batches);
-    const inOrder = (b: Board) => b.people.every((p, i, a) => p.batches + p.questions > 0 && (i === 0 || by(b)(a[i - 1]) >= by(b)(p)));
+    // most questions first, whatever the target counts (owner, 26 December 2026)
+    const inOrder = (b: Board) => b.people.every((p, i, a) => p.batches + p.questions > 0 && (i === 0 || a[i - 1].questions > p.questions || (a[i - 1].questions === p.questions && a[i - 1].batches >= p.batches)));
     // no target: everyone's batches of the last 7 days
     await admin('delete from games.target');
     const none = await board('ann@x.in');
