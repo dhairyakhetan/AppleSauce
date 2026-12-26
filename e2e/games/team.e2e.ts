@@ -139,16 +139,16 @@ test('the leaderboard opens from "x/6 batches completed": most questions first, 
   // the dummy page: Rohan first (past the target), Priya second, Ananya third; Arjun, with more batches than Ananya but fewer
   // questions, fourth; Kabir, at 0, isn't on it
   await expect(board.locator('[data-podium="1"]')).toContainText('Rohan Mehta');
-  await expect(board.locator('[data-podium="1"]')).toContainText('14 batches · 168 questions');
+  await expect(board.locator('[data-podium="1"]')).toContainText('14 batches · 4,200 questions');
   await expect(board.locator('[data-podium="2"]')).toContainText('Priya Das');
   await expect(board.locator('[data-podium="3"]')).toContainText('Ananya Bose');
-  await expect(board.getByRole('listitem').filter({ hasText: 'Arjun Sen' })).toContainText('108 questions12 batches');
+  await expect(board.getByRole('listitem').filter({ hasText: 'Arjun Sen' })).toContainText('2,700 questions12 batches');
   // Ishaan and Sana are tied, so they share sixth place
   await expect(board.getByRole('listitem').filter({ hasText: /Ishaan Roy|Sana Khan/ }).locator('span').first()).toHaveText('6');
   await expect(board).not.toContainText('Kabir Shah');
   // the reader, fourth, has a ranked row with both counts and their place pinned at the foot
-  await expect(board.getByRole('listitem').filter({ hasText: 'You (dummy)' }).getByTestId('board-counts')).toHaveText(/^\d+ questions\d+ batches$/);
-  await expect(board.getByTestId('board-me')).toHaveText('1 question to catch Dev Malhotra');
+  await expect(board.getByRole('listitem').filter({ hasText: 'You (dummy)' }).getByTestId('board-counts')).toHaveText(/^[\d,]+ questions\d+ batches$/);
+  await expect(board.getByTestId('board-me')).toHaveText('97 questions to catch Dev Malhotra');
   // an HoD sees the same board, with no place of their own
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'HoD', exact: true }).click();

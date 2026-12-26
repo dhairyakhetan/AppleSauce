@@ -404,10 +404,10 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   `games.clear_target()` (HoDs and admins), `games.target_done` (not callable). Part 3 of `games_pending.sql`; until it is run
   the section and the line don't show (`loadTarget` gives undefined). Dummy mode starts with 6 batches a week set by Vikram
   Singh two days ago, and every case of it (20 December 2026, owner; a bigger team on 26 December 2026, owner: "bigger numbers, more
-  people"): twelve members (`MORE` and Kabir Shah are only on the dummy page), batches of 8 to 15 questions, so the leaderboard ranked
-  by questions differs from batches: Rohan first and past the target (14 batches, 168 questions), Priya close behind with fewer batches
-  (11, 165), Arjun with more batches than Ananya but fewer questions (12 and 108 against 9 and 126), Ishaan and Sana tied on the target
-  (6 and 72 each, sharing a place), the rest part of the way, You (dummy) 1 question behind Dev Malhotra, and Kabir, new, at 0. These
+  people"): twelve members (`MORE` and Kabir Shah are only on the dummy page), batches of 200 to 375 questions like the live site's, so the leaderboard ranked
+  by questions differs from batches: Rohan first and past the target (14 batches, 4,200 questions), Priya close behind with fewer batches
+  (11, 4,125), Arjun with more batches than Ananya but fewer questions (12 and 2,700 against 9 and 3,150), Ishaan and Sana tied on the
+  target (6 and 1,800 each, sharing a place), the rest part of the way, You (dummy) 97 questions behind Dev Malhotra, and Kabir, new, at 0. These
   are counts only (`pastDecisions`, `State.past`: never questions, so the tabs and Try the games are unchanged), in the target and in
   Team's table, with older batches from 8 days back for its "all time"; Reset progress clears them like any other. Tests: "The team's target" in `database.test.ts`, `target.test.ts`, the target test in `team.e2e.ts`.
 - **The leaderboard (26 December 2026, owner: "a leaderboard everyone sees, when we click x/6 batches completed, of the people
@@ -420,7 +420,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   colour handed out in the board's order so neighbours never share one, a medal ribbon and ring in the place's colour, a crown
   on first place, the questions counting up, the batches under them, a tick once the target is met); the rest ranked under it
   (place, initials, name, questions and batches on the right; the reader's row tinted); and how far the reader is from the next
-  place pinned at the foot ("1 question to catch Dev Malhotra", or "You are in the lead"). "You" shows beside the reader's
+  place pinned at the foot ("97 questions to catch Dev Malhotra", or "You are in the lead"); the popup is wider from `sm` (`max-w-2xl`, owner 26 December 2026: "make it wider so more numbers fit") and numbers are written with commas ("4,200", `en-IN`). "You" shows beside the reader's
   name unless the name already starts with it. The same counts share a place. Everyone who has checked something in this
   round of the target, members only as the target; most questions first, then batches, whatever the target counts. With no
   target it is everyone's of the last 7 days. Names only, never an email. The motion is `games-lb-*` in `games.css`, still

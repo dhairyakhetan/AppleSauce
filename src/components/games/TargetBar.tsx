@@ -60,7 +60,7 @@ export function MyProgress({ target, checked, api }: { target: Target | null | u
         {chip}
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <Popup className="max-w-md gap-0 overflow-hidden rounded-3xl bg-card p-0 [&>button:last-of-type]:!bg-white/10 [&>button:last-of-type]:!text-white">
+        <Popup className="max-w-md gap-0 overflow-hidden rounded-3xl bg-card p-0 sm:max-w-2xl [&>button:last-of-type]:!bg-white/10 [&>button:last-of-type]:!text-white">
           <LeaderboardBody api={api} open={open} />
         </Popup>
       </Dialog>
@@ -95,7 +95,7 @@ function CountUp({ to, delay = 0 }: { to: number; delay?: number }) {
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [to, delay]);
-  return <>{n}</>;
+  return <>{n.toLocaleString('en-IN')}</>;
 }
 
 type Player = Board['people'][number] & { rank: number; colour: string };
@@ -150,7 +150,7 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
   const above = me ? players.slice(0, players.indexOf(me)).reverse().find((x) => x.questions > me.questions) : undefined;
   const daysLeft = b?.endsAt ? Math.max(0, Math.ceil((new Date(b.endsAt).getTime() - Date.now()) / 86_400_000)) : null;
   const chip = 'inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1 text-[12px] font-medium tabular-nums text-background/90';
-  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
   const met = (p: Player) => b?.amount != null && main(p) >= b.amount;
 
   return (
@@ -187,7 +187,7 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
             <ol className="flex max-h-[62dvh] flex-col overflow-y-auto" aria-label="Leaderboard">
               <li aria-hidden className="pt-4 text-center text-[12px] font-medium text-warm-meta">Questions checked</li>
               {/* the podium: second, first, third, standing on one floor line */}
-              <li className="mx-4 grid grid-cols-3 items-end gap-2 border-b-2 border-border pt-3 sm:mx-6" aria-label={`Top ${podium.length}`}>
+              <li className="mx-4 grid grid-cols-3 items-end gap-2 border-b-2 border-border pt-3 sm:mx-10 sm:gap-6" aria-label={`Top ${podium.length}`}>
                 {[podium[1], podium[0], podium[2]].map((p, i) => {
                   if (!p) return <span key={`empty-${i}`} />;
                   const place = PLACES[Math.min(p.rank, 3) as 1 | 2 | 3];
@@ -200,7 +200,7 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
                         <p className="mt-5 flex max-w-full items-center gap-1.5 text-[13px] font-semibold text-foreground">
                           <span className="truncate">{p.name}</span><YouTag p={p} />
                         </p>
-                        <b className="mt-1 text-[24px] font-semibold leading-none tabular-nums text-foreground"><CountUp to={p.questions} delay={place.delay + 250} /></b>
+                        <b className="mt-1 text-[24px] font-semibold leading-none tabular-nums text-foreground sm:text-[32px]"><CountUp to={p.questions} delay={place.delay + 250} /></b>
                         <span className="mt-1 text-[12px] tabular-nums text-warm-secondary">{plural(p.batches, 'batch', 'batches')}{met(p) && <Check aria-label="target met" className="ml-1 inline size-3.5 text-emerald-600 dark:text-emerald-400" />}</span>
                         <span className="sr-only">{`${plural(p.batches, 'batch', 'batches')} · ${plural(p.questions, 'question', 'questions')}`}</span>
                       </div>

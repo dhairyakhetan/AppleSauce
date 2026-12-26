@@ -45,18 +45,18 @@ const MORE = [
 const [ANANYA, ARJUN, ISHAAN, SANA, KAVYA, DEV, RIYA, ADITYA] = MORE;
 
 /**
- * Every case of the target and the leaderboard in dummy mode (6 batches a week, started two days ago). Batches hold 8 to 15
- * questions, so the board, ranked by questions, differs from a count of batches:
- * Rohan first and past the target (14 batches, 168 questions), Priya close behind with fewer batches (11, 165), Arjun with
- * more batches than Ananya but fewer questions (12 and 108 against 9 and 126), Ishaan and Sana tied on the target (6, 72 each,
- * one shared place), the rest part of the way, You (dummy) 1 question behind Dev, and Kabir, new this week, at 0. Each also
+ * Every case of the target and the leaderboard in dummy mode (6 batches a week, started two days ago). Batches hold 200 to
+ * 375 questions, as big as the live site's (thousands a week), so the board, ranked by questions, differs from a count of batches:
+ * Rohan first and past the target (14 batches, 4,200 questions), Priya close behind with fewer batches (11, 4,125), Arjun with
+ * more batches than Ananya but fewer questions (12 and 2,700 against 9 and 3,150), Ishaan and Sana tied on the target (6, 1,800
+ * each, one shared place), the rest part of the way, You (dummy) behind Dev, and Kabir, new this week, at 0. Each also
  * has older batches from before the start, which count in the Team table's "all time".
  */
 function pastDecisions(): PastDecision[] {
   const plan: [email: string, inWindow: number, perBatch: number, before: number][] = [
-    [ROHAN.email, 14, 12, 6], [PRIYA.email, 11, 15, 4], [ANANYA.email, 9, 14, 3], [ARJUN.email, 12, 9, 5], [MEERA.email, 7, 13, 2],
-    [ISHAAN.email, 6, 12, 2], [SANA.email, 6, 12, 1], [KAVYA.email, 5, 10, 2], [DEV.email, 4, 11, 1], [RIYA.email, 3, 10, 0],
-    [ADITYA.email, 1, 8, 0], [KABIR.email, 0, 0, 0], [DUMMY_ME.email, 4, 10, 3],
+    [ROHAN.email, 14, 300, 6], [PRIYA.email, 11, 375, 4], [ANANYA.email, 9, 350, 3], [ARJUN.email, 12, 225, 5], [MEERA.email, 7, 325, 2],
+    [ISHAAN.email, 6, 300, 2], [SANA.email, 6, 300, 1], [KAVYA.email, 5, 250, 2], [DEV.email, 4, 275, 1], [RIYA.email, 3, 250, 0],
+    [ADITYA.email, 1, 200, 0], [KABIR.email, 0, 0, 0], [DUMMY_ME.email, 4, 250, 3],
   ];
   const out: PastDecision[] = [];
   for (const [by, inWindow, perBatch, before] of plan) {
