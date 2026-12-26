@@ -147,7 +147,7 @@ test('the leaderboard opens from "x/6 batches completed": most questions first, 
   await expect(board.getByRole('listitem').filter({ hasText: /Ishaan Roy|Sana Khan/ }).locator('span').first()).toHaveText('6');
   await expect(board).not.toContainText('Kabir Shah');
   // the reader, fourth, has a ranked row with both counts and their place pinned at the foot
-  await expect(board.getByRole('listitem').filter({ hasText: 'You (dummy)' }).getByTestId('board-counts')).toHaveText(/^\d+ batches[\d,]+ questions$/);
+  await expect(board.getByRole('listitem').filter({ hasText: 'You (dummy)' }).getByTestId('board-counts')).toHaveText(/^\d+ batches[\d,]+ questions1 batch to go$/); // short of the target: what is left, no tick
   await expect(board.getByTestId('board-me')).toHaveText('97 questions to catch Dev Malhotra');
   // an HoD sees the same board, with no place of their own
   await page.keyboard.press('Escape');

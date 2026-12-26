@@ -417,12 +417,13 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   pass the same day): a dark header with a plain gold trophy, "Ranked by questions checked this round", and two chips (the dates
   with the days left, the target); a podium for the first three under one "Batches checked" label (second, first, third;
   gold, silver and bronze blocks, gold the brightest, rising one after another, standing on one floor line; no pictures or
-  initials of people (owner, 26 December 2026: "find another way instead of the pfps"): each wears a medal, a disc in its
-  place's metal with the place on it and a ribbon behind (`Medal`), a crown on first place, the batches counting up with a tick once the target is met, the questions under them); the rest ranked under it
+  initials of people (owner, 26 December 2026: "find another way instead of the pfps", then "gold, silver and bronze stars"):
+  each has a star in its place's metal with the place on it (`Star`), a crown on first place, the batches counting up, the questions under them); the rest ranked under it
   (the place in a small grey circle, the name, batches and under them questions on the right; the reader's row tinted); and how far the reader is from the next
   place pinned at the foot ("97 questions to catch Dev Malhotra", or "You are in the lead"); the popup is wider from `sm` (`max-w-2xl`, owner 26 December 2026: "make it wider so more numbers fit") and numbers are written with commas ("4,200", `en-IN`). "You" shows beside the reader's
-  name unless the name already starts with it. The same counts share a place. Everyone who has checked something in this
-  round of the target, members only as the target; **batches are the main number and questions the sub number, but questions
+  name unless the name already starts with it. The same counts share a place. Everyone who has checked a question in this
+  round of the target, members only as the target; **only who has checked at least one question is on it** (owner, 26 December
+  2026); **no ticks**: someone short of the target has their batches greyed and "3 batches to go" in orange under them; **batches are the main number and questions the sub number, but questions
   decide the order** (owner, 26 December 2026), then batches, whatever the target counts. With no
   target it is everyone's of the last 7 days. Names only, never an email. The motion is `games-lb-*` in `games.css`, still
   with reduced motion.

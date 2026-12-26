@@ -70,9 +70,9 @@ export function MyProgress({ target, checked, api }: { target: Target | null | u
 
 /** The podium's three places: gold, silver and bronze, gold the brightest; each a tone shift inside one hue. */
 const PLACES = {
-  1: { medal: '#f5b301', ring: 'ring-amber-400', block: 'bg-gradient-to-b from-amber-200 to-amber-400 text-amber-950', h: 'h-24', delay: 360 },
-  2: { medal: '#a8b3c2', ring: 'ring-slate-300', block: 'bg-gradient-to-b from-slate-100 to-slate-300 text-slate-800', h: 'h-16', delay: 180 },
-  3: { medal: '#c98a5a', ring: 'ring-orange-300', block: 'bg-gradient-to-b from-orange-100 to-orange-300 text-orange-900', h: 'h-12', delay: 0 },
+  1: { star: '#f7c331', edge: '#c98a00', ink: '#5c3b00', block: 'bg-gradient-to-b from-amber-200 to-amber-400', h: 'h-24', delay: 360 },
+  2: { star: '#d5dbe3', edge: '#8a96a6', ink: '#334155', block: 'bg-gradient-to-b from-slate-100 to-slate-300', h: 'h-16', delay: 180 },
+  3: { star: '#dfa070', edge: '#9c5f33', ink: '#4a2a12', block: 'bg-gradient-to-b from-orange-100 to-orange-300', h: 'h-12', delay: 0 },
 } as const;
 
 /** A number that counts up from 0 when the board opens (at once with reduced motion). */
@@ -98,18 +98,16 @@ type Player = Board['people'][number] & { rank: number };
 /** "24 Dec": the day without its weekday, so the header's chips fit a phone on one line. */
 const dayMonth = (iso: string) => shortDay(iso).replace(/^\S+\s/, '');
 
-/** A medal for each of the first three (owner, 26 December 2026: no pictures of people, so the podium wears medals): a disc
- * in its place's metal with the place on it, and a ribbon behind. */
-function Medal({ rank, place, big }: { rank: number; place: (typeof PLACES)[1 | 2 | 3]; big?: boolean }) {
+/** A star for each of the first three (owner, 26 December 2026: "a gold star, silver and bronze stars"), in its place's
+ * metal with the place on it. No pictures of people. */
+function Star({ rank, place, big }: { rank: number; place: (typeof PLACES)[1 | 2 | 3]; big?: boolean }) {
   return (
-    <span aria-hidden className="relative flex shrink-0 flex-col items-center">
-      <svg viewBox="0 0 28 18" className={cn('absolute -bottom-3', big ? 'w-9' : 'w-7')} fill={place.medal}>
-        <path d="M3 0h8l4 10-5 8-2-5-5 1z" opacity="0.9" />
-        <path d="M25 0h-8l-4 10 5 8 2-5 5 1z" />
+    <span aria-hidden className={cn('relative flex shrink-0 items-center justify-center', big ? 'size-20' : 'size-14')}>
+      <svg viewBox="0 0 24 24" className="absolute inset-0 size-full drop-shadow-sm">
+        <path d="M12 1.8l2.95 6.3 6.9.85-5.08 4.75 1.33 6.83L12 17.15 5.9 20.53l1.33-6.83L2.15 8.95l6.9-.85z"
+          fill={place.star} stroke={place.edge} strokeWidth="1.1" strokeLinejoin="round" />
       </svg>
-      <span className={cn('relative flex items-center justify-center rounded-full font-semibold tabular-nums ring-[3px] ring-offset-2 ring-offset-card', place.block, place.ring, big ? 'size-16 text-[26px]' : 'size-12 text-[20px]')}>
-        {rank}
-      </span>
+      <span className={cn('relative mt-1 font-semibold tabular-nums', big ? 'text-[22px]' : 'text-[16px]')} style={{ color: place.ink }}>{rank}</span>
     </span>
   );
 }
@@ -147,7 +145,9 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
   const chip = 'inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1 text-[12px] font-medium tabular-nums text-background/90';
   const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
   const gap = above && me ? plural(above.questions - me.questions, 'question', 'questions') : '';
-  const met = (p: Player) => b?.amount != null && main(p) >= b.amount;
+  // no ticks (owner, 26 December 2026): someone short of the target has their count greyed and what is left in orange
+  const short = (p: Player) => (b?.amount != null ? Math.max(0, b.amount - main(p)) : 0);
+  const toGo = (p: Player) => (short(p) ? `${plural(short(p), b!.unit === 'questions' ? 'question' : 'batch', b!.unit === 'questions' ? 'questions' : 'batches')} to go` : '');
 
   return (
     <>
@@ -192,12 +192,13 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
                     <div key={`${p.name}-${p.rank}-${i}`} data-podium={p.rank} className="flex min-w-0 flex-col items-center">
                       <div className="games-lb-pop flex min-w-0 max-w-full flex-col items-center pb-3" style={{ animationDelay: `${place.delay + 250}ms` }}>
                         {first && <Crown aria-hidden className="games-lb-crown mb-1 size-6 fill-amber-400 text-amber-500" />}
-                        <Medal rank={p.rank} place={place} big={first} />
+                        <Star rank={p.rank} place={place} big={first} />
                         <p className="mt-5 flex max-w-full items-center gap-1.5 text-[13px] font-semibold text-foreground">
                           <span className="truncate">{p.name}</span><YouTag p={p} />
                         </p>
-                        <b className="mt-1 text-[24px] font-semibold leading-none tabular-nums text-foreground sm:text-[32px]"><CountUp to={p.batches} delay={place.delay + 250} />{met(p) && <Check aria-label="target met" className="ml-1 inline size-4 text-emerald-600 dark:text-emerald-400" />}</b>
+                        <b className={cn('mt-1 text-[24px] font-semibold leading-none tabular-nums sm:text-[32px]', short(p) ? 'text-warm-meta' : 'text-foreground')}><CountUp to={p.batches} delay={place.delay + 250} /></b>
                         <span className="mt-1 text-[12px] tabular-nums text-warm-secondary">{plural(p.questions, 'question', 'questions')}</span>
+                        {short(p) > 0 && <span className="mt-0.5 text-[12px] font-medium tabular-nums text-brand-deep">{toGo(p)}</span>}
                         <span className="sr-only">{`${plural(p.batches, 'batch', 'batches')} · ${plural(p.questions, 'question', 'questions')}`}</span>
                       </div>
                       <div aria-hidden className={cn('games-lb-rise w-full rounded-t-xl', place.block, place.h)} style={{ animationDelay: `${place.delay}ms` }} />
@@ -214,8 +215,9 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
                     <span className="truncate">{p.name}</span><YouTag p={p} />
                   </p>
                   <p className="text-right text-[13px] leading-tight tabular-nums text-warm-secondary" data-testid="board-counts">
-                    <b className="block text-[16px] font-semibold text-foreground">{plural(p.batches, 'batch', 'batches')}{met(p) && <Check aria-label="target met" className="ml-1 inline size-3.5 text-emerald-600 dark:text-emerald-400" />}</b>
+                    <b className={cn('block text-[16px] font-semibold', short(p) ? 'text-warm-meta' : 'text-foreground')}>{plural(p.batches, 'batch', 'batches')}</b>
                     {plural(p.questions, 'question', 'questions')}
+                    {short(p) > 0 && <span className="block text-[12px] font-medium text-brand-deep">{toGo(p)}</span>}
                   </p>
                 </li>
               ))}

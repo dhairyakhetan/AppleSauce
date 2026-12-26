@@ -1596,7 +1596,7 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
         : { unit: 'batches', amount: 1, period: 'date', startsAt: new Date(Date.now() - 7 * 86_400_000).toISOString(), endsAt: new Date(8.64e15).toISOString(), setBy: '' };
       const people = s.team.filter((p) => !p.moderator && (!now || p.role === 'member'))
         .map((p) => ({ name: p.name ?? 'A team member', batches: targetDone(p.email, { ...t, unit: 'batches' }), questions: targetDone(p.email, { ...t, unit: 'questions' }), me: p.email === DUMMY_ME.email }))
-        .filter((p) => p.batches > 0 || p.questions > 0)
+        .filter((p) => p.questions > 0) // at least one question checked, or not on the board (owner, 26 December 2026)
         .sort((a, b) => b.questions - a.questions || b.batches - a.batches || a.name.localeCompare(b.name));
       return { unit: t.unit, amount: now ? now.amount : null, startsAt: t.startsAt, endsAt: now ? now.endsAt : null, people };
     },

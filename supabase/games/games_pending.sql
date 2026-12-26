@@ -79,7 +79,7 @@ begin
                    games.target_done(m.email, row(t.only_row, 'questions', t.amount, t.period, t.starts_at, t.ends_at, t.set_by, t.set_at)::games.target) as questions
             from games.team m
             where not m.moderator and (not has or m.role = 'member')) x
-      where x.batches > 0 or x.questions > 0), '[]'));
+      where x.questions > 0), '[]'));
 end $$;
 revoke execute on function games.leaderboard() from public, anon, authenticated;
 grant execute on function games.leaderboard() to authenticated;

@@ -1484,7 +1484,7 @@ begin
   return games.target();
 end $$;
 -- The leaderboard everyone on the team sees from "2/6 batches completed" on Approve (owner, 26 December 2026): those who have
--- checked something in this round of the target (members only, as the target), each with the batches and the questions they
+-- checked at least one question in this round of the target (members only, as the target), each with the batches and the questions they
 -- checked then (owner, 26 December 2026), most questions first (owner: the top has the most questions), by name only, never an email; with no target,
 -- everyone's of the last 7 days. `me` marks the caller's own line.
 create function games.leaderboard() returns jsonb language plpgsql stable security definer set search_path = ''
@@ -1509,7 +1509,7 @@ begin
                    games.target_done(m.email, row(t.only_row, 'questions', t.amount, t.period, t.starts_at, t.ends_at, t.set_by, t.set_at)::games.target) as questions
             from games.team m
             where not m.moderator and (not has or m.role = 'member')) x
-      where x.batches > 0 or x.questions > 0), '[]'));
+      where x.questions > 0), '[]'));
 end $$;
 create function games.my_checked() returns int language plpgsql stable security definer set search_path = ''
 as $$
