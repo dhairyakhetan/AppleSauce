@@ -410,15 +410,18 @@ ones on the device, with no AI. Brought in from the games site (`main` of
 - **The leaderboard (26 December 2026, owner: "a leaderboard everyone sees, when we click x/6 batches completed, of the people
   who have started checking since the reset; it tracks batches and questions"):** on Approve the "2/6 batches completed" chip
   beside Details is a button (a trophy before it, `MyProgress` with `api`) that opens a popup (`LeaderboardBody` in `TargetBar.tsx`,
-  loaded again each time it opens) made to feel like a game (owner, 26 December 2026, "make it feel like a game"): a dark header
-  with a gold trophy, the target, and chips for the dates, the days left and how many players; a podium for the first three
-  (second, first, third; gold, silver and bronze blocks that rise one after another, avatars with initials in a colour from the
-  name, a crown on first place, the questions counting up, the batches under each block); the rest ranked under it (place,
-  avatar, name, the target bar, "3 batches · 15 questions"; the reader's row tinted with "You"); and the reader's place pinned
-  at the foot ("#4 · 12 questions behind #3", or "You are in the lead"). The same counts share a place. Everyone who has checked
-  something in this round of the target, members only as the target; most questions first, then batches, whatever the target counts (owner, 26 December 2026). With no
-  target it is everyone's batches and questions of the last 7 days. Names only, never an email. The motion is `games-lb-*` in
-  `games.css`, still with reduced motion.
+  loaded again each time it opens) made to feel like a game (owner, 26 December 2026, "make it feel like a game", then an unslop
+  pass the same day): a dark header with a plain gold trophy, "Ranked by questions checked this round", and two chips (the dates
+  with the days left, the target); a podium for the first three under one "Questions checked" label (second, first, third;
+  gold, silver and bronze blocks, gold the brightest, rising one after another, standing on one floor line; initials in a
+  colour handed out in the board's order so neighbours never share one, a medal ribbon and ring in the place's colour, a crown
+  on first place, the questions counting up, the batches under them, a tick once the target is met); the rest ranked under it
+  (place, initials, name, questions and batches on the right; the reader's row tinted); and how far the reader is from the next
+  place pinned at the foot ("12 questions to catch Meera Iyer", or "You are in the lead"). "You" shows beside the reader's
+  name unless the name already starts with it. The same counts share a place. Everyone who has checked something in this
+  round of the target, members only as the target; most questions first, then batches, whatever the target counts. With no
+  target it is everyone's of the last 7 days. Names only, never an email. The motion is `games-lb-*` in `games.css`, still
+  with reduced motion.
   `games.leaderboard()` (anyone on the team; both counts through `target_done`, read once per unit), in `games_pending.sql`;
   until it is run the popup says so. Tests: the leaderboard test in "The team's target" in `database.test.ts`, `team.e2e.ts`.
 - **The target, redone (26 December 2026, owner: "overhaul the set target UI"):** on Team the target reads as a big figure

@@ -252,6 +252,5 @@
 .games-lb-pop { animation: games-lb-pop 420ms var(--ease-out-strong) both; }
 .games-lb-crown { animation: games-lb-crown 600ms var(--ease-out-strong) 900ms both; }
 .games-lb-row { animation: games-lb-row 360ms var(--ease-out-strong) both; }
-.games-lb-trophy { animation: games-lb-trophy 700ms ease-in-out 200ms both; }
-.games-lb-spark { background-image: radial-gradient(circle at 12% 30%, rgb(251 191 36 / 0.35) 0 2px, transparent 3px), radial-gradient(circle at 78% 22%, rgb(255 255 255 / 0.25) 0 1.5px, transparent 2.5px), radial-gradient(circle at 90% 70%, rgb(251 191 36 / 0.3) 0 2px, transparent 3px), radial-gradient(circle at 40% 85%, rgb(255 255 255 / 0.2) 0 1.5px, transparent 2.5px), radial-gradient(circle at 62% 50%, rgb(251 191 36 / 0.25) 0 1.5px, transparent 2.5px); }
+.games-lb-trophy { animation: games-lb-trophy 700ms var(--ease-out-strong) 200ms both; }
 @media (prefers-reduced-motion: reduce) { .games-lb-rise, .games-lb-pop, .games-lb-crown, .games-lb-row, .games-lb-trophy { animation: none; } }

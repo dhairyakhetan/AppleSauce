@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CalendarDays, Check, Crown, Timer, Trophy, Users } from 'lucide-react';
+import { CalendarDays, Check, Crown, Flame, Target as TargetIcon, Trophy } from 'lucide-react';
 import type { GamesApi } from '@/lib/games/api';
 import type { Leaderboard as Board, Target, TargetUnit } from '@/lib/games/rows';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -68,16 +68,15 @@ export function MyProgress({ target, checked, api }: { target: Target | null | u
   );
 }
 
-/** A colour for each person's initials, picked from their name so it stays the same. */
-const AVATAR = ['bg-sky-500', 'bg-violet-500', 'bg-emerald-500', 'bg-rose-500', 'bg-amber-500', 'bg-teal-500', 'bg-fuchsia-500', 'bg-indigo-500'];
-const avatarOf = (name: string) => AVATAR[[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % AVATAR.length];
+/** Colours for the initials, handed out in the board's order so no two people near each other share one. */
+const AVATAR = ['bg-sky-600', 'bg-violet-600', 'bg-emerald-600', 'bg-rose-600', 'bg-teal-600', 'bg-indigo-600', 'bg-fuchsia-600', 'bg-cyan-700'];
 const initials = (name: string) => name.replace(/\(.*?\)/g, '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('') || '?';
 
-/** The podium's three places: gold, silver and bronze, each with its height (first is tallest). */
+/** The podium's three places: gold, silver and bronze, gold the brightest; each a tone shift inside one hue. */
 const PLACES = {
-  1: { ring: 'ring-amber-400', block: 'bg-gradient-to-b from-amber-300 to-amber-500 text-amber-950', h: 'h-28', delay: 360 },
-  2: { ring: 'ring-slate-300', block: 'bg-gradient-to-b from-slate-200 to-slate-400 text-slate-900', h: 'h-20', delay: 180 },
-  3: { ring: 'ring-orange-400', block: 'bg-gradient-to-b from-orange-300 to-orange-600 text-orange-950', h: 'h-14', delay: 0 },
+  1: { medal: '#f5b301', ring: 'ring-amber-400', block: 'bg-gradient-to-b from-amber-200 to-amber-400 text-amber-950', h: 'h-24', delay: 360 },
+  2: { medal: '#a8b3c2', ring: 'ring-slate-300', block: 'bg-gradient-to-b from-slate-100 to-slate-300 text-slate-800', h: 'h-16', delay: 180 },
+  3: { medal: '#c98a5a', ring: 'ring-orange-300', block: 'bg-gradient-to-b from-orange-100 to-orange-300 text-orange-900', h: 'h-12', delay: 0 },
 } as const;
 
 /** A number that counts up from 0 when the board opens (at once with reduced motion). */
@@ -99,20 +98,37 @@ function CountUp({ to, delay = 0 }: { to: number; delay?: number }) {
   return <>{n}</>;
 }
 
-type Player = Board['people'][number] & { rank: number };
+type Player = Board['people'][number] & { rank: number; colour: string };
+/** "24 Dec": the day without its weekday, so the header's chips fit a phone on one line. */
+const dayMonth = (iso: string) => shortDay(iso).replace(/^\S+\s/, '');
 
-function Avatar({ p, size, ring }: { p: Player; size: string; ring?: string }) {
+function Avatar({ p, size, medal }: { p: Player; size: string; medal?: (typeof PLACES)[1 | 2 | 3] }) {
   return (
-    <span aria-hidden className={cn('flex shrink-0 items-center justify-center rounded-full font-semibold text-white', avatarOf(p.name), size, ring && `ring-4 ${ring} ring-offset-2 ring-offset-card`)}>
-      {initials(p.name)}
+    <span aria-hidden className="relative flex shrink-0 flex-col items-center">
+      {/* the signature: a medal ribbon behind each of the first three */}
+      {medal && (
+        <svg viewBox="0 0 28 18" className="absolute -bottom-3 w-7" fill={medal.medal}>
+          <path d="M3 0h8l4 10-5 8-2-5-5 1z" opacity="0.9" />
+          <path d="M25 0h-8l-4 10 5 8 2-5 5 1z" />
+        </svg>
+      )}
+      <span className={cn('relative flex items-center justify-center rounded-full font-semibold text-white', p.colour, size, medal && `ring-[3px] ${medal.ring} ring-offset-2 ring-offset-card`)}>
+        {initials(p.name)}
+      </span>
     </span>
   );
 }
 
-/** The leaderboard (owner, 26 December 2026: "make it feel like a game"): opened from "2/6 batches completed" on Approve, the
- * same for everyone on the team. The first three stand on a podium (gold in the middle, a crown on top), the rest are ranked
- * under it, and the reader's own place is pinned at the foot. Batches and questions for each, counting up as it opens. Who has
- * checked something in this round of the target; with no target, the last 7 days. Loaded again each time it opens. */
+/** "You" beside the reader's own name, unless the name already says it. */
+function YouTag({ p }: { p: Player }) {
+  if (!p.me || /^you\b/i.test(p.name)) return null;
+  return <span className="shrink-0 rounded-md bg-brand px-1.5 py-0.5 text-[11px] font-semibold text-white">You</span>;
+}
+
+/** The leaderboard (owner, 26 December 2026: "make it feel like a game"; ranked by questions checked, batches shown too):
+ * opened from "2/6 batches completed" on Approve, the same for everyone on the team. The first three stand on a podium (gold in
+ * the middle, a crown and medal ribbons), the rest are ranked under it, and how far the reader is from the next place is pinned
+ * at the foot. Who has checked something in this round of the target; with no target, the last 7 days. Loaded each time it opens. */
 function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
   const [board, setBoard] = useState<Board | null | undefined>(null);
   const [error, setError] = useState('');
@@ -126,40 +142,33 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
   const b = board;
   const main = (p: Board['people'][number]) => (b?.unit === 'questions' ? p.questions : p.batches);
   // the same counts share a place
-  const players: Player[] = (b?.people ?? []).map((p, _, all) => ({ ...p, rank: all.findIndex((x) => x.batches === p.batches && x.questions === p.questions) + 1 }));
+  const players: Player[] = (b?.people ?? []).map((p, i, all) => ({ ...p, rank: all.findIndex((x) => x.batches === p.batches && x.questions === p.questions) + 1, colour: AVATAR[i % AVATAR.length] }));
   const podium = players.slice(0, 3);
   const rest = players.slice(3);
   const me = players.find((p) => p.me);
   // the nearest place above the reader with more questions than them
   const above = me ? players.slice(0, players.indexOf(me)).reverse().find((x) => x.questions > me.questions) : undefined;
   const daysLeft = b?.endsAt ? Math.max(0, Math.ceil((new Date(b.endsAt).getTime() - Date.now()) / 86_400_000)) : null;
-  const chip = 'inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[12px] font-semibold tabular-nums text-background/90';
-  const counts = (p: Player) => (
-    <p className="text-[13px] tabular-nums text-warm-secondary" data-testid="board-counts">
-      <b className="font-semibold text-foreground">{p.batches}</b> {p.batches === 1 ? 'batch' : 'batches'} · <b className="font-semibold text-foreground">{p.questions}</b> {p.questions === 1 ? 'question' : 'questions'}
-    </p>
-  );
+  const chip = 'inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1 text-[12px] font-medium tabular-nums text-background/90';
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const met = (p: Player) => b?.amount != null && main(p) >= b.amount;
 
   return (
     <>
-      <div className="relative overflow-hidden bg-panel px-5 pb-5 pt-5 text-background sm:px-6">
-        <span aria-hidden className="games-lb-spark pointer-events-none absolute inset-0" />
-        <div className="relative flex items-center gap-3 pr-10">
-          <span aria-hidden className="games-lb-trophy flex size-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-b from-amber-300 to-amber-500 text-amber-950 shadow-lg">
-            <Trophy className="size-6" />
-          </span>
+      <div className="bg-panel px-5 pb-5 pt-5 text-background sm:px-6">
+        <div className="flex items-center gap-3 pr-10">
+          <Trophy aria-hidden className="games-lb-trophy size-7 shrink-0 text-amber-400" strokeWidth={1.75} />
           <div className="flex min-w-0 flex-col">
             <DialogTitle className="text-[20px] font-semibold text-background">Leaderboard</DialogTitle>
             <DialogDescription className="text-[13px] text-background/70">
-              {b ? (b.amount !== null ? `Target: ${amountOf(b.amount, b.unit)} each member` : 'Batches and questions checked in the last 7 days') : 'Who has checked the most this round.'}
+              {b?.amount === null ? 'Questions checked in the last 7 days' : 'Ranked by questions checked this round'}
             </DialogDescription>
           </div>
         </div>
         {b && (
-          <div className="relative mt-4 flex flex-wrap gap-2">
-            <span className={chip}><CalendarDays aria-hidden className="size-3.5" />{shortDay(b.startsAt)}{b.endsAt ? ` → ${shortDay(b.endsAt)}` : ' → today'}</span>
-            {daysLeft !== null && <span className={chip}><Timer aria-hidden className="size-3.5" />{daysLeft === 0 ? 'Ends today' : `${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left`}</span>}
-            <span className={chip}><Users aria-hidden className="size-3.5" />{players.length} {players.length === 1 ? 'player' : 'players'}</span>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <span className={chip}><CalendarDays aria-hidden className="size-3.5" />{dayMonth(b.startsAt)} → {b.endsAt ? dayMonth(b.endsAt) : 'today'}{daysLeft !== null && ` · ${daysLeft === 0 ? 'ends today' : `${plural(daysLeft, 'day', 'days')} left`}`}</span>
+            {b.amount !== null && <span className={chip}><TargetIcon aria-hidden className="size-3.5" />Target {amountOf(b.amount, b.unit)}</span>}
           </div>
         )}
       </div>
@@ -169,70 +178,61 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
         : b === null ? <p className="px-5 py-12 text-center text-[14px] text-warm-secondary" aria-live="polite">Loading the leaderboard…</p>
         : !players.length ? (
           <div className="flex flex-col items-center gap-2 px-5 py-10 text-center">
-            <span aria-hidden className="flex size-14 items-center justify-center rounded-full bg-muted"><Trophy className="size-7 text-warm-meta" /></span>
+            <Trophy aria-hidden className="size-8 text-warm-meta" strokeWidth={1.5} />
             <p className="text-[16px] font-semibold text-foreground">The board is empty</p>
             <p className="text-[14px] text-warm-secondary">Nobody has checked anything yet{b.amount !== null ? ' this round' : ''}. Check a batch to take first place.</p>
           </div>
         ) : (
           <div className="flex min-h-0 flex-col">
             <ol className="flex max-h-[62dvh] flex-col overflow-y-auto" aria-label="Leaderboard">
-              {/* the podium: second, first, third */}
-              <li className="grid grid-cols-3 items-end gap-2 px-4 pt-6 sm:px-6" aria-label={`Top ${podium.length}`}>
+              <li aria-hidden className="pt-4 text-center text-[12px] font-medium text-warm-meta">Questions checked</li>
+              {/* the podium: second, first, third, standing on one floor line */}
+              <li className="mx-4 grid grid-cols-3 items-end gap-2 border-b-2 border-border pt-3 sm:mx-6" aria-label={`Top ${podium.length}`}>
                 {[podium[1], podium[0], podium[2]].map((p, i) => {
                   if (!p) return <span key={`empty-${i}`} />;
                   const place = PLACES[Math.min(p.rank, 3) as 1 | 2 | 3];
                   const first = p.rank === 1;
                   return (
                     <div key={`${p.name}-${p.rank}-${i}`} data-podium={p.rank} className="flex min-w-0 flex-col items-center">
-                      <div className="games-lb-pop flex min-w-0 flex-col items-center gap-1.5 pb-2" style={{ animationDelay: `${place.delay + 250}ms` }}>
-                        {first && <Crown aria-hidden className="games-lb-crown size-6 fill-amber-400 text-amber-500" />}
-                        <Avatar p={p} size={first ? 'size-16 text-[20px]' : 'size-12 text-[16px]'} ring={place.ring} />
-                        <p className="mt-1 flex max-w-full items-center gap-1 text-[13px] font-semibold text-foreground">
-                          <span className="truncate">{p.name}</span>
+                      <div className="games-lb-pop flex min-w-0 max-w-full flex-col items-center pb-3" style={{ animationDelay: `${place.delay + 250}ms` }}>
+                        {first && <Crown aria-hidden className="games-lb-crown mb-1 size-6 fill-amber-400 text-amber-500" />}
+                        <Avatar p={p} size={first ? 'size-16 text-[20px]' : 'size-12 text-[16px]'} medal={place} />
+                        <p className="mt-5 flex max-w-full items-center gap-1.5 text-[13px] font-semibold text-foreground">
+                          <span className="truncate">{p.name}</span><YouTag p={p} />
                         </p>
-                        {p.me && <span className="rounded-full bg-brand px-2 py-0.5 text-[11px] font-semibold text-white">You</span>}
-                        <p className="text-center leading-tight">
-                          <b className="block text-[22px] font-semibold tabular-nums text-foreground"><CountUp to={p.questions} delay={place.delay + 250} /></b>
-                          <span className="text-[12px] text-warm-secondary">{p.questions === 1 ? 'question' : 'questions'}</span>
-                        </p>
-                        <span className="sr-only">{`${p.batches} batches · ${p.questions} questions`}</span>
+                        <b className="mt-1 text-[24px] font-semibold leading-none tabular-nums text-foreground"><CountUp to={p.questions} delay={place.delay + 250} /></b>
+                        <span className="mt-1 text-[12px] tabular-nums text-warm-secondary">{plural(p.batches, 'batch', 'batches')}{met(p) && <Check aria-label="target met" className="ml-1 inline size-3.5 text-emerald-600 dark:text-emerald-400" />}</span>
+                        <span className="sr-only">{`${plural(p.batches, 'batch', 'batches')} · ${plural(p.questions, 'question', 'questions')}`}</span>
                       </div>
-                      <div className={cn('games-lb-rise flex w-full items-start justify-center rounded-t-2xl pt-2 text-[22px] font-semibold shadow-inner', place.block, place.h)} style={{ animationDelay: `${place.delay}ms` }}>
+                      <div className={cn('games-lb-rise flex w-full items-start justify-center rounded-t-xl pt-2 text-[20px] font-semibold', place.block, place.h)} style={{ animationDelay: `${place.delay}ms` }}>
                         {p.rank}
                       </div>
                     </div>
                   );
                 })}
               </li>
-              <li aria-hidden className="mx-4 h-2 rounded-b-xl bg-muted sm:mx-6" />
-              {podium.length > 0 && (
-                <li className="grid grid-cols-3 gap-2 px-4 pb-1 pt-3 text-center sm:px-6" aria-hidden>
-                  {[podium[1], podium[0], podium[2]].map((p, i) => <p key={i} className="text-[13px] tabular-nums text-warm-secondary">{p && <><b className="font-semibold text-foreground">{p.batches}</b> {p.batches === 1 ? 'batch' : 'batches'}</>}</p>)}
-                </li>
-              )}
+              <li aria-hidden className="h-3" />
               {rest.map((p, i) => (
-                <li key={`${p.name}-${i}`} className={cn('games-lb-row mx-2 grid grid-cols-[2rem_auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 rounded-2xl px-3 py-3 sm:mx-4', p.me ? 'bg-brand-subtle ring-1 ring-brand/30' : 'odd:bg-muted/60')}
+                <li key={`${p.name}-${i}`} className={cn('games-lb-row mx-2 grid grid-cols-[2rem_auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-xl px-3 py-2.5 sm:mx-4', p.me ? 'bg-brand-subtle' : 'odd:bg-muted/60')}
                   style={{ animationDelay: `${600 + i * 50}ms` }}>
                   <span className="text-center text-[15px] font-semibold tabular-nums text-warm-secondary">{p.rank}</span>
                   <Avatar p={p} size="size-9 text-[13px]" />
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <p className="flex min-w-0 items-center gap-2 text-[14px] font-semibold text-foreground">
-                      <span className="truncate">{p.name}</span>
-                      {p.me && <span className="shrink-0 rounded-full bg-brand px-2 py-0.5 text-[11px] font-semibold text-white">You</span>}
-                    </p>
-                    {b.amount !== null && <TargetBar done={main(p)} amount={b.amount} unit={b.unit} />}
-                    {counts(p)}
-                  </div>
+                  <p className="flex min-w-0 items-center gap-2 text-[14px] font-semibold text-foreground">
+                    <span className="truncate">{p.name}</span><YouTag p={p} />
+                  </p>
+                  <p className="text-right text-[13px] leading-tight tabular-nums text-warm-secondary" data-testid="board-counts">
+                    <b className="block text-[16px] font-semibold text-foreground">{plural(p.questions, 'question', 'questions')}</b>
+                    {plural(p.batches, 'batch', 'batches')}{met(p) && <Check aria-label="target met" className="ml-1 inline size-3.5 text-emerald-600 dark:text-emerald-400" />}
+                  </p>
                 </li>
               ))}
               <li aria-hidden className="h-3" />
             </ol>
-            {/* the reader's own place, always in view */}
+            {/* how far the reader is from the next place, always in view */}
             {me ? (
-              <div className="flex items-center gap-3 border-t border-border bg-card px-5 py-3 sm:px-6" data-testid="board-me">
-                <span className="text-[13px] font-semibold text-warm-secondary">Your place</span>
-                <b className="text-[18px] font-semibold tabular-nums text-foreground">#{me.rank}</b>
-                <span className="ml-auto text-[13px] tabular-nums text-warm-secondary">{above ? `${above.questions - me.questions} ${above.questions - me.questions === 1 ? 'question' : 'questions'} behind #${above.rank}` : 'You are in the lead'}</span>
+              <div className="flex items-center gap-2 border-t border-border bg-card px-5 py-3 text-[13px] sm:px-6" data-testid="board-me">
+                <Flame aria-hidden className="size-4 text-brand" strokeWidth={1.75} />
+                <span className="tabular-nums text-foreground">{above ? `${plural(above.questions - me.questions, 'question', 'questions')} to catch ${above.name}` : 'You are in the lead'}</span>
               </div>
             ) : null}
           </div>

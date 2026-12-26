@@ -134,8 +134,8 @@ test('the leaderboard opens from "x/6 batches completed": most questions first, 
   await page.getByRole('button', { name: 'Member', exact: true }).click();
   await page.getByRole('button', { name: /^Leaderboard/ }).click();
   const board = page.getByRole('dialog', { name: 'Leaderboard' });
-  await expect(board.getByText('Target: 6 batches each member')).toBeVisible();
-  await expect(board.getByText('4 players')).toBeVisible();
+  await expect(board.getByText('Ranked by questions checked this round')).toBeVisible();
+  await expect(board.getByText('Target 6 batches')).toBeVisible();
   // the dummy page: Rohan first (past the target), Priya second, Meera third; Kabir, at 0, isn't on it
   await expect(board.locator('[data-podium="1"]')).toContainText('Rohan Mehta');
   await expect(board.locator('[data-podium="1"]')).toContainText('8 batches · 40 questions');
@@ -143,9 +143,8 @@ test('the leaderboard opens from "x/6 batches completed": most questions first, 
   await expect(board.locator('[data-podium="3"]')).toContainText('Meera Iyer');
   await expect(board).not.toContainText('Kabir Shah');
   // the reader, fourth, has a ranked row with both counts and their place pinned at the foot
-  await expect(board.getByTestId('board-counts')).toHaveText(/^1 batch · \d+ questions?$/);
-  await expect(board.getByTestId('board-me')).toContainText('#4');
-  await expect(board.getByTestId('board-me')).toContainText('12 questions behind #3');
+  await expect(board.getByTestId('board-counts')).toHaveText(/^\d+ questions?1 batch$/);
+  await expect(board.getByTestId('board-me')).toHaveText('12 questions to catch Meera Iyer');
   // an HoD sees the same board, with no place of their own
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'HoD', exact: true }).click();
