@@ -53,7 +53,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   (everyone on the team), `/games/team` Team (admins), `/games/chapters`
   Chapters (admins). `pages/Games.tsx` picks
   the part; `RouteTransition` in `App.tsx` keeps `/games/*` mounted, so the text
-  being written survives moving between parts. Footerless, like `/hod`, and
+  being written survives moving between parts. Footerless, like `/hod`, every part including Write questions (`FOOTERLESS_ROUTES` in `lib/chromeless-routes.ts`; Write was added 26 December 2026), and
   without the "Ask AI" button (`Chatbot.tsx` treats `/games` as a work tool).
 - **Who gets in:** only emails on the games team's own list, in its own
   `games` schema. Being a Shikshaq admin, HOD or checker doesn't put anyone on
