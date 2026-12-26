@@ -1287,8 +1287,12 @@ describe("The team's target", () => {
     expect(new Date(later.starts_at).getTime()).toBe(new Date(monday).getTime());
     expect(new Date(later.ends_at).getTime() - new Date(monday).getTime()).toBe(7 * 86_400_000);
     expect(later.mine).toBe(0);
-    refused(await as('hod@x.in', 'select games.set_target($1, $2, $3, null, false, $4::timestamptz) r', ['batches', 6, 'week', new Date(Date.now() + 20 * 86_400_000).toISOString()]), /next few days/);
-    refused(await as('hod@x.in', 'select games.set_target($1, $2, $3, null, false, $4::timestamptz) r', ['batches', 6, 'week', new Date(Date.now() - 86_400_000).toISOString()]), /next few days/);
+    refused(await as('hod@x.in', 'select games.set_target($1, $2, $3, null, false, $4::timestamptz) r', ['batches', 6, 'week', new Date(Date.now() + 20 * 86_400_000).toISOString()]), /up to 2 days ago or in the next few days/);
+    // ... or on one of the 2 days before today (26 December 2026, owner), never further back
+    refused(await as('hod@x.in', 'select games.set_target($1, $2, $3, null, false, $4::timestamptz) r', ['batches', 6, 'week', new Date(Date.now() - 4 * 86_400_000).toISOString()]), /up to 2 days ago/);
+    const twoBack = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    const back = await value('hod@x.in', 'select games.set_target($1, $2, $3, null, false, $4::timestamptz)', ['batches', 6, 'week', twoBack]);
+    expect(new Date(back.starts_at).getTime()).toBe(new Date(twoBack).getTime());
     // the batches each person has checked in the last 7 days, for anyone on the team: the same counting as the target
     expect(await value('tgt@x.in', 'select games.my_checked()')).toBe(2);
     expect(await value('hod@x.in', 'select games.my_checked()')).toEqual(expect.any(Number));

@@ -1469,8 +1469,8 @@ begin
   if p_amount is null or p_amount not between 1 and 10000 then raise exception 'The target needs a number from 1 to 10000.'; end if;
   if p_period is null or p_period not in ('week', 'month', 'date') then raise exception 'Choose when the target ends.'; end if;
   if p_period = 'date' and p_ends_at is null then raise exception 'Type the date the target ends.'; end if;
-  if p_starts_at is not null and p_starts_at not between now() - interval '1 minute' and now() + interval '8 days' then
-    raise exception 'The target can start today or in the next few days.'; end if;
+  if p_starts_at is not null and p_starts_at not between now() - interval '3 days' and now() + interval '8 days' then
+    raise exception 'The target can start up to 2 days ago or in the next few days.'; end if;
   select * into t from games.target;
   -- a start day picked (Starts on) moves the start; else Reset starts now, and Save keeps it
   start := case when p_starts_at is not null then p_starts_at when p_reset or not found then now() else t.starts_at end;

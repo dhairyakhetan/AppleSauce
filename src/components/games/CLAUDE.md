@@ -26,7 +26,7 @@ to, so anything changed there stays changed.
 target) is `archive/games_pending_run_20261225.sql` (the 19 December one, Skip batch and Skip question, the from-memory flag and
 2 minute holds, is `archive/games_pending_run_20261219.sql`), and `games_pending.sql` started again from it. **Waiting to be run:**
 every rejected question for admins (`games.all_rejected`, 25 December 2026) and the waiting questions for merging dropped files
-(`games.waiting_questions`, 26 December 2026). It is ONE short file with no comments (owner, 19 December 2026: the shorter version became `games_pending.sql` and the long one with comments was dropped; no `games_pending_short.sql`): one line at the top says what is in it, then `begin;` ... `commit;` and the check rows. **Every new database change goes into
+(`games.waiting_questions`, 26 December 2026), and `set_target` allowing a start up to 2 days ago (26 December 2026). It is ONE short file with no comments (owner, 19 December 2026: the shorter version became `games_pending.sql` and the long one with comments was dropped; no `games_pending_short.sql`): one line at the top says what is in it, then `begin;` ... `commit;` and the check rows. **Every new database change goes into
 `games_pending.sql`** (added to its one-line summary at the top, and its own rows in the check), never into a separate
 paste file, and the file is sent to the owner after every change to it. It stays one transaction, safe to run twice, games schema only, no
 row changed, with "The check" after `commit;` (every row ok). `database.test.ts` ("games_pending.sql takes the live database...") installs
@@ -258,9 +258,10 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   (admins only, newest first, at most 5000, each with `resent` true once a question with the same words was sent again and
   waits or is approved), saying "Every rejected question on the team, with its reason."; HoDs and members still see only their
   own. A small button beside the search, **Copy rejected** (26 December 2026, owner: "nothing other than the question and its rejection reason"), copies what the tab already holds (no second load), less the `resent` ones, or only
-  what the open search finds, as plain lines and nothing else (`rejectedPrompt` in `prompt.ts`): for each question its chapter code
-  (`CBSE07SCI04`), the question exactly as it was sent and its reason on one line, with a blank line between questions; no
-  instruction line, no link, no answers or options (it is pasted in the question maker's folder, whose files carry the rules). "Copied N rejected questions" shows in
+  what the open search finds, as plain lines and nothing else (`rejectedPrompt` in `prompt.ts`): for each question "Chapter code:
+  CBSE07SCI04", then the whole question as it was sent (`blockOf`: Q, A, Also, Fill, Wrong, Level, Source), then "Rejection reason:
+  ..." on one line, with a blank line between questions; no instruction line and no link (it is pasted in the question maker's
+  folder, whose files carry the rules). "Copied N rejected questions" shows in
   a small popup at the bottom that goes by itself (`showToast` and `ToastBar` in `Toast.tsx`, where the Undo bar sits).
   Without the SQL the tab is the person's own and the button says to run it. `games.all_rejected` is in `games_pending.sql`.
   Tests: "admins see every rejected question" in `database.test.ts`, the Rejected test in `prompt.test.ts`, "an admin copies
@@ -413,6 +414,10 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   week, Every month, Pick a date); a muted box holds Starts on (or the end date) and a preview of the end with what happens then;
   Save target is the one solid button (full width on a phone), with Reset progress and Remove target as quiet text buttons beside it.
   Names the tests use are kept (`target-now`, `target-ends`, "How many", the switch's label). Checked at 1366 and 390 wide.
+  The same day (owner): the white highlight of both switches slides to the choice (`SlidingPill`), and the dates box eases to
+  its new size with the new row rising in (`Morph`); **Starts on offers 2 days before today, today and 2 days after** ("Thu 24
+  Dec" ... "Today, Sat 26 Dec" ... "Mon 28 Dec"; no "Keep:"; the day it starts now is chosen and saving it changes nothing; a
+  start further back is listed too), and `set_target` allows a start up to 3 days back (in `games_pending.sql`).
 - **Approve questions, the unslop pass (20 December 2026, owner: all but "less colour"):** the page is named once ("Games
   team" as the title, the part in the heading for screen readers only); the parts are text tabs with a line under the
   chosen one (`SlidingPill line`), unlike the pill tabs inside a part; the batch strip is one line ("1 batch to check · Get

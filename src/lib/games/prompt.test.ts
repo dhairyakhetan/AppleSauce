@@ -279,16 +279,22 @@ describe('the skill: how the site works, the checker, saving files, sources and 
 });
 
 describe('the Rejected tab\'s "Copy rejected" (admins)', () => {
-  it('is only each question: its chapter code, the question as it was sent, and the reason', () => {
+  it('is only each question: its chapter code, the whole question as it was sent, and the reason', () => {
     const rows = format(`Board: CBSE\nClass: 7\nSubject: Science\nChapter 4: Heat\nTopic 1: Hot and Cold\n\nQ: Instrument that measures temperature\nA: Barometer\nFill: A ___ measures how hot something is.\nWrong: Ammeter; Hygrometer; Odometer\nLevel: easy\n\nQ: Heat flows from a hot body to a cold one\nA: True\nLevel: easy\n`).rows;
     const qs = rows.map((r, i) => ({ ...r, id: `q${i}`, batch: 'b', status: 'rejected' as const, reviewedAt: null, note: i ? 'Too easy.' : 'The answer is wrong:\n it is a thermometer.' }));
-    expect(rejectedPrompt(qs)).toBe(`CBSE07SCI04
-Instrument that measures temperature
-The answer is wrong: it is a thermometer.
+    expect(rejectedPrompt(qs)).toBe(`Chapter code: CBSE07SCI04
+Q: Instrument that measures temperature
+A: Barometer
+Fill: A ___ measures how hot something is.
+Wrong: Ammeter; Hygrometer; Odometer
+Level: easy
+Rejection reason: The answer is wrong: it is a thermometer.
 
-CBSE07SCI04
-Heat flows from a hot body to a cold one
-Too easy.
+Chapter code: CBSE07SCI04
+Q: Heat flows from a hot body to a cold one
+A: True
+Level: easy
+Rejection reason: Too easy.
 `);
   });
 });

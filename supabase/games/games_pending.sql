@@ -1,4 +1,4 @@
--- Games: every rejected question for admins (the Rejected tab and Copy for the AI), and the waiting questions for merging dropped files. Backup first, paste all, Run. Both rows should say ok.
+-- Games: every rejected question for admins (the Rejected tab and Copy rejected), the waiting questions for merging dropped files, and a team target that can start up to 2 days ago. Backup first, paste all, Run. All three rows should say ok.
 begin;
 create or replace function games.all_rejected() returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
@@ -30,10 +30,39 @@ begin
 end $$;
 revoke execute on function games.waiting_questions(text[]) from public, anon, authenticated;
 grant execute on function games.waiting_questions(text[]) to authenticated;
+create or replace function games.set_target(p_unit text, p_amount int, p_period text, p_ends_at timestamptz default null, p_reset boolean default false, p_starts_at timestamptz default null) returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  t games.target%rowtype;
+  start timestamptz;
+  fin timestamptz;
+begin
+  if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can set the team''s target.'; end if;
+  if p_unit is null or p_unit not in ('batches', 'questions') then raise exception 'Choose batches or questions.'; end if;
+  if p_amount is null or p_amount not between 1 and 10000 then raise exception 'The target needs a number from 1 to 10000.'; end if;
+  if p_period is null or p_period not in ('week', 'month', 'date') then raise exception 'Choose when the target ends.'; end if;
+  if p_period = 'date' and p_ends_at is null then raise exception 'Type the date the target ends.'; end if;
+  if p_starts_at is not null and p_starts_at not between now() - interval '3 days' and now() + interval '8 days' then
+    raise exception 'The target can start up to 2 days ago or in the next few days.'; end if;
+  select * into t from games.target;
+  -- a start day picked (Starts on) moves the start; else Reset starts now, and Save keeps it
+  start := case when p_starts_at is not null then p_starts_at when p_reset or not found then now() else t.starts_at end;
+  fin := case p_period when 'week' then start + interval '7 days' when 'month' then start + interval '1 month' else p_ends_at end;
+  if p_period = 'date' and fin <= greatest(now(), start) then raise exception 'That end date has already passed. Choose a later one.'; end if;
+  if p_period = 'date' and fin > now() + interval '1 year' then raise exception 'The end date can be at most a year away.'; end if;
+  insert into games.target (unit, amount, period, starts_at, ends_at, set_by, set_at)
+  values (p_unit, p_amount, p_period, start, fin, games.proven_email(), now())
+  on conflict (only_row) do update set unit = excluded.unit, amount = excluded.amount, period = excluded.period, starts_at = excluded.starts_at,
+    ends_at = excluded.ends_at, set_by = excluded.set_by, set_at = excluded.set_at;
+  return games.target();
+end $$;
 commit;
 select 'rejected for admins' as what, case when to_regprocedure('games.all_rejected()') is not null
   and has_function_privilege('authenticated', 'games.all_rejected()', 'EXECUTE') and not has_function_privilege('anon', 'games.all_rejected()', 'EXECUTE')
   then 'ok' else 'NOT OK' end as result
 union all select 'waiting for merging', case when to_regprocedure('games.waiting_questions(text[])') is not null
   and has_function_privilege('authenticated', 'games.waiting_questions(text[])', 'EXECUTE') and not has_function_privilege('anon', 'games.waiting_questions(text[])', 'EXECUTE')
+  then 'ok' else 'NOT OK' end
+union all select 'target from 2 days ago', case when pg_get_functiondef('games.set_target(text,int,text,timestamptz,boolean,timestamptz)'::regprocedure) like '%now() - interval ''3 days''%'
   then 'ok' else 'NOT OK' end;

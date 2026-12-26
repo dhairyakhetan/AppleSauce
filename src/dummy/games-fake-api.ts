@@ -1535,8 +1535,8 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
       if (roleOf() === 'member') throw new Error("Only HoDs and admins can set the team's target.");
       if (!Number.isInteger(amount) || amount < 1 || amount > 10_000) throw new Error('The target needs a number from 1 to 10000.');
       if (period === 'date' && !endsAt) throw new Error('Type the date the target ends.');
-      if (startsAt && (new Date(startsAt).getTime() < Date.now() - 60_000 || new Date(startsAt).getTime() > Date.now() + 8 * 86_400_000))
-        throw new Error('The target can start today or in the next few days.');
+      if (startsAt && (new Date(startsAt).getTime() < Date.now() - 3 * 86_400_000 || new Date(startsAt).getTime() > Date.now() + 8 * 86_400_000))
+        throw new Error('The target can start up to 2 days ago or in the next few days.');
       const start = startsAt ? new Date(startsAt) : reset || !s.target ? new Date() : new Date(s.target.startsAt);
       // a 7 day or 1 month target keeps its first end here and starts again by itself (roundOf), as in the database
       const fin = period === 'date' ? new Date(endsAt!) : new Date(endFor(period, start.getTime(), '', start.getTime())!);

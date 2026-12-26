@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Popup } from './Popup';
 import { btn, CARD, FIELD, useLatch } from './helpers';
-import { FadeAway, Morph } from './shared';
+import { FadeAway, Morph, SlidingPill } from './shared';
 import { Picker } from './Picker';
 import { TargetBar } from './TargetBar';
 
@@ -29,14 +29,18 @@ const AGAIN: Record<TargetPeriod, string> = { week: ' Â· every week', month: ' Â
 
 type Asking = 'reset' | 'remove' | null;
 
+/** The 5 days Starts on offers: 2 before today, today and 2 after (YYYY-MM-DD). */
+const nearDays = () => [-2, -1, 0, 1, 2].map((k) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + k); return dayOf(d.toISOString()); });
+
 export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: Target | null; onChange: (t: Target | null) => void }) {
+  const near = nearDays();
   const [open, setOpen] = useState(false);
   const [unit, setUnit] = useState<TargetUnit>('batches');
   const [amount, setAmount] = useState('6');
   const [period, setPeriod] = useState<TargetPeriod>('week');
   const [date, setDate] = useState('');
-  /** Starts on, for a week or month (20 December 2026, owner): 'keep' (an existing target's start), 'today', or one of the
-   * next 3 days (its first moment, YYYY-MM-DD). */
+  /** Starts on, for a week or month (26 December 2026, owner: "2 days before the current day and 2 days after"): 'today', or
+   * another of those days (its first moment, YYYY-MM-DD); 'keep' is an existing target's start when it is none of them. */
   const [startDay, setStartDay] = useState('today');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -52,7 +56,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
     setAmount(String(target?.amount ?? 6));
     setPeriod(target?.period ?? 'week');
     setDate(target?.period === 'date' ? indiaDayOf(target.endsAt) : '');
-    setStartDay(target ? 'keep' : 'today');
+    setStartDay(target ? (near.includes(dayOf(target.startsAt)) ? (dayOf(target.startsAt) === near[2] ? 'today' : dayOf(target.startsAt)) : 'keep') : 'today');
     setError('');
     setAsking(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on opening, not when the target is read again meanwhile
@@ -95,14 +99,17 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
   };
 
   const today = dayOf(new Date().toISOString());
-  // Starts on: today, or the first moment of one of the next 3 days, each with its day of the week
+  // Starts on: today, or the first moment of one of the 2 days before or after, each with its day of the week; a target
+  // set further back keeps its own day as an option too
+  const ownDay = target ? dayOf(target.startsAt) : null;
   const startOptions = [
-    ...(target ? [{ value: 'keep', label: `Keep: ${shortDay(target.startsAt)}` }] : []),
-    { value: 'today', label: `Today, ${shortDay(new Date().toISOString())}` },
-    ...[1, 2, 3].map((k) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + k); return { value: dayOf(d.toISOString()), label: shortDay(d.toISOString()) }; }),
+    ...(ownDay && !near.includes(ownDay) ? [{ value: 'keep', label: shortDay(target!.startsAt) }] : []),
+    ...near.map((d) => (d === today ? { value: 'today', label: `Today, ${shortDay(new Date().toISOString())}` } : { value: d, label: shortDay(new Date(`${d}T12:00:00`).toISOString()) })),
   ];
   const repeats = period !== 'date';
-  const startIso = !repeats || startDay === 'keep' ? null : startDay === 'today' ? new Date().toISOString() : new Date(`${startDay}T00:00:00`).toISOString();
+  // the day it starts now is no change (the count stays); any other day moves the start
+  const picked = startDay === 'today' ? today : startDay;
+  const startIso = !repeats || startDay === 'keep' || picked === ownDay ? null : startDay === 'today' ? new Date().toISOString() : new Date(`${startDay}T00:00:00`).toISOString();
   const yearOn = dayOf(new Date(Date.now() + 365 * 86_400_000).toISOString());
   // when it would end: Save keeps the start (so the count), a new target or a reset starts now
   const savedEnd = endFor(period, startIso ?? (target ? target.startsAt : Date.now()), date);
@@ -113,8 +120,10 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
   const members = target?.people?.length ?? 0;
   const chip = 'inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-[13px] text-foreground tabular-nums';
   const label = 'text-[13px] font-semibold text-warm-secondary';
-  const seg = (on: boolean) => cn('flex min-h-10 min-w-0 flex-1 items-center justify-center rounded-[10px] px-1.5 text-[14px] font-semibold transition-colors sm:px-3',
-    on ? 'bg-card text-foreground shadow-sm ring-1 ring-border' : 'text-warm-secondary hover:text-foreground');
+  // a segment of a sliding choice: the white highlight behind the chosen one glides between them (SlidingPill)
+  const seg = (on: boolean) => cn('relative z-[1] flex min-h-10 min-w-0 flex-1 items-center justify-center rounded-[10px] px-1.5 text-[14px] font-semibold transition-colors duration-200 sm:px-3',
+    on ? 'text-foreground' : 'text-warm-secondary hover:text-foreground');
+  const pill = 'rounded-[10px] bg-card shadow-sm ring-1 ring-border';
 
   return (
     <section aria-labelledby="target-h" className={cn(CARD, 'flex flex-col gap-5 p-4 sm:p-6')}>
@@ -184,20 +193,22 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
                     <Plus aria-hidden className="size-4" />
                   </button>
                 </div>
-                <button type="button" title="Click to change" className="flex h-11 min-w-0 items-center gap-1 rounded-xl bg-muted p-1"
+                <button type="button" title="Click to change" className="relative flex h-11 min-w-0 items-center gap-1 rounded-xl bg-muted p-1"
                   aria-label={`${unit === 'batches' ? 'Batches' : 'Questions'} (click to change to ${unit === 'batches' ? 'questions' : 'batches'})`}
                   onClick={() => { setUnit((u) => (u === 'batches' ? 'questions' : 'batches')); setAsking(null); }}>
-                  <span aria-hidden className={seg(unit === 'batches')}>Batches</span>
-                  <span aria-hidden className={seg(unit === 'questions')}>Questions</span>
+                  <SlidingPill active={unit} className={pill} />
+                  <span aria-hidden data-pill="batches" className={seg(unit === 'batches')}>Batches</span>
+                  <span aria-hidden data-pill="questions" className={seg(unit === 'questions')}>Questions</span>
                 </button>
               </div>
             </div>
 
             <fieldset className="flex flex-col gap-2">
               <legend className={cn(label, 'mb-2')}>How long</legend>
-              <div className="flex items-center gap-1 rounded-xl bg-muted p-1">
+              <div className="relative flex items-center gap-1 rounded-xl bg-muted p-1">
+                <SlidingPill active={period} className={pill} />
                 {ENDS.map((o) => (
-                  <label key={o.value} className={cn(seg(period === o.value), 'cursor-pointer focus-within:ring-2 focus-within:ring-focus')}>
+                  <label key={o.value} data-pill={o.value} className={cn(seg(period === o.value), 'cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus')}>
                     <input type="radio" name="target-ends" value={o.value} checked={period === o.value} className="sr-only"
                       onChange={() => { setPeriod(o.value); setError(''); setAsking(null); }} />
                     {o.label}
@@ -206,6 +217,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
               </div>
             </fieldset>
 
+            <Morph step={repeats ? 'repeats' : 'date'} className="rounded-2xl">
             <div className="flex flex-col gap-3 rounded-2xl bg-muted p-4">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 {repeats ? (
@@ -237,6 +249,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
                 </div>
               </div>
             </div>
+            </Morph>
 
             {error && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">{error}</p>}
 

@@ -838,7 +838,7 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
               {hint && <p className="min-w-0 flex-1 basis-52 text-[13px] text-warm-secondary">{hint}</p>}
               {canSeeAll && tab === 'rejected' && (
                 <button type="button" className={chip('card', 'ml-auto h-9 shrink-0 gap-1.5 px-3 text-[13px]')} disabled={copyingAll || (!noAllRejected.current && !pages.rejected.done)}
-                  title="Copies each rejected question not copied before: its chapter code, the question and the reason. With the search open, only the ones it finds. They then move under Copied."
+                  title="Copies each rejected question not copied before: its chapter code, the whole question and the reason. With the search open, only the ones it finds. They then move under Copied."
                   onClick={() => void copyAllRejected()}>
                   {copyingAll ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Copy className="size-4" aria-hidden />}
                   Copy rejected

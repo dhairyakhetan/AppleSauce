@@ -391,7 +391,7 @@ test('an admin copies the new rejected questions for the AI; copied ones move un
   await copy.click();
   const one = await page.evaluate(() => navigator.clipboard.readText());
   // only the chapter code, the question and the reason
-  expect(one).toMatch(/^[A-Z]+\d{2}[A-Z]+\d{2}\n.*colder object.*\n.+\n$/);
+  expect(one).toMatch(/^Chapter code: [A-Z]+\d{2}[A-Z]+\d{2}\nQ: .*colder object.*\nA: .+\n(.+\n)*Rejection reason: .+\n$/);
   await page.getByRole('button', { name: 'Close search' }).click();
   // the bar at the bottom says so; the copied one sits under Copied (kept in this browser)
   await expect(page.locator('[data-undo-bar]')).toContainText('Copied 1 rejected question.');
@@ -404,7 +404,7 @@ test('an admin copies the new rejected questions for the AI; copied ones move un
   const blocks = rest.trim().split('\n\n');
   const n = blocks.length;
   expect(n).toBeGreaterThan(1);
-  expect(blocks.every((b) => b.split('\n').length === 3)).toBe(true);
+  expect(blocks.every((b) => /^Chapter code: \S+\nQ: .+\nA: [\s\S]*\nRejection reason: .+$/.test(b))).toBe(true);
   await expect(page.locator('[data-copied]')).toContainText(`Copied ${n + 1} questions`);
   await expect(page.getByText('Every rejected question has been copied for the AI. New ones show here.')).toBeVisible();
   await copy.click();

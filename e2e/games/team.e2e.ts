@@ -102,7 +102,7 @@ test("Set target for team: a button opens it; an HoD sets questions or batches, 
   await expect(mine).toHaveCount(0, { timeout: 5_000 });
 });
 
-test('everyone sees what they have checked on Approve, and Starts on moves a weekly target to one of the next 3 days', async ({ page }) => {
+test('everyone sees what they have checked on Approve, and Starts on moves a weekly target to a day from 2 before today to 2 after', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'ISC', grade: 12, subjects: [] })));
   await open(page, '/games/approve');
@@ -114,9 +114,10 @@ test('everyone sees what they have checked on Approve, and Starts on moves a wee
   const box = page.getByRole('region', { name: 'Set target for team' });
   await box.getByRole('button', { name: 'Change target' }).click();
   const form = page.getByRole('dialog', { name: 'Change the team’s target' });
-  await form.getByRole('button', { name: /^Starts on: Keep: / }).click();
+  await form.getByRole('button', { name: /^Starts on/ }).click();
   const options = page.getByRole('option');
-  await expect(options).toHaveCount(5); // keep, today and the next 3 days
+  await expect(options).toHaveCount(5); // 2 days before today, today and 2 days after (the dummy target started 2 days ago, one of them)
+  await expect(options.nth(0)).toHaveAttribute('aria-selected', 'true');
   await options.nth(4).click();
   await expect(form.getByText('A new start day counts everyone from 0 from then.')).toBeVisible();
   await form.getByRole('button', { name: 'Save target' }).click();
