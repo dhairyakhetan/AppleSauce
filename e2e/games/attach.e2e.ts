@@ -218,3 +218,14 @@ test('Undo after dropping files over typed questions brings the questions back, 
   await expect(page.getByRole('heading', { name: 'Your files' })).toHaveCount(0);
   await expect(page.locator('textarea#q')).toHaveValue(/Q: What is rust\?/);
 });
+
+test('a file with old and new questions together sends each question once, the last copy, with no error (26 December 2026)', async ({ page }) => {
+  await openPage(page);
+  const cap = sample('CBSE10CAP.txt');
+  // the whole file twice, the second time with one wrong option changed: 15 questions written twice
+  const again = cap.text.replace(/^Wrong: (.+)$/m, 'Wrong: $1; Changed option');
+  await drop(page, [{ ...cap, text: `${cap.text.trimEnd()}\n\n${again}` }]);
+  await expect(page.getByText('15 questions left out: written twice in a file, so only the last copy is kept.')).toBeVisible();
+  await expect(page.getByText(/1 error|errors/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Send all 15 questions' })).toBeEnabled();
+});

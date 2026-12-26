@@ -9,6 +9,7 @@ import { ALL_BOARDS, chapterId, checkBoard, checkClass, checkSubject, readMeta, 
 import { checkList } from './catalog';
 import { loose } from './engine/shared';
 import { format, problemsByRow } from './format';
+import { REPEAT_ERROR, repeatRows } from './merge';
 import type { ListChapter } from './rows';
 
 /** Biggest file (about 5,000 questions), so a wrong file can't freeze the page. */
@@ -50,6 +51,8 @@ export interface Attached {
   /** Chapters the list has for this subject (null when the list isn't loaded), and those of them the file lacks. */
   onList: number | null; lacks: number[];
   questions: number;
+  /** Questions left out because the file has them again further down (old and new files put together). */
+  repeats: number;
   /** How many of them say `Source: memory` (written from the AI's own knowledge, not the book). */
   fromMemory: number;
   errors: number; notes: number;
@@ -85,9 +88,13 @@ const list3 = (n: number[]) => (n.length > 6 ? `${n.slice(0, 6).join(', ')} and 
 export function describe(name: string, rawText: string, list: ListChapter[] | null): Attached {
   const text = cleanText(rawText);
   const warnings: string[] = [];
-  const { rows, issues } = format(text);
-  const extra = list ? checkList(text, rows, list).issues : [];
-  const all = [...issues, ...extra];
+  const { rows: written, issues } = format(text);
+  const extra = list ? checkList(text, written, list).issues : [];
+  // a question written twice in a chapter is one question: every copy but the last is left out, with its problems
+  const again = repeatRows(written);
+  const spans = [...again.keys()].map((r) => [r.line, r.end ?? r.line]);
+  const all = [...issues, ...extra].filter((x) => !x.text.startsWith(REPEAT_ERROR) && !spans.some(([a, b]) => x.line >= a && x.line <= b));
+  const rows = written.filter((r) => !again.has(r));
 
   // every chapter line, with the board, class and subject in force at it
   let board = ''; let cls: number | null = null; let subject = '';
@@ -142,7 +149,7 @@ export function describe(name: string, rawText: string, list: ListChapter[] | nu
     byChapter, broken, other: [...outside.values()].map((o) => ({ text: o.text, fixes: [...o.fixes] })),
     name, text, board: first.board, class: first.class, subject: first.subject, id, named, chapters,
     chapterIds: chapters.flatMap((n) => chapterId(boardCode, first.class, code, n) ?? []), key: `${first.board}|${first.class}|${first.subject}`,
-    onList: onListChapters ? onListChapters.length : null, lacks, questions: rows.length, fromMemory: rows.filter((r) => r.fromMemory).length,
+    onList: onListChapters ? onListChapters.length : null, lacks, questions: rows.length, repeats: again.size, fromMemory: rows.filter((r) => r.fromMemory).length,
     errors: all.filter((x) => x.level === 'error').length, notes: all.filter((x) => x.level === 'warn').length, warnings,
   };
 }

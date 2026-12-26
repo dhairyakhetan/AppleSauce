@@ -240,7 +240,7 @@ describe('installing it', () => {
     expect(await callable('anon')).toEqual([]);
     expect(await callable('authenticated')).toEqual(['admin_list', 'admin_people', 'admin_remove', 'admin_save_chapters', 'admin_set_role',
       'admin_topic_questions', 'all_rejected', 'bank', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'clear_target', 'edit_question', 'hod_set_status', 'my_checked', 'my_decided', 'my_role', 'my_waiting',
-      'release_batch', 'release_claims', 'set_target', 'submit_batch', 'target', 'team_activity']);
+      'release_batch', 'release_claims', 'set_target', 'submit_batch', 'target', 'team_activity', 'waiting_questions']);
   });
 });
 
@@ -353,23 +353,28 @@ describe('the fixed list and sending', () => {
   });
 
   it('has no limit on how many questions a topic or chapter has, and a new send adds to the questions stored, never replacing them (owner, 25 December 2026)', async () => {
-    const many = (n: number, from: number) => Array.from({ length: n }, (_, i) => Q(`How many questions, number ${from + i}?`, `Answer ${from + i}`));
+    // topic 4, which no other test uses; what it sends is taken away at the end, so the tests after it see the same database
+    const T4 = { topic_id: 'CBSE10SCI01T04', topic_no: 4, topic: 'Topic 4' };
+    const many = (n: number, from: number) => Array.from({ length: n }, (_, i) => Q(`How many questions, number ${from + i}?`, `Answer ${from + i}`, T4));
+    const mine = `games.questions where topic_id = 'CBSE10SCI01T04'`;
     const first = await sent('ann@x.in', many(85, 0));
     expect(first.sent).toBe(85);
-    expect(first.question_ids[84]).toBe('CBSE10SCI01T01Q085');
-    const before = await admin(`select question_id, question, answer from games.questions where chapter_id = 'CBSE10SCI01' order by question_id`);
+    expect(first.question_ids[84]).toBe('CBSE10SCI01T04Q085');
+    const before = await admin(`select question_id, question, answer from ${mine} order by question_id`);
     // another 40 for the same chapter and topic: numbered after the 85 stored, which stay exactly as they were
     const more = await sent('ann@x.in', many(40, 85));
     expect(more.sent).toBe(40);
-    expect(more.question_ids[0]).toBe('CBSE10SCI01T01Q086');
-    const after = await admin(`select question_id, question, answer from games.questions where chapter_id = 'CBSE10SCI01' order by question_id`);
+    expect(more.question_ids[0]).toBe('CBSE10SCI01T04Q086');
+    const after = await admin(`select question_id, question, answer from ${mine} order by question_id`);
     expect(after).toHaveLength(125);
     expect(after.slice(0, 85)).toEqual(before);
     // a question the chapter already has is left out, never sent twice or put in place of the stored one
     const again = await sent('ann@x.in', [...many(1, 0), ...many(1, 125)]);
     expect([again.sent, again.already]).toEqual([1, 1]);
-    expect(await count(`games.questions where chapter_id = 'CBSE10SCI01'`)).toBe(126);
+    expect(await count(mine)).toBe(126);
+    await admin(`delete from games.batches where batch_id in (select batch_id from ${mine})`);
   });
+
 
   it('admins see every rejected question with its reason and who rejected it, and which were sent again with the same words; nobody else does', async () => {
     const r = await sent('ann@x.in', [Q('Gas given off when zinc meets acid?', 'Oxygen'), Q('Salt in sea water?', 'Sodium chloride'), Q('Rust is which oxide?', 'Iron oxide')]);
@@ -385,6 +390,27 @@ describe('the fixed list and sending', () => {
     await sent('ann@x.in', [Q('Gas given off when zinc meets acid?', 'Hydrogen')]);
     expect((await value('mod@x.in', 'select games.all_rejected()')).map((q: Json) => [q.question_id, q.resent])).toEqual([[b, false], [a, true]]);
   });
+
+  it('admins read the words and answers of the questions still waiting in some chapters, for merging dropped files; nobody else does', async () => {
+    const T4 = { topic_id: 'CBSE10SCI01T04', topic_no: 4, topic: 'Topic 4' };
+    const r = await sent('ann@x.in', [Q('Waiting test: gas from zinc and acid?', 'Hydrogen', { ...T4, also: ['H2'] }), Q('Waiting test: salt in sea water?', 'Sodium chloride', T4), Q('Waiting test: rust is which oxide?', 'Iron oxide', T4)]);
+    const [a, b, c] = r.question_ids;
+    await admin(`update games.questions set status = 'approved', reviewed_by = 'hod@x.in', reviewed_at = now() where question_id = $1`, [a]);
+    await admin(`update games.questions set status = 'rejected', note = 'Too easy.', reviewed_by = 'hod@x.in', reviewed_at = now() where question_id = $1`, [b]);
+    refused(await as('hod@x.in', "select games.waiting_questions(array['CBSE10SCI01'])"), /Only admins can see the waiting questions/);
+    refused(await as('ann@x.in', "select games.waiting_questions(array['CBSE10SCI01'])"), /Only admins/);
+    // only what waits (approved ones come from bank(), rejected ones are left out), only in the chapters asked for
+    const got = await value('mod@x.in', "select games.waiting_questions(array['CBSE10SCI01'])");
+    const words = got.map((q: Json) => q.question);
+    expect(got.find((q: Json) => q.question === 'Waiting test: rust is which oxide?')).toEqual({ chapter_id: 'CBSE10SCI01', question: 'Waiting test: rust is which oxide?', answer: 'Iron oxide', also: [] });
+    expect(words).not.toContain('Waiting test: gas from zinc and acid?');
+    expect(words).not.toContain('Waiting test: salt in sea water?');
+    expect(await count(`games.questions where chapter_id = 'CBSE10SCI01' and status = 'pending'`)).toBe(got.length);
+    expect((await value('mod@x.in', "select games.waiting_questions(array['ROB'])"))).toEqual([]);
+    expect(await value('mod@x.in', 'select games.waiting_questions(null)')).toEqual([]);
+    await admin(`delete from games.batches where batch_id in (select batch_id from games.questions where question_id = any($1))`, [[a, b, c]]);
+  });
+
 
   it('a chapter the list gives no topics takes topics of its own: the first question under a new one adds it', async () => {
     const MH = (q: string, a: string, x: object = {}) =>

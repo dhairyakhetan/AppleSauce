@@ -12,6 +12,7 @@ import { APPROVE_TOUR, Tour } from './Tour';
 import { cn } from '@/lib/utils';
 import { btn, chip, copyText, download, FIELD, lessMotion, LINKISH, plural, useEnter, useLatch, when } from './helpers';
 import { keepUndo, offerUndo } from './Undo';
+import { markCopied, readCopied } from '@/lib/games/copied';
 import { Empty, FadeAway, Loading, LoadFailed, Morph, Reveal, RowsTable, SlidingPill } from './shared';
 import { MyProgress } from './TargetBar';
 import { showToast } from './Toast';
@@ -130,6 +131,9 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
   const [copyingAll, setCopyingAll] = useState(false);
   /** The database has no games.all_rejected yet: the Rejected tab is the person's own, and Copy all says so. */
   const noAllRejected = useRef(false);
+  /** Admins' Rejected tab: the questions already copied for the AI, in this browser (they sit under Copied). */
+  const [copiedIds, setCopiedIds] = useState<Set<string>>(() => (canSeeAll ? readCopied() : new Set()));
+  const [copiedOpen, setCopiedOpen] = useState(false);
   /** Skip batch: whether the database can give one batch back, and the batch whose "skip it?" question is open. */
   const [canSkip, setCanSkip] = useState(false);
   const [skipAsk, setSkipAsk] = useState<string | null>(null);
@@ -530,16 +534,19 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
    * prompt for the AI to fix; its answer is pasted into Write questions and sent again. */
   const copyAllRejected = async () => {
     if (noAllRejected.current) { setSaveError('Copying every rejected question needs the latest games_pending.sql to be run first.'); return; }
-    // what the tab already holds: everyone's rejected questions, less those sent again with the same words
+    // what the tab already holds: everyone's rejected questions not copied before, less those sent again with the same words
     const words = search.open ? search.text.trim() : '';
-    const pick = (bank?.questions ?? []).filter((q) => q.status === 'rejected' && !q.resent && (!words || matchesSearch(q, words)));
-    if (!pick.length) { showToast(words ? `No rejected question has "${words}"` : 'No rejected questions to fix'); return; }
+    const pick = (bank?.questions ?? []).filter((q) => q.status === 'rejected' && !q.resent && !copiedIds.has(q.id) && (!words || matchesSearch(q, words)));
+    if (!pick.length) { showToast(words ? `No new rejected question has "${words}"` : 'No new rejected questions to copy'); return; }
     setCopyingAll(true);
     setSaveError('');
     const ok = await copyText(rejectedPrompt(pick));
     setCopyingAll(false);
     if (!ok) { setSaveError("Couldn't copy the rejected questions. Try again."); return; }
-    showToast(`Copied ${plural(pick.length, 'rejected question')}`);
+    // they move under Copied, so the next copy takes only new ones; Undo moves them back
+    const ids = pick.map((q) => q.id);
+    setCopiedIds(markCopied(ids));
+    offerUndo(`Copied ${plural(pick.length, 'rejected question')}`, () => setCopiedIds(markCopied(ids, false)));
   };
   const copyBatch = async (batch: string, qs: BankQuestion[]) => {
     if (!(await copyText(asText(qs)))) { setSaveError("Couldn't copy the batch. Select the questions and copy them instead."); return; }
@@ -550,6 +557,11 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
   const shown = tab === 'pending' ? toDecide : bank.questions.filter((q) => q.status === tab);
   /** What the search finds on the Approved or Rejected tab; null with nothing typed. */
   const found = tab !== 'pending' && search.open && search.text.trim() ? shown.filter((q) => matchesSearch(q, search.text)) : null;
+  /** An admin's Rejected tab: those already copied for the AI (or sent again since) go in a section of their own below. */
+  const splitCopied = canSeeAll && tab === 'rejected' && !noAllRejected.current;
+  const isCopied = (q: BankQuestion) => splitCopied && (copiedIds.has(q.id) || !!q.resent);
+  const fresh = (found ?? shown).filter((q) => !isCopied(q));
+  const done = (found ?? shown).filter(isCopied);
   /** The words drawn with what the search found highlighted. */
   const mark = (t: string): ReactNode => (found ? <Found text={t} typed={search.text} /> : t);
   const rowClass = (q: BankQuestion) => (leaving.has(q.id) ? 'pointer-events-none opacity-0' : '');
@@ -826,10 +838,10 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
               {hint && <p className="min-w-0 flex-1 basis-52 text-[13px] text-warm-secondary">{hint}</p>}
               {canSeeAll && tab === 'rejected' && (
                 <button type="button" className={chip('card', 'ml-auto h-9 shrink-0 gap-1.5 px-3 text-[13px]')} disabled={copyingAll || (!noAllRejected.current && !pages.rejected.done)}
-                  title="Every rejected question with its reason, as a prompt for the AI to fix. With the search open, only the ones it finds."
+                  title="The rejected questions not copied before, with their reasons, as a prompt for the AI to fix. With the search open, only the ones it finds. They then move under Copied."
                   onClick={() => void copyAllRejected()}>
                   {copyingAll ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Copy className="size-4" aria-hidden />}
-                  {search.open && search.text.trim() ? 'Copy found for the AI' : 'Copy all for the AI'}
+                  {search.open && search.text.trim() ? 'Copy found for the AI' : 'Copy new for the AI'}
                 </button>
               )}
               {shown.length > 0 && !search.open && (
@@ -860,9 +872,23 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
                     {page && !page.done && ' Only the ones loaded so far are searched: show older ones to search those too.'}
                   </p>
                 )}
-                {(found ?? shown).length > 0 && (
-                  <ChapterList key={tab} questions={found ?? shown} batches={bank.batches} rowActions={rowActions} rowButtons={rowButtons} rowClass={rowClass} searching={!!found} mark={mark}
+                {fresh.length > 0 && (
+                  <ChapterList key={tab} questions={fresh} batches={bank.batches} rowActions={rowActions} rowButtons={rowButtons} rowClass={rowClass} searching={!!found} mark={mark}
                     download={tab === 'approved' && canDownload ? { busy: downloading, run: downloadChapter } : undefined} />
+                )}
+                {splitCopied && !fresh.length && done.length > 0 && !found && <p className="text-[13px] text-warm-secondary">Every rejected question has been copied for the AI. New ones show here.</p>}
+                {done.length > 0 && (
+                  <div data-copied className="flex flex-col gap-2">
+                    <button type="button" aria-expanded={copiedOpen || !!found} onClick={() => setCopiedOpen((o) => !o)}
+                      className="flex w-fit items-center gap-1.5 rounded-full px-1 py-1 text-[14px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+                      Copied <span className="font-normal text-warm-secondary">{plural(done.length, 'question')}</span>
+                      <ChevronDown className={cn('size-4 text-warm-secondary transition-transform duration-200', (copiedOpen || !!found) && 'rotate-180')} aria-hidden />
+                    </button>
+                    <Reveal open={copiedOpen || !!found}>
+                      <p className="mb-2 text-[13px] text-warm-secondary">Already copied for the AI, or sent again since. Copy takes only the ones above.</p>
+                      <ChapterList key="copied" questions={done} batches={bank.batches} rowActions={rowActions} rowButtons={rowButtons} rowClass={rowClass} searching={!!found} mark={mark} />
+                    </Reveal>
+                  </div>
                 )}
                 {page && !page.done && (
                   <button type="button" className={btn('card', 'w-fit')} disabled={page.loading} onClick={() => loadMore(tab as Decided)}>{page.loading ? 'Loading…' : `Show older ${tab} questions`}</button>

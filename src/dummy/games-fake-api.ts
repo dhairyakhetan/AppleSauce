@@ -1557,6 +1557,14 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
       bank.questions.forEach((q) => { if (s.questions.some((y) => y.chapter_id === q.chapter_id && y.status !== 'rejected' && norm(y.question) === norm(q.question))) q.resent = true; });
       return bank;
     },
+    async loadWaiting(chapters: string[]) {
+      await wait();
+      need('team');
+      if (roleOf() !== 'admin') throw new Error('Only admins can see the waiting questions.');
+      const want = new Set(chapters);
+      return s.questions.filter((q) => q.status === 'pending' && want.has(q.chapter_id))
+        .map((q) => ({ chapter_id: q.chapter_id, question: q.question, answer: q.answer, also: q.also ?? [] }));
+    },
     async loadChecked() {
       await wait();
       need('team');

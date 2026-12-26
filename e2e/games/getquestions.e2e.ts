@@ -376,36 +376,62 @@ test('a quick double click on Approve decides the question once, with one Undo',
   await expect(batches(page).first().getByRole('button', { name: `Approve all ${all - 1}`, exact: true })).toBeVisible();
 });
 
-test('an admin copies every rejected question with its reason for the AI; nobody else has the button', async ({ page, context }) => {
+test('an admin copies the new rejected questions for the AI; copied ones move under Copied; nobody else has the button', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page, '/games');
   await page.getByRole('tab', { name: 'Rejected', exact: true }).click();
-  const copy = page.getByRole('button', { name: 'Copy all for the AI' });
+  const copy = page.getByRole('button', { name: 'Copy new for the AI' });
   // the tab is everyone's rejected questions, not only the admin's own
   await expect(page.getByText('Every rejected question on the team, with its reason.')).toBeVisible();
-  await copy.click();
-  // a small popup at the bottom says so, and goes
-  const toast = page.locator('[data-toast]');
-  await expect(toast).toHaveText(/^Copied \d+ rejected questions?$/);
-  await expect(toast).toHaveAttribute('data-state', 'closed', { timeout: 6_000 });
-  const text = await page.evaluate(() => navigator.clipboard.readText());
-  expect(text.split('\n')[0]).toContain('Fix these rejected questions by CLAUDE.md and instructions.md.');
-  const reasons = text.match(/^Rejected: /gm)?.length ?? 0;
-  expect(reasons).toBe(Number((await toast.textContent())!.match(/\d+/)![0]));
-  expect(text).toMatch(/```\nBoard: .+\nClass: \d+\nSubject: .+\nChapter \d+: .+/);
+  await expect(page.locator('[data-copied]')).toHaveCount(0);
   // with the search open, only what it finds
   await page.getByRole('button', { name: /Search your rejected questions/ }).click();
-  const words = (text.match(/\nQ: (\S+)/)?.[1] ?? '').replace(/[^\p{L}\p{N}]/gu, '');
-  await page.getByRole('searchbox').fill(words);
+  await page.getByRole('searchbox').fill('colder object');
   await page.getByRole('button', { name: 'Copy found for the AI' }).click();
-  const found = await page.evaluate(() => navigator.clipboard.readText());
-  expect(found.match(/^Rejected: /gm)?.length ?? 0).toBeLessThanOrEqual(reasons);
-  expect(found).toContain(words);
-  // an HoD or a member sees only their own, with no such button
+  const one = await page.evaluate(() => navigator.clipboard.readText());
+  expect(one.split('\n')[0]).toBe('Fix these rejected questions by CLAUDE.md and instructions.md. Each Rejected line says why. Remove the Rejected lines and reply with all of it in one code block.');
+  expect(one.match(/^Rejected: /gm)).toHaveLength(1);
+  expect(one).toContain('colder object');
+  await page.getByRole('button', { name: 'Close search' }).click();
+  // the bar at the bottom says so; the copied one sits under Copied (kept in this browser)
+  await expect(page.locator('[data-undo-bar]')).toContainText('Copied 1 rejected question.');
+  await expect(page.locator('[data-copied]')).toContainText('Copied 1 question');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('games.copiedRejected') ?? '[]').length)).toBe(1);
+  // Copy new takes everything else, once
+  await copy.click();
+  const rest = await page.evaluate(() => navigator.clipboard.readText());
+  expect(rest).not.toContain('colder object');
+  const n = rest.match(/^Rejected: /gm)?.length ?? 0;
+  expect(n).toBeGreaterThan(1);
+  expect(rest).toMatch(/```\nBoard: .+\nClass: \d+\nSubject: .+\nChapter \d+: .+/);
+  await expect(page.locator('[data-copied]')).toContainText(`Copied ${n + 1} questions`);
+  await expect(page.getByText('Every rejected question has been copied for the AI. New ones show here.')).toBeVisible();
+  await copy.click();
+  await expect(page.locator('[data-toast]')).toHaveText('No new rejected questions to copy');
+  // they stay copied after a reload; Undo takes the last copy back
+  await page.reload();
+  await page.getByRole('tab', { name: 'Rejected', exact: true }).click();
+  await expect(page.locator('[data-copied]')).toContainText(`Copied ${n + 1} questions`);
+  await copy.click();
+  await expect(page.locator('[data-toast]')).toHaveText('No new rejected questions to copy');
+  // an HoD or a member sees only their own, with no such button and no Copied section
   for (const role of ['HoD', 'Member']) {
     await page.getByRole('button', { name: role, exact: true }).click();
     await page.getByRole('tab', { name: 'Rejected', exact: true }).click();
     await expect(page.getByRole('button', { name: /for the AI/ })).toHaveCount(0);
+    await expect(page.locator('[data-copied]')).toHaveCount(0);
   }
+});
+
+test('Undo on Copy new for the AI moves the questions back', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, '/games');
+  await page.getByRole('tab', { name: 'Rejected', exact: true }).click();
+  await page.getByRole('button', { name: 'Copy new for the AI' }).click();
+  await expect(page.locator('[data-copied]')).toBeVisible();
+  await page.locator('[data-undo-bar]').getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('[data-copied]')).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('games.copiedRejected') ?? '[]').length)).toBe(0);
 });
