@@ -31,20 +31,40 @@ const PRIYA = { email: 'priya.das@example.com', name: 'Priya Das' };
 const MEERA = { email: 'meera.iyer@example.com', name: 'Meera Iyer' };
 const KABIR = { email: 'kabir.shah@example.com', name: 'Kabir Shah' };
 
+/** More members for the dummy page only, so the leaderboard and the Team page look like a real week (26 December 2026). */
+const MORE = [
+  { email: 'ananya.bose@example.com', name: 'Ananya Bose' },
+  { email: 'arjun.sen@example.com', name: 'Arjun Sen' },
+  { email: 'ishaan.roy@example.com', name: 'Ishaan Roy' },
+  { email: 'sana.khan@example.com', name: 'Sana Khan' },
+  { email: 'kavya.nair@example.com', name: 'Kavya Nair' },
+  { email: 'dev.malhotra@example.com', name: 'Dev Malhotra' },
+  { email: 'riya.ghosh@example.com', name: 'Riya Ghosh' },
+  { email: 'aditya.kumar@example.com', name: 'Aditya Kumar' },
+];
+const [ANANYA, ARJUN, ISHAAN, SANA, KAVYA, DEV, RIYA, ADITYA] = MORE;
+
 /**
- * Every case of the target in dummy mode (6 batches a week, started two days ago; each batch 5 questions, so a target of
- * 30 questions shows the same): Rohan past it (8 of 6), Priya exactly on it (6 of 6), Meera part of the way (3 of 6) and
- * Kabir, new this week, at 0. Each also has older batches from before the start, which count in the table's "all time".
+ * Every case of the target and the leaderboard in dummy mode (6 batches a week, started two days ago). Batches hold 8 to 15
+ * questions, so the board, ranked by questions, differs from a count of batches:
+ * Rohan first and past the target (14 batches, 168 questions), Priya close behind with fewer batches (11, 165), Arjun with
+ * more batches than Ananya but fewer questions (12 and 108 against 9 and 126), Ishaan and Sana tied on the target (6, 72 each,
+ * one shared place), the rest part of the way, You (dummy) 1 question behind Dev, and Kabir, new this week, at 0. Each also
+ * has older batches from before the start, which count in the Team table's "all time".
  */
 function pastDecisions(): PastDecision[] {
-  const plan: [email: string, inWindow: number, before: number][] = [[ROHAN.email, 8, 4], [PRIYA.email, 6, 2], [MEERA.email, 3, 1], [KABIR.email, 0, 0]];
+  const plan: [email: string, inWindow: number, perBatch: number, before: number][] = [
+    [ROHAN.email, 14, 12, 6], [PRIYA.email, 11, 15, 4], [ANANYA.email, 9, 14, 3], [ARJUN.email, 12, 9, 5], [MEERA.email, 7, 13, 2],
+    [ISHAAN.email, 6, 12, 2], [SANA.email, 6, 12, 1], [KAVYA.email, 5, 10, 2], [DEV.email, 4, 11, 1], [RIYA.email, 3, 10, 0],
+    [ADITYA.email, 1, 8, 0], [KABIR.email, 0, 0, 0], [DUMMY_ME.email, 4, 10, 3],
+  ];
   const out: PastDecision[] = [];
-  for (const [by, inWindow, before] of plan) {
+  for (const [by, inWindow, perBatch, before] of plan) {
     const who = by.split('@')[0];
     for (let b = 0; b < inWindow + before; b++) {
       // in the window: spread over the last 46 hours; before it: 8 days ago and earlier, outside the table's last 7 days
       const at = b < inWindow ? hoursAgo(1 + (45 * b) / Math.max(1, inWindow - 1)) : hoursAgo(24 * (8 + 2 * (b - inWindow)));
-      for (let q = 0; q < 5; q++) out.push({ by, batch: `PAST-${who}-${b + 1}`, status: q === 4 && b % 2 ? 'rejected' : 'approved', at });
+      for (let q = 0; q < (perBatch || 5); q++) out.push({ by, batch: `PAST-${who}-${b + 1}`, status: q === 0 && b % 3 === 1 ? 'rejected' : 'approved', at });
     }
   }
   return out;
@@ -878,7 +898,8 @@ function seed(sample: boolean): State {
       { ...ROHAN, role: 'member', moderator: false, added_at: hoursAgo(24 * 10), last_seen_at: hoursAgo(26), name: ROHAN.name },
       { ...PRIYA, role: 'member', moderator: false, added_at: hoursAgo(24 * 3), last_seen_at: null, name: PRIYA.name },
       { ...MEERA, role: 'member', moderator: false, added_at: hoursAgo(24 * 2), last_seen_at: hoursAgo(0.5), name: MEERA.name },
-      ...(sample ? [{ ...KABIR, role: 'member' as const, moderator: false, added_at: hoursAgo(20), last_seen_at: hoursAgo(19), name: KABIR.name }] : []),
+      ...(sample ? [...MORE.map((p, i) => ({ ...p, role: 'member' as const, moderator: false, added_at: hoursAgo(24 * (4 + i)), last_seen_at: hoursAgo(1 + i * 3), name: p.name })),
+        { ...KABIR, role: 'member' as const, moderator: false, added_at: hoursAgo(20), last_seen_at: hoursAgo(19), name: KABIR.name }] : []),
       { ...DUMMY_ME, role: 'admin', moderator: false, added_at: hoursAgo(24 * 15), last_seen_at: hoursAgo(0.1) },
     ],
     batches: [],

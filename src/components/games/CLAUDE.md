@@ -403,8 +403,11 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   everyone's for HoDs and admins), `games.set_target(unit, amount, period, ends_at, reset)` (keeps the start unless `reset`) and
   `games.clear_target()` (HoDs and admins), `games.target_done` (not callable). Part 3 of `games_pending.sql`; until it is run
   the section and the line don't show (`loadTarget` gives undefined). Dummy mode starts with 6 batches a week set by Vikram
-  Singh two days ago, and every case of it (20 December 2026, owner): Rohan past it (8 of 6), Priya on it (6 of 6), Meera part way (3 of 6)
-  and Kabir Shah, a member only the dummy page has, at 0; each batch is 5 questions, so a target of 30 questions shows the same. These
+  Singh two days ago, and every case of it (20 December 2026, owner; a bigger team on 26 December 2026, owner: "bigger numbers, more
+  people"): twelve members (`MORE` and Kabir Shah are only on the dummy page), batches of 8 to 15 questions, so the leaderboard ranked
+  by questions differs from batches: Rohan first and past the target (14 batches, 168 questions), Priya close behind with fewer batches
+  (11, 165), Arjun with more batches than Ananya but fewer questions (12 and 108 against 9 and 126), Ishaan and Sana tied on the target
+  (6 and 72 each, sharing a place), the rest part of the way, You (dummy) 1 question behind Dev Malhotra, and Kabir, new, at 0. These
   are counts only (`pastDecisions`, `State.past`: never questions, so the tabs and Try the games are unchanged), in the target and in
   Team's table, with older batches from 8 days back for its "all time"; Reset progress clears them like any other. Tests: "The team's target" in `database.test.ts`, `target.test.ts`, the target test in `team.e2e.ts`.
 - **The leaderboard (26 December 2026, owner: "a leaderboard everyone sees, when we click x/6 batches completed, of the people
@@ -417,7 +420,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   colour handed out in the board's order so neighbours never share one, a medal ribbon and ring in the place's colour, a crown
   on first place, the questions counting up, the batches under them, a tick once the target is met); the rest ranked under it
   (place, initials, name, questions and batches on the right; the reader's row tinted); and how far the reader is from the next
-  place pinned at the foot ("12 questions to catch Meera Iyer", or "You are in the lead"). "You" shows beside the reader's
+  place pinned at the foot ("1 question to catch Dev Malhotra", or "You are in the lead"). "You" shows beside the reader's
   name unless the name already starts with it. The same counts share a place. Everyone who has checked something in this
   round of the target, members only as the target; most questions first, then batches, whatever the target counts. With no
   target it is everyone's of the last 7 days. Names only, never an email. The motion is `games-lb-*` in `games.css`, still
