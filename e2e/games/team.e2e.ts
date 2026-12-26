@@ -126,3 +126,26 @@ test('everyone sees what they have checked on Approve, and Starts on moves a wee
   await page.getByRole('button', { name: 'Member', exact: true }).click(); // (a member has no Team page, so switch on Approve)
   await expect(page.getByTestId('my-target')).toContainText(/starts (Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d+/);
 });
+
+test('the leaderboard opens from "x/6 batches completed": everyone who checked this round, with batches and questions, most first', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'ISC', grade: 12, subjects: [] })));
+  await open(page, '/games/approve');
+  await page.getByRole('button', { name: 'Member', exact: true }).click();
+  await page.getByRole('button', { name: /^Leaderboard/ }).click();
+  const board = page.getByRole('dialog', { name: 'Leaderboard' });
+  await expect(board.getByText(/^6 batches each member · /)).toBeVisible();
+  const rows = board.getByRole('list', { name: 'Leaderboard' }).getByRole('listitem');
+  // the dummy page: Rohan past the target, Priya on it, Meera part way; Kabir, at 0, isn't on it
+  await expect(rows.first()).toContainText('Rohan Mehta');
+  await expect(rows.first()).toContainText('8 of 6 batches');
+  await expect(rows.nth(1)).toContainText('Priya Das');
+  await expect(board).not.toContainText('Kabir Shah');
+  await expect(board.getByTestId('board-counts').first()).toHaveText(/^8 batches · \d+ questions$/);
+  // an HoD sees the same board, with no line of their own
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'HoD', exact: true }).click();
+  await page.getByRole('button', { name: /^Leaderboard/ }).click();
+  await expect(rows.first()).toContainText('Rohan Mehta');
+  await expect(board.getByText('You', { exact: true })).toHaveCount(0);
+});
