@@ -381,18 +381,17 @@ test('an admin copies the new rejected questions for the AI; copied ones move un
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page, '/games');
   await page.getByRole('tab', { name: 'Rejected', exact: true }).click();
-  const copy = page.getByRole('button', { name: 'Copy new for the AI' });
+  const copy = page.getByRole('button', { name: 'Copy rejected' });
   // the tab is everyone's rejected questions, not only the admin's own
   await expect(page.getByText('Every rejected question on the team, with its reason.')).toBeVisible();
   await expect(page.locator('[data-copied]')).toHaveCount(0);
   // with the search open, only what it finds
   await page.getByRole('button', { name: /Search your rejected questions/ }).click();
   await page.getByRole('searchbox').fill('colder object');
-  await page.getByRole('button', { name: 'Copy found for the AI' }).click();
+  await copy.click();
   const one = await page.evaluate(() => navigator.clipboard.readText());
-  expect(one.split('\n')[0]).toBe('Fix these rejected questions by CLAUDE.md and instructions.md. Each Rejected line says why. Remove the Rejected lines and reply with all of it in one code block.');
-  expect(one.match(/^Rejected: /gm)).toHaveLength(1);
-  expect(one).toContain('colder object');
+  // only the chapter code, the question and the reason
+  expect(one).toMatch(/^[A-Z]+\d{2}[A-Z]+\d{2}\n.*colder object.*\n.+\n$/);
   await page.getByRole('button', { name: 'Close search' }).click();
   // the bar at the bottom says so; the copied one sits under Copied (kept in this browser)
   await expect(page.locator('[data-undo-bar]')).toContainText('Copied 1 rejected question.');
@@ -402,9 +401,10 @@ test('an admin copies the new rejected questions for the AI; copied ones move un
   await copy.click();
   const rest = await page.evaluate(() => navigator.clipboard.readText());
   expect(rest).not.toContain('colder object');
-  const n = rest.match(/^Rejected: /gm)?.length ?? 0;
+  const blocks = rest.trim().split('\n\n');
+  const n = blocks.length;
   expect(n).toBeGreaterThan(1);
-  expect(rest).toMatch(/```\nBoard: .+\nClass: \d+\nSubject: .+\nChapter \d+: .+/);
+  expect(blocks.every((b) => b.split('\n').length === 3)).toBe(true);
   await expect(page.locator('[data-copied]')).toContainText(`Copied ${n + 1} questions`);
   await expect(page.getByText('Every rejected question has been copied for the AI. New ones show here.')).toBeVisible();
   await copy.click();
@@ -419,17 +419,17 @@ test('an admin copies the new rejected questions for the AI; copied ones move un
   for (const role of ['HoD', 'Member']) {
     await page.getByRole('button', { name: role, exact: true }).click();
     await page.getByRole('tab', { name: 'Rejected', exact: true }).click();
-    await expect(page.getByRole('button', { name: /for the AI/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Copy rejected' })).toHaveCount(0);
     await expect(page.locator('[data-copied]')).toHaveCount(0);
   }
 });
 
-test('Undo on Copy new for the AI moves the questions back', async ({ page, context }) => {
+test('Undo on Copy rejected moves the questions back', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page, '/games');
   await page.getByRole('tab', { name: 'Rejected', exact: true }).click();
-  await page.getByRole('button', { name: 'Copy new for the AI' }).click();
+  await page.getByRole('button', { name: 'Copy rejected' }).click();
   await expect(page.locator('[data-copied]')).toBeVisible();
   await page.locator('[data-undo-bar]').getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('[data-copied]')).toHaveCount(0);

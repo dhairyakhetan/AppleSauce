@@ -252,22 +252,21 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   with two of them. With few different answers a game is simply smaller, down to its least size (`distinctFor`, which
   Try the games' `playable` uses); How it plays (`one-question.ts`) never joins a question to others with its answer. Tests:
   `engine/one-each.test.ts`, the stress test (it checks against `gamePool`).
-- **An admin's Rejected tab is everyone's, and Copy all for the AI (25 December 2026, owner: "feed the rejected questions
+- **An admin's Rejected tab is everyone's, and Copy rejected (25 December 2026, owner: "feed the rejected questions
   back with their reason to the AI so it can correct them and send them back"; "for admin, Rejected shows ALL questions rejected"):**
   for admins (`canSeeAll`) the Rejected tab loads every rejected question of the team at once from `games.all_rejected()`
   (admins only, newest first, at most 5000, each with `resent` true once a question with the same words was sent again and
   waits or is approved), saying "Every rejected question on the team, with its reason."; HoDs and members still see only their
-  own. A small button beside the search copies what the tab already holds (no second load), less the `resent` ones, or only
-  what the open search finds, as one short prompt (`rejectedPrompt` in `prompt.ts`, owner: "the AI reads it, not me; no
-  instructions, no repeats"): one line, with no link as it is pasted in the question maker's folder where both files are ("Fix these rejected questions by
-  CLAUDE.md and instructions.md. Each Rejected line says why. Remove the Rejected lines and reply with all of it in one code block.") and the questions in the page's format, each
-  once, with its reason on a `Rejected:` line under its block (`asText`'s `after`). "Copied N rejected questions" shows in
+  own. A small button beside the search, **Copy rejected** (26 December 2026, owner: "nothing other than the question and its rejection reason"), copies what the tab already holds (no second load), less the `resent` ones, or only
+  what the open search finds, as plain lines and nothing else (`rejectedPrompt` in `prompt.ts`): for each question its chapter code
+  (`CBSE07SCI04`), the question exactly as it was sent and its reason on one line, with a blank line between questions; no
+  instruction line, no link, no answers or options (it is pasted in the question maker's folder, whose files carry the rules). "Copied N rejected questions" shows in
   a small popup at the bottom that goes by itself (`showToast` and `ToastBar` in `Toast.tsx`, where the Undo bar sits).
   Without the SQL the tab is the person's own and the button says to run it. `games.all_rejected` is in `games_pending.sql`.
   Tests: "admins see every rejected question" in `database.test.ts`, the Rejected test in `prompt.test.ts`, "an admin copies
   the new rejected questions" and "only what they approved and rejected themselves" in `getquestions.e2e.ts`.
   **Copied (26 December 2026, owner: "once I copy them they move to a section below called Copied, so I always copy new ones"):**
-  the button is "Copy new for the AI" and copies only rejected questions not copied before (still less `resent`, still only what an
+  the button copies only rejected questions not copied before (still less `resent`, still only what an
   open search finds); the ids it copied are kept in this browser (`lib/games/copied.ts`, `localStorage` `games.copiedRejected`, at
   most 5000, newest kept) and those questions, with the `resent` ones, move under a closed "Copied N questions" section below the
   list (open while searching). The Undo bar says "Copied N rejected questions" and Undo moves them back. Nothing copied new says

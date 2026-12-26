@@ -838,10 +838,10 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
               {hint && <p className="min-w-0 flex-1 basis-52 text-[13px] text-warm-secondary">{hint}</p>}
               {canSeeAll && tab === 'rejected' && (
                 <button type="button" className={chip('card', 'ml-auto h-9 shrink-0 gap-1.5 px-3 text-[13px]')} disabled={copyingAll || (!noAllRejected.current && !pages.rejected.done)}
-                  title="The rejected questions not copied before, with their reasons, as a prompt for the AI to fix. With the search open, only the ones it finds. They then move under Copied."
+                  title="Copies each rejected question not copied before: its chapter code, the question and the reason. With the search open, only the ones it finds. They then move under Copied."
                   onClick={() => void copyAllRejected()}>
                   {copyingAll ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Copy className="size-4" aria-hidden />}
-                  {search.open && search.text.trim() ? 'Copy found for the AI' : 'Copy new for the AI'}
+                  Copy rejected
                 </button>
               )}
               {shown.length > 0 && !search.open && (

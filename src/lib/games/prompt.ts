@@ -121,20 +121,13 @@ Write the entire text again, from the Board line to the last question, with thes
 }
 
 /**
- * The Rejected tab's "Copy for the AI" (admins, 25 December 2026): rejected questions, each with the reason it was
- * rejected, and the whole text in the page's format, for a chatbot to fix so they can be sent again on Write questions.
- * The reasons are listed apart from the text (the format has no line for them), numbered in the text's order.
+ * The Rejected tab's Copy rejected (admins): each rejected question as three lines, its chapter code, the question exactly as
+ * it was sent and the reason, with a blank line between (owner, 26 December 2026: "nothing other than the question and its
+ * rejection reason"). The AI that reads it already has its rules in the question maker's folder.
  */
 export function rejectedPrompt(qs: readonly BankQuestion[]): string {
   const order = [...qs].sort((a, b) => a.chapter_id.localeCompare(b.chapter_id) || (a.topic_no ?? -1) - (b.topic_no ?? -1) || a.question_no - b.question_no);
-  const text = asText(order, (q) => `Rejected: ${q.note.replace(/\s+/g, ' ').trim() || '(no reason given)'}`);
-  const fence = text.includes(FENCE) ? '````' : FENCE;
-  return `Fix these rejected questions by CLAUDE.md and instructions.md. Each Rejected line says why. Remove the Rejected lines and reply with all of it in one code block.
-
-${fence}
-${text.trimEnd()}
-${fence}
-`;
+  return order.map((q) => `${q.chapter_id}\n${q.question}\n${q.note.replace(/\s+/g, ' ').trim() || '(no reason given)'}`).join('\n\n') + '\n';
 }
 
 /**

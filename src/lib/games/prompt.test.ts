@@ -278,20 +278,17 @@ describe('the skill: how the site works, the checker, saving files, sources and 
   });
 });
 
-describe('the Rejected tab\'s "Copy for the AI" (admins)', () => {
-  it('is short: one line to the AI, then each question once, its reason on a Rejected line under it', () => {
+describe('the Rejected tab\'s "Copy rejected" (admins)', () => {
+  it('is only each question: its chapter code, the question as it was sent, and the reason', () => {
     const rows = format(`Board: CBSE\nClass: 7\nSubject: Science\nChapter 4: Heat\nTopic 1: Hot and Cold\n\nQ: Instrument that measures temperature\nA: Barometer\nFill: A ___ measures how hot something is.\nWrong: Ammeter; Hygrometer; Odometer\nLevel: easy\n\nQ: Heat flows from a hot body to a cold one\nA: True\nLevel: easy\n`).rows;
     const qs = rows.map((r, i) => ({ ...r, id: `q${i}`, batch: 'b', status: 'rejected' as const, reviewedAt: null, note: i ? 'Too easy.' : 'The answer is wrong:\n it is a thermometer.' }));
-    const prompt = rejectedPrompt(qs);
-    expect(prompt.split('\n')[0]).toBe('Fix these rejected questions by CLAUDE.md and instructions.md. Each Rejected line says why. Remove the Rejected lines and reply with all of it in one code block.');
-    expect(prompt).not.toContain('https://'); // it is pasted in the question maker's folder, which has both files
-    expect(prompt).toContain('Level: easy\nRejected: The answer is wrong: it is a thermometer.\n');
-    expect(prompt).toContain('A: True\nLevel: easy\nRejected: Too easy.\n');
-    // each question once, and the header lines once
-    expect(prompt.match(/Instrument that measures temperature/g)).toHaveLength(1);
-    expect(prompt.match(/^Board: /gm)).toHaveLength(1);
-    // without the Rejected lines the text reads back as the same questions
-    const text = prompt.match(/```\n([\s\S]*?)\n```/)![1].replace(/^Rejected: .*\n?/gm, '');
-    expect(format(text).rows.map((r) => r.question)).toEqual(rows.map((r) => r.question));
+    expect(rejectedPrompt(qs)).toBe(`CBSE07SCI04
+Instrument that measures temperature
+The answer is wrong: it is a thermometer.
+
+CBSE07SCI04
+Heat flows from a hot body to a cold one
+Too easy.
+`);
   });
 });
