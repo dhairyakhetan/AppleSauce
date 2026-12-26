@@ -416,10 +416,10 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   loaded again each time it opens) made to feel like a game (owner, 26 December 2026, "make it feel like a game", then an unslop
   pass the same day): a dark header with a plain gold trophy, "Ranked by questions checked this round", and two chips (the dates
   with the days left, the target); a podium for the first three under one "Batches checked" label (second, first, third;
-  gold, silver and bronze blocks, gold the brightest, rising one after another, standing on one floor line; initials in a
-  colour handed out in the board's order so neighbours never share one, a medal ribbon and ring in the place's colour, a crown
-  on first place, the batches counting up with a tick once the target is met, the questions under them); the rest ranked under it
-  (place, initials, name, batches and under them questions on the right; the reader's row tinted); and how far the reader is from the next
+  gold, silver and bronze blocks, gold the brightest, rising one after another, standing on one floor line; no pictures or
+  initials of people (owner, 26 December 2026: "find another way instead of the pfps"): each wears a medal, a disc in its
+  place's metal with the place on it and a ribbon behind (`Medal`), a crown on first place, the batches counting up with a tick once the target is met, the questions under them); the rest ranked under it
+  (the place in a small grey circle, the name, batches and under them questions on the right; the reader's row tinted); and how far the reader is from the next
   place pinned at the foot ("97 questions to catch Dev Malhotra", or "You are in the lead"); the popup is wider from `sm` (`max-w-2xl`, owner 26 December 2026: "make it wider so more numbers fit") and numbers are written with commas ("4,200", `en-IN`). "You" shows beside the reader's
   name unless the name already starts with it. The same counts share a place. Everyone who has checked something in this
   round of the target, members only as the target; **batches are the main number and questions the sub number, but questions

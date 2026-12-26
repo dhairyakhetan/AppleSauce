@@ -68,10 +68,6 @@ export function MyProgress({ target, checked, api }: { target: Target | null | u
   );
 }
 
-/** Colours for the initials, handed out in the board's order so no two people near each other share one. */
-const AVATAR = ['bg-sky-600', 'bg-violet-600', 'bg-emerald-600', 'bg-rose-600', 'bg-teal-600', 'bg-indigo-600', 'bg-fuchsia-600', 'bg-cyan-700'];
-const initials = (name: string) => name.replace(/\(.*?\)/g, '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('') || '?';
-
 /** The podium's three places: gold, silver and bronze, gold the brightest; each a tone shift inside one hue. */
 const PLACES = {
   1: { medal: '#f5b301', ring: 'ring-amber-400', block: 'bg-gradient-to-b from-amber-200 to-amber-400 text-amber-950', h: 'h-24', delay: 360 },
@@ -98,22 +94,21 @@ function CountUp({ to, delay = 0 }: { to: number; delay?: number }) {
   return <>{n.toLocaleString('en-IN')}</>;
 }
 
-type Player = Board['people'][number] & { rank: number; colour: string };
+type Player = Board['people'][number] & { rank: number };
 /** "24 Dec": the day without its weekday, so the header's chips fit a phone on one line. */
 const dayMonth = (iso: string) => shortDay(iso).replace(/^\S+\s/, '');
 
-function Avatar({ p, size, medal }: { p: Player; size: string; medal?: (typeof PLACES)[1 | 2 | 3] }) {
+/** A medal for each of the first three (owner, 26 December 2026: no pictures of people, so the podium wears medals): a disc
+ * in its place's metal with the place on it, and a ribbon behind. */
+function Medal({ rank, place, big }: { rank: number; place: (typeof PLACES)[1 | 2 | 3]; big?: boolean }) {
   return (
     <span aria-hidden className="relative flex shrink-0 flex-col items-center">
-      {/* the signature: a medal ribbon behind each of the first three */}
-      {medal && (
-        <svg viewBox="0 0 28 18" className="absolute -bottom-3 w-7" fill={medal.medal}>
-          <path d="M3 0h8l4 10-5 8-2-5-5 1z" opacity="0.9" />
-          <path d="M25 0h-8l-4 10 5 8 2-5 5 1z" />
-        </svg>
-      )}
-      <span className={cn('relative flex items-center justify-center rounded-full font-semibold text-white', p.colour, size, medal && `ring-[3px] ${medal.ring} ring-offset-2 ring-offset-card`)}>
-        {initials(p.name)}
+      <svg viewBox="0 0 28 18" className={cn('absolute -bottom-3', big ? 'w-9' : 'w-7')} fill={place.medal}>
+        <path d="M3 0h8l4 10-5 8-2-5-5 1z" opacity="0.9" />
+        <path d="M25 0h-8l-4 10 5 8 2-5 5 1z" />
+      </svg>
+      <span className={cn('relative flex items-center justify-center rounded-full font-semibold tabular-nums ring-[3px] ring-offset-2 ring-offset-card', place.block, place.ring, big ? 'size-16 text-[26px]' : 'size-12 text-[20px]')}>
+        {rank}
       </span>
     </span>
   );
@@ -142,7 +137,7 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
   const b = board;
   const main = (p: Board['people'][number]) => (b?.unit === 'questions' ? p.questions : p.batches);
   // the same counts share a place
-  const players: Player[] = (b?.people ?? []).map((p, i, all) => ({ ...p, rank: all.findIndex((x) => x.batches === p.batches && x.questions === p.questions) + 1, colour: AVATAR[i % AVATAR.length] }));
+  const players: Player[] = (b?.people ?? []).map((p, _, all) => ({ ...p, rank: all.findIndex((x) => x.batches === p.batches && x.questions === p.questions) + 1 }));
   const podium = players.slice(0, 3);
   const rest = players.slice(3);
   const me = players.find((p) => p.me);
@@ -197,7 +192,7 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
                     <div key={`${p.name}-${p.rank}-${i}`} data-podium={p.rank} className="flex min-w-0 flex-col items-center">
                       <div className="games-lb-pop flex min-w-0 max-w-full flex-col items-center pb-3" style={{ animationDelay: `${place.delay + 250}ms` }}>
                         {first && <Crown aria-hidden className="games-lb-crown mb-1 size-6 fill-amber-400 text-amber-500" />}
-                        <Avatar p={p} size={first ? 'size-16 text-[20px]' : 'size-12 text-[16px]'} medal={place} />
+                        <Medal rank={p.rank} place={place} big={first} />
                         <p className="mt-5 flex max-w-full items-center gap-1.5 text-[13px] font-semibold text-foreground">
                           <span className="truncate">{p.name}</span><YouTag p={p} />
                         </p>
@@ -205,19 +200,16 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
                         <span className="mt-1 text-[12px] tabular-nums text-warm-secondary">{plural(p.questions, 'question', 'questions')}</span>
                         <span className="sr-only">{`${plural(p.batches, 'batch', 'batches')} · ${plural(p.questions, 'question', 'questions')}`}</span>
                       </div>
-                      <div className={cn('games-lb-rise flex w-full items-start justify-center rounded-t-xl pt-2 text-[20px] font-semibold', place.block, place.h)} style={{ animationDelay: `${place.delay}ms` }}>
-                        {p.rank}
-                      </div>
+                      <div aria-hidden className={cn('games-lb-rise w-full rounded-t-xl', place.block, place.h)} style={{ animationDelay: `${place.delay}ms` }} />
                     </div>
                   );
                 })}
               </li>
               <li aria-hidden className="h-3" />
               {rest.map((p, i) => (
-                <li key={`${p.name}-${i}`} className={cn('games-lb-row mx-2 grid grid-cols-[2rem_auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-xl px-3 py-2.5 sm:mx-4', p.me ? 'bg-brand-subtle' : 'odd:bg-muted/60')}
+                <li key={`${p.name}-${i}`} className={cn('games-lb-row mx-2 grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-xl px-3 py-2.5 sm:mx-4', p.me ? 'bg-brand-subtle' : 'odd:bg-muted/60')}
                   style={{ animationDelay: `${600 + i * 50}ms` }}>
-                  <span className="text-center text-[15px] font-semibold tabular-nums text-warm-secondary">{p.rank}</span>
-                  <Avatar p={p} size="size-9 text-[13px]" />
+                  <span className="flex size-9 items-center justify-center rounded-full bg-muted text-[15px] font-semibold tabular-nums text-warm-secondary">{p.rank}</span>
                   <p className="flex min-w-0 items-center gap-2 text-[14px] font-semibold text-foreground">
                     <span className="truncate">{p.name}</span><YouTag p={p} />
                   </p>
