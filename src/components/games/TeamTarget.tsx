@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeftRight, RotateCcw, Target as TargetIcon } from 'lucide-react';
+import { CalendarDays, Clock, Minus, Plus, RotateCcw, Target as TargetIcon, Trash2, Users } from 'lucide-react';
 import type { GamesApi } from '@/lib/games/api';
 import { type Target, type TargetPeriod, type TargetUnit } from '@/lib/games/rows';
 import { amountOf, dayOf, endFor, endOfDay, indiaDayOf, longDay, shortDay, timeLeft } from '@/lib/games/target';
@@ -109,22 +109,42 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
   const resetEnd = endFor(period, startIso ?? Date.now(), date);
   const passed = !!savedEnd && new Date(savedEnd).getTime() <= Date.now();
 
+  const reachedCount = target?.people?.filter((p) => p.done >= target.amount).length ?? 0;
+  const members = target?.people?.length ?? 0;
+  const chip = 'inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-[13px] text-foreground tabular-nums';
+  const label = 'text-[13px] font-semibold text-warm-secondary';
+  const seg = (on: boolean) => cn('flex min-h-10 min-w-0 flex-1 items-center justify-center rounded-[10px] px-1.5 text-[14px] font-semibold transition-colors sm:px-3',
+    on ? 'bg-card text-foreground shadow-sm ring-1 ring-border' : 'text-warm-secondary hover:text-foreground');
+
   return (
-    <section aria-labelledby="target-h" className={cn(CARD, 'flex flex-col gap-4 p-4 sm:p-6')}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h2 id="target-h" className="flex items-center gap-2 text-[15px] font-semibold text-foreground">
-            <TargetIcon aria-hidden className="size-4 text-warm-meta" /> Set target for team
-          </h2>
-          <p className="text-[14px] text-warm-secondary" data-testid="target-now">
-            {target
-              ? <><b className="font-semibold text-foreground">{amountOf(target.amount, target.unit)}</b> each member{AGAIN[target.period]} · ends {longDay(target.endsAt, target.period === 'date')} · {timeLeft(target)}{target.setBy ? ` · set by ${target.setBy}` : ''}</>
-              : 'No target yet. Every member gets the same one, and sees how far they are on Approve questions. HoDs and admins aren\'t counted.'}
-          </p>
-        </div>
+    <section aria-labelledby="target-h" className={cn(CARD, 'flex flex-col gap-5 p-4 sm:p-6')}>
+      <div className="flex items-start justify-between gap-3">
+        <h2 id="target-h" className="flex items-center gap-2 text-[15px] font-semibold text-foreground">
+          <TargetIcon aria-hidden className="size-4 text-warm-meta" /> Set target for team
+        </h2>
         <button type="button" className={btn(target ? 'card' : 'brand', 'shrink-0')} onClick={() => { setNote(''); setOpen(true); }}>
           {target ? 'Change target' : 'Set target'}
         </button>
+      </div>
+
+      <div data-testid="target-now" className="-mt-2 flex flex-col gap-3">
+        {target ? (
+          <>
+            <p className="flex flex-wrap items-baseline gap-x-2 text-warm-secondary">
+              <b className="text-[28px] font-semibold leading-none text-foreground tabular-nums">{amountOf(target.amount, target.unit)}</b>{' '}
+              <span className="text-[15px]">each member{AGAIN[target.period]}</span>
+            </p>
+            <p className="flex flex-wrap items-center gap-2">
+              <span className={chip}><CalendarDays aria-hidden className="size-3.5 text-warm-meta" />{shortDay(target.startsAt)} → {shortDay(target.endsAt, target.period === 'date')}</span>
+              <span className="sr-only"> · ends {longDay(target.endsAt, target.period === 'date')} · </span>
+              <span className={chip}><Clock aria-hidden className="size-3.5 text-warm-meta" />{timeLeft(target)}</span>
+              {members > 0 && <span className={chip}><Users aria-hidden className="size-3.5 text-warm-meta" />{reachedCount} of {members} {members === 1 ? 'member' : 'members'} there</span>}
+              {target.setBy && <span className="text-[13px] text-warm-meta"> · set by {target.setBy}</span>}
+            </p>
+          </>
+        ) : (
+          <p className="max-w-prose text-[14px] text-warm-secondary">No target yet. Every member gets the same one, and sees how far they are on Approve questions. HoDs and admins aren&apos;t counted.</p>
+        )}
       </div>
 
       {note && <FadeAway key={note} onGone={() => setNote('')}><p className="rounded-2xl bg-mint px-4 py-3 text-[14px] text-foreground" role="status">{note}</p></FadeAway>}
@@ -132,7 +152,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
       {target?.people && target.people.length > 0 && (
         <ul className="-mx-1 flex flex-col divide-y divide-border border-t border-border" aria-label="How far each person is">
           {target.people.map((p) => (
-            <li key={p.email} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-1 py-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+            <li key={p.email} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-1 py-3 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
               <p className="min-w-0 truncate text-[14px] font-semibold text-foreground">{p.name ?? p.email}</p>
               <TargetBar done={p.done} amount={target.amount} unit={target.unit} className="col-span-2 sm:col-span-1" />
             </li>
@@ -141,54 +161,82 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
       )}
 
       <Dialog open={open} onOpenChange={(o) => { if (!busy) setOpen(o); }}>
-        <Popup className="max-w-md rounded-2xl bg-card">
-          <DialogTitle className="pr-8">{had ? 'Change the team’s target' : 'Set a target for the team'}</DialogTitle>
-          <DialogDescription>Every member gets the same target and sees how far they are on Approve questions. HoDs and admins aren’t counted.</DialogDescription>
+        <Popup className="max-w-lg gap-5 rounded-2xl bg-card">
+          <div className="flex flex-col gap-1.5">
+            <DialogTitle className="pr-8">{had ? 'Change the team’s target' : 'Set a target for the team'}</DialogTitle>
+            <DialogDescription>The same for every member. HoDs and admins aren’t counted.</DialogDescription>
+          </div>
 
-          <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void save(false); }}>
-            <div className="flex flex-wrap items-end gap-3">
-              <label className="flex flex-col gap-1">
-                <span className="text-[12px] font-semibold text-warm-secondary">Each person checks</span>
-                <input type="number" inputMode="numeric" min={1} max={10000} step={1} value={amount} aria-label="How many"
-                  onChange={(e) => { setAmount(e.target.value); setError(''); setAsking(null); }}
-                  className={cn(FIELD, 'h-11 w-28 tabular-nums')} />
-              </label>
-              <button type="button" className={btn('card', 'min-w-[9.5rem] justify-between')} title="Click to change"
-                aria-label={`${unit === 'batches' ? 'Batches' : 'Questions'} (click to change to ${unit === 'batches' ? 'questions' : 'batches'})`}
-                onClick={() => { setUnit((u) => (u === 'batches' ? 'questions' : 'batches')); setAsking(null); }}>
-                {unit === 'batches' ? 'batches' : 'questions'} <ArrowLeftRight aria-hidden className="text-warm-meta" />
-              </button>
+          <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void save(false); }}>
+            <div className="flex flex-col gap-2">
+              <span className={label}>Each member checks</span>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="flex h-11 items-center rounded-xl bg-card ring-1 ring-border focus-within:ring-2 focus-within:ring-focus">
+                  <button type="button" aria-label="One fewer" className="flex size-11 items-center justify-center rounded-l-xl text-warm-secondary hover:text-foreground disabled:opacity-40"
+                    disabled={Number(amount) <= 1} onClick={() => { setAmount(String(Math.max(1, (Number(amount) || 1) - 1))); setError(''); setAsking(null); }}>
+                    <Minus aria-hidden className="size-4" />
+                  </button>
+                  <input type="number" inputMode="numeric" min={1} max={10000} step={1} value={amount} aria-label="How many"
+                    onChange={(e) => { setAmount(e.target.value); setError(''); setAsking(null); }}
+                    className="h-full min-w-0 flex-1 bg-transparent text-center text-[17px] font-semibold text-foreground tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" />
+                  <button type="button" aria-label="One more" className="flex size-11 items-center justify-center rounded-r-xl text-warm-secondary hover:text-foreground disabled:opacity-40"
+                    disabled={Number(amount) >= 10000} onClick={() => { setAmount(String(Math.min(10000, (Number(amount) || 0) + 1))); setError(''); setAsking(null); }}>
+                    <Plus aria-hidden className="size-4" />
+                  </button>
+                </div>
+                <button type="button" title="Click to change" className="flex h-11 min-w-0 items-center gap-1 rounded-xl bg-muted p-1"
+                  aria-label={`${unit === 'batches' ? 'Batches' : 'Questions'} (click to change to ${unit === 'batches' ? 'questions' : 'batches'})`}
+                  onClick={() => { setUnit((u) => (u === 'batches' ? 'questions' : 'batches')); setAsking(null); }}>
+                  <span aria-hidden className={seg(unit === 'batches')}>Batches</span>
+                  <span aria-hidden className={seg(unit === 'questions')}>Questions</span>
+                </button>
+              </div>
             </div>
 
             <fieldset className="flex flex-col gap-2">
-              <legend className="mb-1 text-[12px] font-semibold text-warm-secondary">Ends</legend>
-              <div className="flex flex-wrap items-center gap-2">
+              <legend className={cn(label, 'mb-2')}>How long</legend>
+              <div className="flex items-center gap-1 rounded-xl bg-muted p-1">
                 {ENDS.map((o) => (
-                  <label key={o.value} className={cn('tap-44 inline-flex min-h-10 cursor-pointer items-center rounded-full px-4 text-[14px] font-semibold ring-1 transition-colors focus-within:ring-2 focus-within:ring-focus',
-                    period === o.value ? 'bg-panel text-background ring-panel' : 'bg-card text-foreground ring-border hover:ring-warm-meta')}>
+                  <label key={o.value} className={cn(seg(period === o.value), 'cursor-pointer focus-within:ring-2 focus-within:ring-focus')}>
                     <input type="radio" name="target-ends" value={o.value} checked={period === o.value} className="sr-only"
                       onChange={() => { setPeriod(o.value); setError(''); setAsking(null); }} />
                     {o.label}
                   </label>
                 ))}
-                {repeats && (
-                  <span className="flex items-center gap-2">
-                    <label htmlFor="target-starts" className="whitespace-nowrap text-[13px] font-semibold text-warm-secondary">Starts on:</label>
+              </div>
+            </fieldset>
+
+            <div className="flex flex-col gap-3 rounded-2xl bg-muted p-4">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                {repeats ? (
+                  <>
+                    <label htmlFor="target-starts" className={label}>Starts on</label>
                     <Picker id="target-starts" look="field" label="Starts on" value={startDay} options={startOptions}
                       onPick={(v) => { setStartDay(v); setError(''); setAsking(null); }} />
-                  </span>
-                )}
-                {period === 'date' && (
-                  <input type="date" aria-label="End date" value={date} min={today} max={yearOn} onChange={(e) => { setDate(e.target.value); setError(''); setAsking(null); }}
-                    className={cn(FIELD, 'h-10 w-auto tabular-nums')} />
+                  </>
+                ) : (
+                  <>
+                    <label htmlFor="target-date" className={label}>Ends on</label>
+                    <input id="target-date" type="date" aria-label="End date" value={date} min={today} max={yearOn} onChange={(e) => { setDate(e.target.value); setError(''); setAsking(null); }}
+                      className={cn(FIELD, 'h-10 w-auto tabular-nums')} />
+                  </>
                 )}
               </div>
-              <p className={cn('text-[13px]', passed ? 'text-destructive' : 'text-warm-secondary')} data-testid="target-ends" aria-live="polite">
-                {savedEnd
-                  ? passed ? `That would end ${longDay(savedEnd, period === 'date')}, which has passed.` : `Ends ${longDay(savedEnd, period === 'date')}${period === 'date' ? '' : ', then starts again from 0 by itself'}`
-                  : 'Type the day it ends.'}
-              </p>
-            </fieldset>
+              <div className="flex items-start gap-3 border-t border-border pt-3">
+                <CalendarDays aria-hidden className={cn('mt-0.5 size-4 shrink-0', passed ? 'text-destructive' : 'text-warm-meta')} />
+                <div className="flex min-w-0 flex-col gap-0.5" aria-live="polite">
+                  <p className={cn('text-[15px] font-semibold', passed ? 'text-destructive' : 'text-foreground')} data-testid="target-ends">
+                    {savedEnd ? (passed ? `That would end ${longDay(savedEnd, period === 'date')}, which has passed.` : `Ends ${longDay(savedEnd, period === 'date')}`) : 'Type the day it ends.'}
+                  </p>
+                  {savedEnd && !passed && (
+                    <p className="text-[13px] text-warm-secondary">
+                      {period === 'date' ? 'It just ends then.' : 'Then it starts again from 0 by itself.'}
+                      {had && (startIso ? ' A new start day counts everyone from 0 from then.' : ' Saving keeps everyone\'s count as it is.')}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
 
             {error && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">{error}</p>}
 
@@ -212,22 +260,17 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-col gap-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button type="submit" className={btn('brand')} disabled={busy}>{had ? 'Save target' : 'Set target'}</button>
-                    {had && (
-                      <>
-                        <button type="button" className={btn('card')} disabled={busy} onClick={() => setAsking('reset')}>
-                          <RotateCcw aria-hidden /> Reset progress
-                        </button>
-                        <button type="button" className={btn('quiet', 'bg-transparent text-destructive ring-0 hover:text-destructive')} disabled={busy}
-                          onClick={() => setAsking('remove')}>Remove target</button>
-                      </>
-                    )}
-                  </div>
-                  {had && <p className="text-[13px] text-warm-meta">{startIso
-                    ? 'A new start day counts everyone from 0 from then.'
-                    : 'Saving keeps everyone\'s count as it is. Only Reset progress starts it again from 0.'}</p>}
+                <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center">
+                  {had && (
+                    <div className="flex items-center gap-1 sm:mr-auto">
+                      <button type="button" className={btn('quiet', 'bg-transparent ring-0')} disabled={busy} onClick={() => setAsking('reset')}>
+                        <RotateCcw aria-hidden /> Reset progress
+                      </button>
+                      <button type="button" className={btn('quiet', 'bg-transparent text-destructive ring-0 hover:text-destructive')} disabled={busy}
+                        onClick={() => setAsking('remove')}><Trash2 aria-hidden /> Remove target</button>
+                    </div>
+                  )}
+                  <button type="submit" className={btn('brand', 'w-full sm:ml-auto sm:w-auto')} disabled={busy}>{had ? 'Save target' : 'Set target'}</button>
                 </div>
               )}
             </Morph>

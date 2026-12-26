@@ -406,6 +406,13 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   and Kabir Shah, a member only the dummy page has, at 0; each batch is 5 questions, so a target of 30 questions shows the same. These
   are counts only (`pastDecisions`, `State.past`: never questions, so the tabs and Try the games are unchanged), in the target and in
   Team's table, with older batches from 8 days back for its "all time"; Reset progress clears them like any other. Tests: "The team's target" in `database.test.ts`, `target.test.ts`, the target test in `team.e2e.ts`.
+- **The target, redone (26 December 2026, owner: "overhaul the set target UI"):** on Team the target reads as a big figure
+  ("6 batches", then "each member · every week") over three chips: the dates ("Thu 24 Dec → Thu 31 Dec"), the days left and how
+  many members have reached it ("2 of 4 members there"), then "set by". The popup: "Each member checks" is a − / number / + stepper
+  beside one Batches | Questions switch (still one button, "click to change"); "How long" is a three-way segmented choice (Every
+  week, Every month, Pick a date); a muted box holds Starts on (or the end date) and a preview of the end with what happens then;
+  Save target is the one solid button (full width on a phone), with Reset progress and Remove target as quiet text buttons beside it.
+  Names the tests use are kept (`target-now`, `target-ends`, "How many", the switch's label). Checked at 1366 and 390 wide.
 - **Approve questions, the unslop pass (20 December 2026, owner: all but "less colour"):** the page is named once ("Games
   team" as the title, the part in the heading for screen readers only); the parts are text tabs with a line under the
   chosen one (`SlidingPill line`), unlike the pill tabs inside a part; the batch strip is one line ("1 batch to check · Get
