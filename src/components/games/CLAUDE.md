@@ -415,14 +415,15 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   beside Details is a button (a trophy before it, `MyProgress` with `api`) that opens a popup (`LeaderboardBody` in `TargetBar.tsx`,
   loaded again each time it opens) made to feel like a game (owner, 26 December 2026, "make it feel like a game", then an unslop
   pass the same day): a dark header with a plain gold trophy, "Ranked by questions checked this round", and two chips (the dates
-  with the days left, the target); a podium for the first three under one "Questions checked" label (second, first, third;
+  with the days left, the target); a podium for the first three under one "Batches checked" label (second, first, third;
   gold, silver and bronze blocks, gold the brightest, rising one after another, standing on one floor line; initials in a
   colour handed out in the board's order so neighbours never share one, a medal ribbon and ring in the place's colour, a crown
-  on first place, the questions counting up, the batches under them, a tick once the target is met); the rest ranked under it
-  (place, initials, name, questions and batches on the right; the reader's row tinted); and how far the reader is from the next
+  on first place, the batches counting up with a tick once the target is met, the questions under them); the rest ranked under it
+  (place, initials, name, batches and under them questions on the right; the reader's row tinted); and how far the reader is from the next
   place pinned at the foot ("97 questions to catch Dev Malhotra", or "You are in the lead"); the popup is wider from `sm` (`max-w-2xl`, owner 26 December 2026: "make it wider so more numbers fit") and numbers are written with commas ("4,200", `en-IN`). "You" shows beside the reader's
   name unless the name already starts with it. The same counts share a place. Everyone who has checked something in this
-  round of the target, members only as the target; most questions first, then batches, whatever the target counts. With no
+  round of the target, members only as the target; **batches are the main number and questions the sub number, but questions
+  decide the order** (owner, 26 December 2026), then batches, whatever the target counts. With no
   target it is everyone's of the last 7 days. Names only, never an email. The motion is `games-lb-*` in `games.css`, still
   with reduced motion.
   `games.leaderboard()` (anyone on the team; both counts through `target_done`, read once per unit), in `games_pending.sql`;

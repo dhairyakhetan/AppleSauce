@@ -125,7 +125,7 @@ function YouTag({ p }: { p: Player }) {
   return <span className="shrink-0 rounded-md bg-brand px-1.5 py-0.5 text-[11px] font-semibold text-white">You</span>;
 }
 
-/** The leaderboard (owner, 26 December 2026: "make it feel like a game"; ranked by questions checked, batches shown too):
+/** The leaderboard (owner, 26 December 2026: "make it feel like a game"; batches the main number, questions under them, questions deciding the order):
  * opened from "2/6 batches completed" on Approve, the same for everyone on the team. The first three stand on a podium (gold in
  * the middle, a crown and medal ribbons), the rest are ranked under it, and how far the reader is from the next place is pinned
  * at the foot. Who has checked something in this round of the target; with no target, the last 7 days. Loaded each time it opens. */
@@ -146,11 +146,12 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
   const podium = players.slice(0, 3);
   const rest = players.slice(3);
   const me = players.find((p) => p.me);
-  // the nearest place above the reader with more questions than them
+  // the nearest place above the reader with more questions than them (questions decide the order)
   const above = me ? players.slice(0, players.indexOf(me)).reverse().find((x) => x.questions > me.questions) : undefined;
   const daysLeft = b?.endsAt ? Math.max(0, Math.ceil((new Date(b.endsAt).getTime() - Date.now()) / 86_400_000)) : null;
   const chip = 'inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1 text-[12px] font-medium tabular-nums text-background/90';
   const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
+  const gap = above && me ? plural(above.questions - me.questions, 'question', 'questions') : '';
   const met = (p: Player) => b?.amount != null && main(p) >= b.amount;
 
   return (
@@ -161,7 +162,7 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
           <div className="flex min-w-0 flex-col">
             <DialogTitle className="text-[20px] font-semibold text-background">Leaderboard</DialogTitle>
             <DialogDescription className="text-[13px] text-background/70">
-              {b?.amount === null ? 'Questions checked in the last 7 days' : 'Ranked by questions checked this round'}
+              {b?.amount === null ? 'Ranked by questions checked in the last 7 days' : 'Ranked by questions checked this round'}
             </DialogDescription>
           </div>
         </div>
@@ -185,7 +186,7 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
         ) : (
           <div className="flex min-h-0 flex-col">
             <ol className="flex max-h-[62dvh] flex-col overflow-y-auto" aria-label="Leaderboard">
-              <li aria-hidden className="pt-4 text-center text-[12px] font-medium text-warm-meta">Questions checked</li>
+              <li aria-hidden className="pt-4 text-center text-[12px] font-medium text-warm-meta">Batches checked</li>
               {/* the podium: second, first, third, standing on one floor line */}
               <li className="mx-4 grid grid-cols-3 items-end gap-2 border-b-2 border-border pt-3 sm:mx-10 sm:gap-6" aria-label={`Top ${podium.length}`}>
                 {[podium[1], podium[0], podium[2]].map((p, i) => {
@@ -200,8 +201,8 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
                         <p className="mt-5 flex max-w-full items-center gap-1.5 text-[13px] font-semibold text-foreground">
                           <span className="truncate">{p.name}</span><YouTag p={p} />
                         </p>
-                        <b className="mt-1 text-[24px] font-semibold leading-none tabular-nums text-foreground sm:text-[32px]"><CountUp to={p.questions} delay={place.delay + 250} /></b>
-                        <span className="mt-1 text-[12px] tabular-nums text-warm-secondary">{plural(p.batches, 'batch', 'batches')}{met(p) && <Check aria-label="target met" className="ml-1 inline size-3.5 text-emerald-600 dark:text-emerald-400" />}</span>
+                        <b className="mt-1 text-[24px] font-semibold leading-none tabular-nums text-foreground sm:text-[32px]"><CountUp to={p.batches} delay={place.delay + 250} />{met(p) && <Check aria-label="target met" className="ml-1 inline size-4 text-emerald-600 dark:text-emerald-400" />}</b>
+                        <span className="mt-1 text-[12px] tabular-nums text-warm-secondary">{plural(p.questions, 'question', 'questions')}</span>
                         <span className="sr-only">{`${plural(p.batches, 'batch', 'batches')} · ${plural(p.questions, 'question', 'questions')}`}</span>
                       </div>
                       <div className={cn('games-lb-rise flex w-full items-start justify-center rounded-t-xl pt-2 text-[20px] font-semibold', place.block, place.h)} style={{ animationDelay: `${place.delay}ms` }}>
@@ -221,8 +222,8 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
                     <span className="truncate">{p.name}</span><YouTag p={p} />
                   </p>
                   <p className="text-right text-[13px] leading-tight tabular-nums text-warm-secondary" data-testid="board-counts">
-                    <b className="block text-[16px] font-semibold text-foreground">{plural(p.questions, 'question', 'questions')}</b>
-                    {plural(p.batches, 'batch', 'batches')}{met(p) && <Check aria-label="target met" className="ml-1 inline size-3.5 text-emerald-600 dark:text-emerald-400" />}
+                    <b className="block text-[16px] font-semibold text-foreground">{plural(p.batches, 'batch', 'batches')}{met(p) && <Check aria-label="target met" className="ml-1 inline size-3.5 text-emerald-600 dark:text-emerald-400" />}</b>
+                    {plural(p.questions, 'question', 'questions')}
                   </p>
                 </li>
               ))}
@@ -232,7 +233,7 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
             {me ? (
               <div className="flex items-center gap-2 border-t border-border bg-card px-5 py-3 text-[13px] sm:px-6" data-testid="board-me">
                 <Flame aria-hidden className="size-4 text-brand" strokeWidth={1.75} />
-                <span className="tabular-nums text-foreground">{above ? `${plural(above.questions - me.questions, 'question', 'questions')} to catch ${above.name}` : 'You are in the lead'}</span>
+                <span className="tabular-nums text-foreground">{above ? `${gap} to catch ${above.name}` : 'You are in the lead'}</span>
               </div>
             ) : null}
           </div>
