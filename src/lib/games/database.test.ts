@@ -239,7 +239,7 @@ describe('installing it', () => {
     const callable = async (role: string) => (await admin(`select p.proname from pg_proc p where p.pronamespace = 'games'::regnamespace and has_function_privilege('${role}', p.oid, 'EXECUTE') order by 1`)).map((r) => r.proname);
     expect(await callable('anon')).toEqual([]);
     expect(await callable('authenticated')).toEqual(['admin_list', 'admin_people', 'admin_remove', 'admin_save_chapters', 'admin_set_role',
-      'admin_topic_questions', 'all_rejected', 'bank', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'clear_target', 'edit_question', 'hod_set_status', 'my_checked', 'my_decided', 'my_role', 'my_waiting',
+      'admin_topic_questions', 'all_rejected', 'bank', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'clear_target', 'edit_question', 'hod_set_status', 'leaderboard', 'my_checked', 'my_decided', 'my_role', 'my_waiting',
       'release_batch', 'release_claims', 'set_target', 'submit_batch', 'target', 'team_activity', 'waiting_questions']);
   });
 });
@@ -1301,5 +1301,42 @@ describe("The team's target", () => {
     refused(await as('ann@x.in', 'select games.clear_target()'), /Only HoDs and admins/);
     expect((await as('mod@x.in', 'select games.clear_target()')).error).toBeUndefined();
     expect(await target('ann@x.in')).toBeNull();
+  });
+
+  it('the leaderboard everyone on the team sees: who checked something in this round, most first, names only (owner, 26 December 2026)', async () => {
+    type Board = { unit: string; amount: number | null; starts_at: string; ends_at: string | null; people: { name: string; batches: number; questions: number; me: boolean }[] };
+    const board = async (who: string) => await value(who, 'select games.leaderboard()') as Board;
+    refused(await as('stranger@x.in', 'select games.leaderboard()'), /Only people on the games team/);
+    refused(await run(db, 'anon', {}, 'select games.leaderboard()'), /permission denied/);
+    const by = (b: Board) => (p: Board['people'][number]) => (b.unit === 'questions' ? p.questions : p.batches);
+    const inOrder = (b: Board) => b.people.every((p, i, a) => p.batches + p.questions > 0 && (i === 0 || by(b)(a[i - 1]) >= by(b)(p)));
+    // no target: everyone's batches of the last 7 days
+    await admin('delete from games.target');
+    const none = await board('ann@x.in');
+    expect([none.unit, none.amount, none.ends_at]).toEqual(['batches', null, null]);
+    expect(inOrder(none)).toBe(true);
+    expect(JSON.stringify(none)).not.toMatch(/@/); // never an email
+    // a target that started 2 days ago: members only, counted from then, the same counts as the target's
+    const twoBack = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    expect((await as('hod@x.in', 'select games.set_target($1, $2, $3, null, false, $4::timestamptz) r', ['questions', 50, 'week', twoBack])).error).toBeUndefined();
+    const b = await board('tgt@x.in');
+    expect([b.unit, b.amount]).toEqual(['questions', 50]);
+    expect(inOrder(b)).toBe(true);
+    const everyone = (await target('hod@x.in'))!.people!;
+    // (several test members have no name, so the counts are compared as lists, most first)
+    const counts = (xs: number[]) => xs.filter((n) => n > 0).sort((x, y) => y - x);
+    // the lines' questions are the target's counts (the target counts questions here)
+    expect(counts(b.people.map((p) => p.questions))).toEqual(counts(everyone.map((p) => p.done)));
+    expect(b.people.length).toBe(everyone.filter((p) => p.done > 0).length);
+    // ... and its batches the count a batches target would give: the same function, read with the other unit
+    expect((await as('hod@x.in', 'select games.set_target($1, $2, $3, null, false, $4::timestamptz) r', ['batches', 50, 'week', twoBack])).error).toBeUndefined();
+    const asBatches = (await target('hod@x.in'))!.people!;
+    expect(counts(b.people.map((p) => p.batches))).toEqual(counts(asBatches.map((p) => p.done)));
+    expect(b.people.every((p) => p.questions >= p.batches)).toBe(true); // a batch counts only with a question decided in it
+    // the caller's own line is marked, and only theirs
+    const mine = (await target('tgt@x.in'))!.mine;
+    expect(b.people.filter((p) => p.me).map((p) => p.batches)).toEqual(mine > 0 ? [mine] : []);
+    expect((await board('hod@x.in')).people.some((p) => p.me)).toBe(false); // an HoD isn't on a target's board
+    await admin('delete from games.target');
   });
 });

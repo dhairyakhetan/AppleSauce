@@ -26,7 +26,7 @@ to, so anything changed there stays changed.
 target) is `archive/games_pending_run_20261225.sql` (the 19 December one, Skip batch and Skip question, the from-memory flag and
 2 minute holds, is `archive/games_pending_run_20261219.sql`), and `games_pending.sql` started again from it. **Waiting to be run:**
 every rejected question for admins (`games.all_rejected`, 25 December 2026) and the waiting questions for merging dropped files
-(`games.waiting_questions`, 26 December 2026), and `set_target` allowing a start up to 2 days ago (26 December 2026). It is ONE short file with no comments (owner, 19 December 2026: the shorter version became `games_pending.sql` and the long one with comments was dropped; no `games_pending_short.sql`): one line at the top says what is in it, then `begin;` ... `commit;` and the check rows. **Every new database change goes into
+(`games.waiting_questions`, 26 December 2026), `set_target` allowing a start up to 2 days ago, and the leaderboard (`games.leaderboard`) (26 December 2026). It is ONE short file with no comments (owner, 19 December 2026: the shorter version became `games_pending.sql` and the long one with comments was dropped; no `games_pending_short.sql`): one line at the top says what is in it, then `begin;` ... `commit;` and the check rows. **Every new database change goes into
 `games_pending.sql`** (added to its one-line summary at the top, and its own rows in the check), never into a separate
 paste file, and the file is sent to the owner after every change to it. It stays one transaction, safe to run twice, games schema only, no
 row changed, with "The check" after `commit;` (every row ok). `database.test.ts` ("games_pending.sql takes the live database...") installs
@@ -407,6 +407,15 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   and Kabir Shah, a member only the dummy page has, at 0; each batch is 5 questions, so a target of 30 questions shows the same. These
   are counts only (`pastDecisions`, `State.past`: never questions, so the tabs and Try the games are unchanged), in the target and in
   Team's table, with older batches from 8 days back for its "all time"; Reset progress clears them like any other. Tests: "The team's target" in `database.test.ts`, `target.test.ts`, the target test in `team.e2e.ts`.
+- **The leaderboard (26 December 2026, owner: "a leaderboard everyone sees, when we click x/6 batches completed, of the people
+  who have started checking since the reset; it tracks batches and questions"):** on Approve the "2/6 batches completed" chip
+  beside Details is a button (a trophy before it, `MyProgress` with `api`) that opens a popup (`LeaderboardBody` in `TargetBar.tsx`,
+  loaded again each time it opens): everyone who has checked something in this round of the target, members only as the
+  target, each with a rank (the same counts share one; gold, silver, bronze for the first three), their name ("You" on the
+  reader's own line, tinted), the target bar for the target's unit and "3 batches · 15 questions"; most first by the target's
+  unit, then the other. With no target it is everyone's batches and questions of the last 7 days. Names only, never an email.
+  `games.leaderboard()` (anyone on the team; both counts through `target_done`, read once per unit), in `games_pending.sql`;
+  until it is run the popup says so. Tests: the leaderboard test in "The team's target" in `database.test.ts`, `team.e2e.ts`.
 - **The target, redone (26 December 2026, owner: "overhaul the set target UI"):** on Team the target reads as a big figure
   ("6 batches", then "each member · every week") over three chips: the dates ("Thu 24 Dec → Thu 31 Dec"), the days left and how
   many members have reached it ("2 of 4 members there"), then "set by". The popup: "Each member checks" is a − / number / + stepper

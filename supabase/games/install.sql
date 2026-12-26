@@ -1483,6 +1483,35 @@ begin
     ends_at = excluded.ends_at, set_by = excluded.set_by, set_at = excluded.set_at;
   return games.target();
 end $$;
+-- The leaderboard everyone on the team sees from "2/6 batches completed" on Approve (owner, 26 December 2026): those who have
+-- checked something in this round of the target (members only, as the target), each with the batches and the questions they
+-- checked then (owner, 26 December 2026), most first by the target's unit, by name only, never an email; with no target,
+-- everyone's of the last 7 days. `me` marks the caller's own line.
+create function games.leaderboard() returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  t games.target%rowtype;
+  has boolean;
+  me text := games.proven_email();
+begin
+  if games.team_role() is null then raise exception 'Only people on the games team can see this.'; end if;
+  select * into t from games.target;
+  has := found;
+  if has then t := games.target_round(t);
+  else t := row(true, 'batches', 1, 'date', now() - interval '7 days', 'infinity', null, now())::games.target; end if;
+  return jsonb_build_object('unit', t.unit, 'amount', case when has then t.amount end, 'starts_at', t.starts_at,
+    'ends_at', case when has then t.ends_at end,
+    'people', coalesce((
+      select jsonb_agg(jsonb_build_object('name', coalesce(x.name, 'A team member'), 'batches', x.batches, 'questions', x.questions, 'me', x.email = me)
+             order by case when t.unit = 'questions' then x.questions else x.batches end desc,
+                      case when t.unit = 'questions' then x.batches else x.questions end desc, coalesce(x.name, x.email))
+      from (select m.email, m.name,
+                   games.target_done(m.email, row(t.only_row, 'batches', t.amount, t.period, t.starts_at, t.ends_at, t.set_by, t.set_at)::games.target) as batches,
+                   games.target_done(m.email, row(t.only_row, 'questions', t.amount, t.period, t.starts_at, t.ends_at, t.set_by, t.set_at)::games.target) as questions
+            from games.team m
+            where not m.moderator and (not has or m.role = 'member')) x
+      where x.batches > 0 or x.questions > 0), '[]'));
+end $$;
 create function games.my_checked() returns int language plpgsql stable security definer set search_path = ''
 as $$
 begin
@@ -1516,7 +1545,7 @@ grant execute on function games.my_role(), games.catalog(), games.submit_batch(j
   games.hod_set_status(text[], text, text), games.admin_people(), games.admin_set_role(text, text), games.admin_remove(text),
   games.admin_list(), games.admin_save_chapters(jsonb), games.admin_topic_questions(text, int),
   games.claim_batches(text, int, text[], int, boolean, text[]), games.release_batch(text), games.edit_question(text, text, text, text[], text, text[]), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity(),
-  games.target(), games.set_target(text, int, text, timestamptz, boolean, timestamptz), games.clear_target(), games.my_checked(), games.all_rejected(), games.waiting_questions(text[]) to authenticated;
+  games.target(), games.set_target(text, int, text, timestamptz, boolean, timestamptz), games.clear_target(), games.my_checked(), games.all_rejected(), games.waiting_questions(text[]), games.leaderboard() to authenticated;
 
 -- ---------------------------------------------------------------- the moderator
 
@@ -2148,7 +2177,7 @@ begin
   where p.pronamespace = 'games'::regnamespace and has_function_privilege('authenticated', p.oid, 'EXECUTE')
     and p.proname not in ('my_role', 'catalog', 'submit_batch', 'bank', 'my_waiting', 'my_decided', 'hod_set_status', 'admin_people', 'admin_set_role', 'admin_remove',
                           'admin_list', 'admin_save_chapters', 'admin_topic_questions', 'claim_batches', 'claim_stats', 'claims_keepalive', 'release_claims', 'release_batch', 'edit_question', 'team_activity',
-                          'target', 'set_target', 'clear_target', 'my_checked', 'all_rejected', 'waiting_questions');
+                          'target', 'set_target', 'clear_target', 'my_checked', 'all_rejected', 'waiting_questions', 'leaderboard');
   if bad is not null then raise exception 'Stopped: signed-in people could call %. Nothing was kept.', bad; end if;
   select string_agg(c.oid::regclass::text, ', ') into bad from pg_class c
   where c.relnamespace = 'games'::regnamespace and c.relkind = 'r'

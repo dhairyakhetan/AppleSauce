@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import type { Known } from './merge';
-import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type QuestionEdit, type RoleCheck, type ReviewerDetails, type Target, type TargetPeriod, type TargetUnit, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
+import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type GamesRole, type Leaderboard, type ListChapter, type ListSave, type Person, type QuestionEdit, type RoleCheck, type ReviewerDetails, type Target, type TargetPeriod, type TargetUnit, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
 
 /*
  * Everything the games pages ask the database, as one object, so the same pages run against the real database or,
@@ -61,6 +61,8 @@ export interface GamesApi {
   /** What the person signed in has checked, the last 7 days and all time; undefined when the database doesn't have it yet. */
   /** The batches the person signed in has checked in the last 7 days (games.my_checked). */
   loadChecked(): Promise<number | undefined>;
+  /** The leaderboard everyone on the team sees (undefined before the SQL is run). */
+  loadLeaderboard(): Promise<Leaderboard | undefined>;
   /** HoDs and admins: takes the target away. */
   clearTarget(): Promise<void>;
   /** Admins: every rejected question of the team, newest first, each marked `resent` once one with the same words was
@@ -236,6 +238,12 @@ export const realGamesApi: GamesApi = {
     const r = await db().rpc('my_checked');
     if (r.error && NOT_THERE.test(r.error.message)) return undefined;
     return ask<number>(Promise.resolve(r));
+  },
+  loadLeaderboard: async () => {
+    const r = await db().rpc('leaderboard');
+    if (r.error && NOT_THERE.test(r.error.message)) return undefined;
+    const b = await ask<{ unit: TargetUnit; amount: number | null; starts_at: string; ends_at: string | null; people: Leaderboard['people'] }>(Promise.resolve(r));
+    return { unit: b.unit, amount: b.amount, startsAt: b.starts_at, endsAt: b.ends_at, people: b.people };
   },
   clearTarget: async () => { await ask<null>(db().rpc('clear_target')); },
   loadAllRejected: async () => {

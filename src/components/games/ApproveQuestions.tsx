@@ -692,7 +692,7 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
           ))}
         </div>
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-        <MyProgress target={target} checked={checked} />
+        <MyProgress target={target} checked={checked} api={api} />
         <button type="button" data-tour="details" aria-label="Details" title="Your details" className={cn(chip('card'), 'min-h-11 shrink-0 px-3 text-[14px] sm:px-4')} aria-haspopup="dialog" onClick={() => { setDetailsAuto(false); setDetailsOpen(true); }}>
           <SlidersHorizontal aria-hidden /> <span className="hidden sm:inline">Details</span>
         </button>

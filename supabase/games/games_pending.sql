@@ -1,4 +1,4 @@
--- Games: every rejected question for admins (the Rejected tab and Copy rejected), the waiting questions for merging dropped files, and a team target that can start up to 2 days ago. Backup first, paste all, Run. All three rows should say ok.
+-- Games: every rejected question for admins (the Rejected tab and Copy rejected), the waiting questions for merging dropped files, a team target that can start up to 2 days ago, and the leaderboard. Backup first, paste all, Run. All four rows should say ok.
 begin;
 create or replace function games.all_rejected() returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
@@ -57,6 +57,33 @@ begin
     ends_at = excluded.ends_at, set_by = excluded.set_by, set_at = excluded.set_at;
   return games.target();
 end $$;
+create or replace function games.leaderboard() returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  t games.target%rowtype;
+  has boolean;
+  me text := games.proven_email();
+begin
+  if games.team_role() is null then raise exception 'Only people on the games team can see this.'; end if;
+  select * into t from games.target;
+  has := found;
+  if has then t := games.target_round(t);
+  else t := row(true, 'batches', 1, 'date', now() - interval '7 days', 'infinity', null, now())::games.target; end if;
+  return jsonb_build_object('unit', t.unit, 'amount', case when has then t.amount end, 'starts_at', t.starts_at,
+    'ends_at', case when has then t.ends_at end,
+    'people', coalesce((
+      select jsonb_agg(jsonb_build_object('name', coalesce(x.name, 'A team member'), 'batches', x.batches, 'questions', x.questions, 'me', x.email = me)
+             order by case when t.unit = 'questions' then x.questions else x.batches end desc,
+                      case when t.unit = 'questions' then x.batches else x.questions end desc, coalesce(x.name, x.email))
+      from (select m.email, m.name,
+                   games.target_done(m.email, row(t.only_row, 'batches', t.amount, t.period, t.starts_at, t.ends_at, t.set_by, t.set_at)::games.target) as batches,
+                   games.target_done(m.email, row(t.only_row, 'questions', t.amount, t.period, t.starts_at, t.ends_at, t.set_by, t.set_at)::games.target) as questions
+            from games.team m
+            where not m.moderator and (not has or m.role = 'member')) x
+      where x.batches > 0 or x.questions > 0), '[]'));
+end $$;
+revoke execute on function games.leaderboard() from public, anon, authenticated;
+grant execute on function games.leaderboard() to authenticated;
 commit;
 select 'rejected for admins' as what, case when to_regprocedure('games.all_rejected()') is not null
   and has_function_privilege('authenticated', 'games.all_rejected()', 'EXECUTE') and not has_function_privilege('anon', 'games.all_rejected()', 'EXECUTE')
@@ -65,4 +92,7 @@ union all select 'waiting for merging', case when to_regprocedure('games.waiting
   and has_function_privilege('authenticated', 'games.waiting_questions(text[])', 'EXECUTE') and not has_function_privilege('anon', 'games.waiting_questions(text[])', 'EXECUTE')
   then 'ok' else 'NOT OK' end
 union all select 'target from 2 days ago', case when pg_get_functiondef('games.set_target(text,int,text,timestamptz,boolean,timestamptz)'::regprocedure) like '%now() - interval ''3 days''%'
+  then 'ok' else 'NOT OK' end
+union all select 'leaderboard', case when to_regprocedure('games.leaderboard()') is not null
+  and has_function_privilege('authenticated', 'games.leaderboard()', 'EXECUTE') and not has_function_privilege('anon', 'games.leaderboard()', 'EXECUTE')
   then 'ok' else 'NOT OK' end;
