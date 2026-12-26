@@ -140,7 +140,7 @@ export interface Target {
   people: { email: string; name: string | null; role: GamesRole; done: number }[] | null;
 }
 /** The leaderboard (games.leaderboard()): who has checked something in this round of the target, each with the batches and the
- * questions they checked then, most first by the target's unit; with no target (`amount` null) everyone's of the last 7 days.
+ * questions they checked then, most questions first; with no target (`amount` null) everyone's of the last 7 days.
  * Names only; `me` is the reader's own line. */
 export interface Leaderboard { unit: TargetUnit; amount: number | null; startsAt: string; endsAt: string | null; people: { name: string; batches: number; questions: number; me: boolean }[] }
 export interface TeamActivity { email: string; name: string | null; role: GamesRole; moderator: boolean; approvedWeek: number; rejectedWeek: number; approvedAll: number; rejectedAll: number }

@@ -17,7 +17,7 @@
  * it is. prompt.test.ts fails if instructions.md or these prompts drift from the checker.
  */
 import { isOpen } from './catalog';
-import { asText, blockOf, MAX_ANSWER_WORDS, MIN_OPTIONS, missing, problemsByRow, type Issue } from './format';
+import { blockOf, MAX_ANSWER_WORDS, MIN_OPTIONS, missing, problemsByRow, type Issue } from './format';
 import { DIFFICULTIES, type BankQuestion, type ListChapter, type Row } from './rows';
 
 const FENCE = '```';
