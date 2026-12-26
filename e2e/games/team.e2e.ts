@@ -127,25 +127,29 @@ test('everyone sees what they have checked on Approve, and Starts on moves a wee
   await expect(page.getByTestId('my-target')).toContainText(/starts (Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d+/);
 });
 
-test('the leaderboard opens from "x/6 batches completed": everyone who checked this round, with batches and questions, most first', async ({ page }) => {
+test('the leaderboard opens from "x/6 batches completed": a podium for the first three, the rest ranked, the reader\'s place pinned', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => localStorage.setItem('games.reviewerDetails', JSON.stringify({ board: 'ISC', grade: 12, subjects: [] })));
   await open(page, '/games/approve');
   await page.getByRole('button', { name: 'Member', exact: true }).click();
   await page.getByRole('button', { name: /^Leaderboard/ }).click();
   const board = page.getByRole('dialog', { name: 'Leaderboard' });
-  await expect(board.getByText(/^6 batches each member · /)).toBeVisible();
-  const rows = board.getByRole('list', { name: 'Leaderboard' }).getByRole('listitem');
-  // the dummy page: Rohan past the target, Priya on it, Meera part way; Kabir, at 0, isn't on it
-  await expect(rows.first()).toContainText('Rohan Mehta');
-  await expect(rows.first()).toContainText('8 of 6 batches');
-  await expect(rows.nth(1)).toContainText('Priya Das');
+  await expect(board.getByText('Target: 6 batches each member')).toBeVisible();
+  await expect(board.getByText('4 players')).toBeVisible();
+  // the dummy page: Rohan first (past the target), Priya second, Meera third; Kabir, at 0, isn't on it
+  await expect(board.locator('[data-podium="1"]')).toContainText('Rohan Mehta');
+  await expect(board.locator('[data-podium="1"]')).toContainText('8 batches · 40 questions');
+  await expect(board.locator('[data-podium="2"]')).toContainText('Priya Das');
+  await expect(board.locator('[data-podium="3"]')).toContainText('Meera Iyer');
   await expect(board).not.toContainText('Kabir Shah');
-  await expect(board.getByTestId('board-counts').first()).toHaveText(/^8 batches · \d+ questions$/);
-  // an HoD sees the same board, with no line of their own
+  // the reader, fourth, has a ranked row with both counts and their place pinned at the foot
+  await expect(board.getByTestId('board-counts')).toHaveText(/^1 batch · \d+ questions?$/);
+  await expect(board.getByTestId('board-me')).toContainText('#4');
+  await expect(board.getByTestId('board-me')).toContainText('2 batches behind #3');
+  // an HoD sees the same board, with no place of their own
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'HoD', exact: true }).click();
   await page.getByRole('button', { name: /^Leaderboard/ }).click();
-  await expect(rows.first()).toContainText('Rohan Mehta');
-  await expect(board.getByText('You', { exact: true })).toHaveCount(0);
+  await expect(board.locator('[data-podium="1"]')).toContainText('Rohan Mehta');
+  await expect(board.getByTestId('board-me')).toHaveCount(0);
 });

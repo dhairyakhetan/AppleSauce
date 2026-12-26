@@ -410,10 +410,15 @@ ones on the device, with no AI. Brought in from the games site (`main` of
 - **The leaderboard (26 December 2026, owner: "a leaderboard everyone sees, when we click x/6 batches completed, of the people
   who have started checking since the reset; it tracks batches and questions"):** on Approve the "2/6 batches completed" chip
   beside Details is a button (a trophy before it, `MyProgress` with `api`) that opens a popup (`LeaderboardBody` in `TargetBar.tsx`,
-  loaded again each time it opens): everyone who has checked something in this round of the target, members only as the
-  target, each with a rank (the same counts share one; gold, silver, bronze for the first three), their name ("You" on the
-  reader's own line, tinted), the target bar for the target's unit and "3 batches · 15 questions"; most first by the target's
-  unit, then the other. With no target it is everyone's batches and questions of the last 7 days. Names only, never an email.
+  loaded again each time it opens) made to feel like a game (owner, 26 December 2026, "make it feel like a game"): a dark header
+  with a gold trophy, the target, and chips for the dates, the days left and how many players; a podium for the first three
+  (second, first, third; gold, silver and bronze blocks that rise one after another, avatars with initials in a colour from the
+  name, a crown on first place, the count counting up, the other unit under each block); the rest ranked under it (place,
+  avatar, name, the target bar, "3 batches · 15 questions"; the reader's row tinted with "You"); and the reader's place pinned
+  at the foot ("#4 · 2 batches behind #3", or "You are in the lead"). The same counts share a place. Everyone who has checked
+  something in this round of the target, members only as the target; most first by the target's unit, then the other. With no
+  target it is everyone's batches and questions of the last 7 days. Names only, never an email. The motion is `games-lb-*` in
+  `games.css`, still with reduced motion.
   `games.leaderboard()` (anyone on the team; both counts through `target_done`, read once per unit), in `games_pending.sql`;
   until it is run the popup says so. Tests: the leaderboard test in "The team's target" in `database.test.ts`, `team.e2e.ts`.
 - **The target, redone (26 December 2026, owner: "overhaul the set target UI"):** on Team the target reads as a big figure
