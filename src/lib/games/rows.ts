@@ -148,7 +148,9 @@ export interface Target {
  * questions they checked then, most questions first; with no target (`amount` null) everyone's of the last 7 days.
  * Names only; `me` is the reader's own line. */
 export interface Leaderboard { unit: TargetUnit; amount: number | null; startsAt: string; endsAt: string | null; people: { name: string; batches: number; questions: number; me: boolean; /** Their own number, where it differs from the team's. */ amount?: number | null }[] }
-export interface TeamActivity { email: string; name: string | null; role: GamesRole; moderator: boolean; approvedWeek: number; rejectedWeek: number; approvedAll: number; rejectedAll: number }
+export interface TeamActivity { email: string; name: string | null; role: GamesRole; moderator: boolean; approvedWeek: number; rejectedWeek: number; approvedAll: number; rejectedAll: number;
+  /** With a target: when `approvedWeek` and `rejectedWeek` count from (its last reset or round); absent, they are the last 7 days. */
+  since?: string | null }
 export interface Person { email: string; name: string | null; role: GamesRole; moderator: boolean; added_at: string; last_seen_at: string | null }
 
 // ---------------------------------------------------------------- the fixed list of chapters and topics

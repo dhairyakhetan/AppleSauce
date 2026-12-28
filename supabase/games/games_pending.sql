@@ -1,4 +1,4 @@
--- Games: every rejected question for admins (the Rejected tab and Copy rejected), the waiting questions for merging dropped files, a team target that can start up to 2 days ago, the leaderboard, a most number of batches a day, and one member's own target, daily most and progress reset. Backup first, paste all, Run. All six rows should say ok.
+-- Games: every rejected question for admins (the Rejected tab and Copy rejected), the waiting questions for merging dropped files, a team target that can start up to 2 days ago, the leaderboard, a most number of batches a day, and one member's own target, daily most and progress reset, and the decided counts from the target's last reset. Backup first, paste all, Run. All seven rows should say ok.
 begin;
 create or replace function games.all_rejected() returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
@@ -273,6 +273,36 @@ begin
 end $$;
 revoke execute on function games.reset_member(text) from public, anon, authenticated;
 grant execute on function games.reset_member(text) to authenticated;
+create or replace function games.team_activity() returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  g games.target%rowtype;
+  has boolean;
+begin
+  if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can see this.'; end if;
+  -- with a target, the first two counts are of its round, as the bars are (from the last reset, a member's own included,
+  -- or the week or month it is in; 28 December 2026, owner); with none, of the last 7 days
+  select * into g from games.target;
+  has := found;
+  if has then g := games.target_round(g); end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('email', t.email, 'name', t.name, 'role', t.role, 'moderator', t.moderator, 'since', case when has then w.since end,
+             'approved_week', coalesce(s.aw, 0), 'rejected_week', coalesce(s.rw, 0), 'approved_all', coalesce(s.aa, 0), 'rejected_all', coalesce(s.ra, 0))
+           order by case t.role when 'member' then 0 when 'hod' then 1 else 2 end, coalesce(t.name, t.email))
+    from games.team t
+    left join games.member_target o on o.email = t.email and t.role = 'member'
+    cross join lateral (select case when has then greatest(g.starts_at, o.reset_at) else now() - interval '7 days' end as since,
+                               case when has then g.ends_at else 'infinity'::timestamptz end as till) w
+    left join lateral (
+      select count(*) filter (where q.status = 'approved' and q.reviewed_at >= w.since and q.reviewed_at < w.till) aw,
+             count(*) filter (where q.status = 'rejected' and q.reviewed_at >= w.since and q.reviewed_at < w.till) rw,
+             count(*) filter (where q.status = 'approved') aa,
+             count(*) filter (where q.status = 'rejected') ra
+      from games.questions q where q.reviewed_by = t.email
+    ) s on true
+    where not t.moderator
+  ), '[]');
+end $$;
 commit;
 select 'rejected for admins' as what, case when to_regprocedure('games.all_rejected()') is not null
   and has_function_privilege('authenticated', 'games.all_rejected()', 'EXECUTE') and not has_function_privilege('anon', 'games.all_rejected()', 'EXECUTE')
@@ -292,4 +322,5 @@ union all select 'one member''s target', case when to_regclass('games.member_tar
   and has_function_privilege('authenticated', 'games.set_member_target(text,int,int)', 'EXECUTE') and not has_function_privilege('anon', 'games.set_member_target(text,int,int)', 'EXECUTE')
   and has_function_privilege('authenticated', 'games.reset_member(text)', 'EXECUTE') and not has_function_privilege('anon', 'games.reset_member(text)', 'EXECUTE')
   and not has_table_privilege('authenticated', 'games.member_target', 'SELECT') and not has_table_privilege('anon', 'games.member_target', 'SELECT')
-  then 'ok' else 'NOT OK' end;
+  then 'ok' else 'NOT OK' end
+union all select 'counts since reset', case when pg_get_functiondef('games.team_activity()'::regprocedure) like '%games.target_round(%' then 'ok' else 'NOT OK' end;

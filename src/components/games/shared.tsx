@@ -303,13 +303,14 @@ export function FadeAway({ children, after = 6000, onGone, className }: { childr
   const el = useRef<HTMLDivElement>(null);
   const gone = useRef(onGone);
   gone.current = onGone;
-  // the pointer only holds it while it is still fully shown
+  // the pointer only holds it while it is still fully shown. The wait and the finish are two effects: as one, the change to
+  // 'fading' cancelled the later timers, so every message stayed as an invisible box holding its space (28 December 2026)
   useEffect(() => {
     if (held || stage !== 'shown') return;
     const t = setTimeout(() => setStage('fading'), after);
     return () => clearTimeout(t);
   }, [after, held, stage]);
-  // once it has started to fade it always finishes, pointer or not, so its space never stays behind (28 December 2026, owner)
+  // once it has started to fade it always finishes, pointer or not
   useEffect(() => {
     if (stage !== 'fading' && stage !== 'closing') return;
     const t = setTimeout(() => {

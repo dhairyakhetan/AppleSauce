@@ -237,8 +237,10 @@ test('5 minutes on the page with nothing touched gives the batches back and says
   await expect(batches(page)).toHaveCount(2);
   await expect(page.getByText(/Your batches went back/)).toHaveCount(0);
   // left alone for 5 minutes: given back
-  await page.clock.runFor(6 * 60_000);
-  await expect(page.getByText(/Your batches went back/)).toBeVisible();
+  // (in short steps: the message goes by itself 10 seconds after it shows)
+  const back = page.getByText(/Your batches went back/);
+  for (let i = 0; i < 72 && !(await back.count()); i++) await page.clock.runFor(5_000);
+  await expect(back).toBeVisible();
   await expect(batches(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Get questions' })).toBeVisible();
 });

@@ -1564,15 +1564,19 @@ export function createFakeGamesApi(slow = true, sample = true, endless = false):
       need('hod');
       if (roleOf() === 'member') throw new Error('Only HoDs and admins can see this.');
       const weekAgo = Date.now() - 7 * 86_400_000;
+      // with a target, the first two counts are of its round, a member's own reset included (games.team_activity)
+      const round = s.target ? roundOf(s.target.period, s.target.startsAt, s.target.endsAt) : null;
       const rank = { member: 0, hod: 1, admin: 2 };
       // members first, then HoDs, then admins; the moderator is left out
       return s.team.filter((p) => !p.moderator)
         .sort((a, b) => rank[a.role] - rank[b.role] || (a.name ?? a.email).localeCompare(b.name ?? b.email))
         .map((p): TeamActivity => {
           const mine = decisionsOf(p.email);
-          const count = (status: 'approved' | 'rejected', weekOnly: boolean) =>
-            mine.filter((d) => d.status === status && (!weekOnly || new Date(d.at).getTime() > weekAgo)).length;
-          return { email: p.email, name: p.name, role: p.role, moderator: p.moderator, approvedWeek: count('approved', true), rejectedWeek: count('rejected', true), approvedAll: count('approved', false), rejectedAll: count('rejected', false) };
+          const from = round ? Math.max(new Date(round.startsAt).getTime(), new Date((p.role === 'member' && s.own[p.email]?.resetAt) || 0).getTime()) : weekAgo;
+          const till = round ? new Date(round.endsAt).getTime() : Infinity;
+          const count = (status: 'approved' | 'rejected', recent: boolean) =>
+            mine.filter((d) => d.status === status && (!recent || (new Date(d.at).getTime() >= from && new Date(d.at).getTime() < till))).length;
+          return { since: round ? new Date(from).toISOString() : null, email: p.email, name: p.name, role: p.role, moderator: p.moderator, approvedWeek: count('approved', true), rejectedWeek: count('rejected', true), approvedAll: count('approved', false), rejectedAll: count('rejected', false) };
         });
     },
 

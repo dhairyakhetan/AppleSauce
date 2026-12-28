@@ -23,8 +23,11 @@ const ROLE_HINT: Record<GamesRole, string> = {
 };
 const ROLES: PickerOption[] = (['member', 'hod', 'admin'] as const).map((r) => ({ value: r, label: ROLE_NAMES[r] }));
 
-/** What each person has decided: approved and rejected, in the last 7 days and all time. */
+/** What each person has decided: approved and rejected, since the target's last reset (with no target, the last 7 days) and
+ * all time. */
 function ActivityTable({ rows }: { rows: TeamActivity[] }) {
+  // the database says which it counted
+  const recent = rows.some((r) => r.since) ? 'Since reset' : 'Last 7 days';
   const head = 'px-3 py-2 text-right text-[12px] font-semibold text-warm-secondary';
   const cell = 'px-3 py-2.5 text-right text-[14px] tabular-nums text-foreground';
   // on a phone the table is wider than the screen: it scrolls sideways, fading at the edge with more beyond it
@@ -38,7 +41,7 @@ function ActivityTable({ rows }: { rows: TeamActivity[] }) {
         <thead>
           <tr className="border-b border-border">
             <th scope="col" rowSpan={2} className="px-4 py-2 text-left align-bottom text-[12px] font-semibold text-warm-secondary">Person</th>
-            <th scope="colgroup" colSpan={2} className="px-3 pt-2 text-center text-[12px] font-semibold text-foreground">Last 7 days</th>
+            <th scope="colgroup" colSpan={2} className="px-3 pt-2 text-center text-[12px] font-semibold text-foreground">{recent}</th>
             <th scope="colgroup" colSpan={2} className="px-3 pt-2 text-center text-[12px] font-semibold text-foreground">All time</th>
           </tr>
           <tr className="border-b border-border">
@@ -90,7 +93,8 @@ export function Team({ api, me, canManage = true }: { api: GamesApi; me: string;
     canManage ? api.loadPeople().then(setPeople) : Promise.resolve(),
     api.loadTeamActivity().then(setActivity),
   ]).then(() => setError(''), (e: Error) => setError(e.message)), [api, canManage]);
-  useEffect(() => { void load(); }, [load]);
+  // read again when the target changes: a reset or a new start moves what "Since reset" counts
+  useEffect(() => { void load(); }, [load, target]);
 
   /** Runs a change, then shows the list as the database now has it. */
   const change = async (run: () => Promise<unknown>, done: string) => {

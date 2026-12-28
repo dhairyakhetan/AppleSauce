@@ -1399,29 +1399,6 @@ exception
   raise exception 'This chapter already has that question, waiting or approved.';
 end $$;
 
--- What each person on the team has decided: questions approved and rejected in the last 7 days and all time (what they hold now:
--- a question moved back to waiting is no longer counted for anyone). Members first, then HoDs, then admins; the moderator is left
--- out. HoDs and admins, for the Team page.
-create function games.team_activity() returns jsonb language plpgsql stable security definer set search_path = ''
-as $$
-begin
-  if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can see this.'; end if;
-  return coalesce((
-    select jsonb_agg(jsonb_build_object('email', t.email, 'name', t.name, 'role', t.role, 'moderator', t.moderator,
-             'approved_week', coalesce(s.aw, 0), 'rejected_week', coalesce(s.rw, 0), 'approved_all', coalesce(s.aa, 0), 'rejected_all', coalesce(s.ra, 0))
-           order by case t.role when 'member' then 0 when 'hod' then 1 else 2 end, coalesce(t.name, t.email))
-    from games.team t
-    left join lateral (
-      select count(*) filter (where q.status = 'approved' and q.reviewed_at > now() - interval '7 days') aw,
-             count(*) filter (where q.status = 'rejected' and q.reviewed_at > now() - interval '7 days') rw,
-             count(*) filter (where q.status = 'approved') aa,
-             count(*) filter (where q.status = 'rejected') ra
-      from games.questions q where q.reviewed_by = t.email
-    ) s on true
-    where not t.moderator
-  ), '[]');
-end $$;
-
 -- The stats, per reviewer: batches and questions given, and what they did with questions since. Admins. Read with:
 --   select jsonb_pretty(games.claim_stats());
 create function games.claim_stats() returns jsonb language plpgsql stable security definer set search_path = ''
@@ -1610,6 +1587,40 @@ begin
   insert into games.member_target (email, reset_at) values (mail, now())
   on conflict (email) do update set reset_at = excluded.reset_at;
   return games.target();
+end $$;
+
+-- What each person on the team has decided: questions approved and rejected in the last 7 days and all time (what they hold now:
+-- a question moved back to waiting is no longer counted for anyone). Members first, then HoDs, then admins; the moderator is left
+-- out. HoDs and admins, for the Team page.
+create function games.team_activity() returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  g games.target%rowtype;
+  has boolean;
+begin
+  if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can see this.'; end if;
+  -- with a target, the first two counts are of its round, as the bars are (from the last reset, a member's own included,
+  -- or the week or month it is in; 28 December 2026, owner); with none, of the last 7 days
+  select * into g from games.target;
+  has := found;
+  if has then g := games.target_round(g); end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('email', t.email, 'name', t.name, 'role', t.role, 'moderator', t.moderator, 'since', case when has then w.since end,
+             'approved_week', coalesce(s.aw, 0), 'rejected_week', coalesce(s.rw, 0), 'approved_all', coalesce(s.aa, 0), 'rejected_all', coalesce(s.ra, 0))
+           order by case t.role when 'member' then 0 when 'hod' then 1 else 2 end, coalesce(t.name, t.email))
+    from games.team t
+    left join games.member_target o on o.email = t.email and t.role = 'member'
+    cross join lateral (select case when has then greatest(g.starts_at, o.reset_at) else now() - interval '7 days' end as since,
+                               case when has then g.ends_at else 'infinity'::timestamptz end as till) w
+    left join lateral (
+      select count(*) filter (where q.status = 'approved' and q.reviewed_at >= w.since and q.reviewed_at < w.till) aw,
+             count(*) filter (where q.status = 'rejected' and q.reviewed_at >= w.since and q.reviewed_at < w.till) rw,
+             count(*) filter (where q.status = 'approved') aa,
+             count(*) filter (where q.status = 'rejected') ra
+      from games.questions q where q.reviewed_by = t.email
+    ) s on true
+    where not t.moderator
+  ), '[]');
 end $$;
 
 -- ---------------------------------------------------------------- who can see what

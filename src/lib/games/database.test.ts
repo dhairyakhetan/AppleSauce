@@ -1371,6 +1371,34 @@ describe("The team's target", () => {
     await admin('delete from games.claims');
   });
 
+  it('the decided counts are since the target\'s last reset, a member\'s own included; with no target, the last 7 days (owner, 28 December 2026)', async () => {
+    type Row = { email: string; since: string | null; approved_week: number; rejected_week: number; approved_all: number };
+    const row = async () => (await value('hod@x.in', 'select games.team_activity()') as Row[]).find((p) => p.email === 'cap@x.in')!;
+    await admin('delete from games.target');
+    const b = await sent('ann@x.in', [Q('Since one', 'Fine'), Q('Since two', 'Good')]) as { batch_id: string; question_ids: string[] };
+    await admin(`insert into games.claims (batch_id, reviewer) values ($1, 'cap@x.in') on conflict (batch_id) do update set reviewer = 'cap@x.in', seen_at = now()`, [b.batch_id]);
+    await decide('cap@x.in', [b.question_ids[0]], 'approved');
+    await admin(`update games.questions set reviewed_at = now() - interval '3 days' where question_id = $1`, [b.question_ids[0]]);
+    const none = await row();
+    expect([none.since, none.approved_week > 0]).toEqual([null, true]);
+    // a reset: those decided before it are no longer counted there, all time keeps them
+    await set('hod@x.in', 'batches', 6, 'week', null, true);
+    const after = await row();
+    expect([after.approved_week, after.rejected_week, after.approved_all]).toEqual([0, 0, none.approved_all]);
+    expect(after.since).not.toBeNull();
+    await decide('cap@x.in', [b.question_ids[1]], 'rejected', 'Not needed.');
+    expect((await row()).rejected_week).toBe(1);
+    await as('hod@x.in', 'select games.reset_member($1)', ['cap@x.in']);
+    expect((await row()).rejected_week).toBe(0);
+    // a weekly target's next week starts them again by itself
+    await admin(`delete from games.member_target`);
+    await admin(`update games.target set starts_at = now() - interval '8 days', ends_at = now() - interval '1 day'`);
+    await admin(`update games.questions set reviewed_at = now() - interval '2 days' where question_id = $1`, [b.question_ids[1]]);
+    expect((await row()).rejected_week).toBe(0); // decided in the week before
+    await admin('delete from games.target');
+    await admin('delete from games.claims');
+  });
+
   it('the leaderboard everyone on the team sees: who checked something in this round, most first, names only (owner, 26 December 2026)', async () => {
     type Board = { unit: string; amount: number | null; starts_at: string; ends_at: string | null; people: { name: string; batches: number; questions: number; me: boolean }[] };
     const board = async (who: string) => await value(who, 'select games.leaderboard()') as Board;

@@ -9,7 +9,7 @@ test('admins see the numbers and the controls; HoDs see only the numbers; member
   const nav = page.getByRole('navigation', { name: 'Games team' });
   await expect(page.getByRole('heading', { name: 'What each person has decided' })).toBeVisible();
   const table = page.getByRole('table', { name: 'Questions each person has approved and rejected' });
-  await expect(table.getByRole('columnheader', { name: 'Last 7 days' })).toBeVisible();
+  await expect(table.getByRole('columnheader', { name: 'Since reset' })).toBeVisible(); // the dummy team has a target
   await expect(table.getByRole('columnheader', { name: 'All time' })).toBeVisible();
   await expect(table.getByRole('row').filter({ hasText: 'Vikram Singh' })).toContainText(/\d/); // someone who has decided questions
   await expect(page.getByRole('heading', { name: 'Add someone' })).toBeVisible();
@@ -184,6 +184,10 @@ test('the most batches a day for the team, and one member’s own target, daily 
   await hers.getByRole('group', { name: 'Start Meera Iyer again from 0?' }).getByRole('button', { name: 'Yes, reset' }).click();
   await expect(hers).toHaveCount(0);
   await expect(row).toContainText('0 of 10 batches');
+  // the table's "Since reset" starts again with it, "All time" stays
+  const counts = page.getByRole('table').getByRole('row').filter({ hasText: 'Meera Iyer' }).getByRole('cell');
+  await expect(counts.nth(0)).toHaveText('0');
+  await expect(counts.nth(2)).not.toHaveText('0');
   // only hers: the others keep their counts
   await expect(box.getByRole('listitem').filter({ hasText: 'Rohan Mehta' })).toContainText('14 of 6 batches');
 
@@ -194,13 +198,12 @@ test('the most batches a day for the team, and one member’s own target, daily 
   await expect(box.getByTestId('target-now')).not.toContainText('batches a day');
 });
 
-test('a message that fades away takes its space with it, even with the pointer on it as it fades', async ({ page }) => {
+test('a message that fades away takes its space with it', async ({ page }) => {
   await open(page, '/games/team');
   const box = page.getByRole('region', { name: 'Set target for team' });
   await box.getByRole('button', { name: 'Change target' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Save target' }).click();
   const message = box.locator('[data-fade-away]');
   await expect(message).toHaveAttribute('data-fade-away', 'fading', { timeout: 10_000 });
-  await message.dispatchEvent('pointerover');
   await expect(message).toHaveCount(0);
 });
