@@ -303,16 +303,22 @@ export function FadeAway({ children, after = 6000, onGone, className }: { childr
   const el = useRef<HTMLDivElement>(null);
   const gone = useRef(onGone);
   gone.current = onGone;
+  // the pointer only holds it while it is still fully shown
   useEffect(() => {
     if (held || stage !== 'shown') return;
-    const calm = lessMotion();
-    const t = [
-      setTimeout(() => setStage('fading'), after),
-      setTimeout(() => setStage('closing'), after + (calm ? 0 : 400)),
-      setTimeout(() => { setStage('gone'); gone.current?.(); }, after + (calm ? 0 : 800)),
-    ];
-    return () => t.forEach(clearTimeout);
+    const t = setTimeout(() => setStage('fading'), after);
+    return () => clearTimeout(t);
   }, [after, held, stage]);
+  // once it has started to fade it always finishes, pointer or not, so its space never stays behind (28 December 2026, owner)
+  useEffect(() => {
+    if (stage !== 'fading' && stage !== 'closing') return;
+    const t = setTimeout(() => {
+      if (stage === 'fading') { setStage('closing'); return; }
+      setStage('gone');
+      gone.current?.();
+    }, lessMotion() ? 0 : 400);
+    return () => clearTimeout(t);
+  }, [stage]);
   useLayoutEffect(() => {
     const me = el.current;
     if (stage !== 'closing' || !me?.parentElement) return;

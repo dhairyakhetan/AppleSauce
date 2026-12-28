@@ -483,7 +483,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   with a hairline (it looked disabled), and a disabled `btn('brand')` is grey, not pale orange.
 - **Messages in cards go by themselves (20 December 2026, owner: "the green popups that come in cards should fade out"):**
   `FadeAway` in `shared.tsx` holds a message 6 seconds (8 for Sent N questions and a finished game, 10 for "Your batches went
-  back"; longer while the pointer is on it), then it fades while what is below slides up, and is gone. It takes the gap of the row or column it sits in away with it as it closes (a negative margin the size of the gap, 20 December 2026, owner: "the cards fading shouldn't leave the gap"), so nothing jumps when it is removed. Used by Team's and the
+  back"; longer while the pointer is on it, but only before it starts to fade: once fading it always finishes, or the pointer left an invisible box holding its space, 28 December 2026), then it fades while what is below slides up, and is gone. It takes the gap of the row or column it sits in away with it as it closes (a negative margin the size of the gap, 20 December 2026, owner: "the cards fading shouldn't leave the gap"), so nothing jumps when it is removed. Used by Team's and the
   target's notes, Approve's notes, Write's "Sent N questions" (the Start a new batch button stays) and a game's finished card
   (New puzzle stays by the game tabs). Errors (red) stay until they are fixed.
 - **Browser tests:** `npm run e2e` (Playwright, `playwright.config.ts`, files in `e2e/games/*.e2e.ts`) starts the dev

@@ -193,3 +193,14 @@ test('the most batches a day for the team, and one member’s own target, daily 
   await form.getByRole('button', { name: 'Save target' }).click();
   await expect(box.getByTestId('target-now')).not.toContainText('batches a day');
 });
+
+test('a message that fades away takes its space with it, even with the pointer on it as it fades', async ({ page }) => {
+  await open(page, '/games/team');
+  const box = page.getByRole('region', { name: 'Set target for team' });
+  await box.getByRole('button', { name: 'Change target' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save target' }).click();
+  const message = box.locator('[data-fade-away]');
+  await expect(message).toHaveAttribute('data-fade-away', 'fading', { timeout: 10_000 });
+  await message.dispatchEvent('pointerover');
+  await expect(message).toHaveCount(0);
+});
