@@ -1,5 +1,34 @@
--- Games: every rejected question for admins (the Rejected tab and Copy rejected), the waiting questions for merging dropped files, a team target that can start up to 2 days ago, the leaderboard, a most number of batches a day, and one member's own target, daily most and progress reset, and the decided counts from the target's last reset. Backup first, paste all, Run. All seven rows should say ok.
+-- Games: rejected questions for admins, merging with waiting questions, an earlier target start, the leaderboard, a daily batch limit, one member's own target and reset, counts since reset. Back up, paste all, Run: "games_pending: ok" means done; any error means nothing changed.
 begin;
+set local lock_timeout = '5s';
+do $$ begin
+  if to_regprocedure('games.my_checked()') is null or to_regclass('games.question_edits') is null then
+    raise exception 'Stopped: this is not the games database this file was written for. Nothing was changed.';
+  end if;
+end $$;
+create table if not exists games.day_limit (
+  only_row boolean primary key default true check (only_row),
+  max_batches int not null check (max_batches between 1 and 1000)
+);
+alter table games.day_limit enable row level security;
+create table if not exists games.member_target (
+  email text primary key,
+  amount int check (amount between 1 and 10000),
+  max_batches int check (max_batches between 1 and 1000),
+  reset_at timestamptz
+);
+alter table games.member_target enable row level security;
+revoke all on games.day_limit, games.member_target from public, anon, authenticated;
+create or replace function games.today_batches(p_email text) returns text[] language sql stable set search_path = ''
+as $$
+  select coalesce(array_agg(distinct q.batch_id), '{}') from games.questions q
+  where q.reviewed_by = p_email and q.status in ('approved', 'rejected')
+    and q.reviewed_at >= date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata'
+$$;
+create or replace function games.day_cap(p_email text) returns int language sql stable set search_path = ''
+as $$
+  select coalesce((select m.max_batches from games.member_target m where m.email = p_email), (select d.max_batches from games.day_limit d))
+$$;
 create or replace function games.all_rejected() returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
 begin
@@ -16,8 +45,6 @@ begin
     ) q join games.batches b on b.batch_id = q.batch_id
   );
 end $$;
-revoke execute on function games.all_rejected() from public, anon, authenticated;
-grant execute on function games.all_rejected() to authenticated;
 create or replace function games.waiting_questions(p_chapters text[]) returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
 begin
@@ -28,77 +55,22 @@ begin
     where q.status = 'pending' and q.chapter_id = any(coalesce(p_chapters, '{}'))
   );
 end $$;
-revoke execute on function games.waiting_questions(text[]) from public, anon, authenticated;
-grant execute on function games.waiting_questions(text[]) to authenticated;
-create or replace function games.set_target(p_unit text, p_amount int, p_period text, p_ends_at timestamptz default null, p_reset boolean default false, p_starts_at timestamptz default null) returns jsonb
-language plpgsql security definer set search_path = ''
-as $$
-declare
-  t games.target%rowtype;
-  start timestamptz;
-  fin timestamptz;
-begin
-  if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can set the team''s target.'; end if;
-  if p_unit is null or p_unit not in ('batches', 'questions') then raise exception 'Choose batches or questions.'; end if;
-  if p_amount is null or p_amount not between 1 and 10000 then raise exception 'The target needs a number from 1 to 10000.'; end if;
-  if p_period is null or p_period not in ('week', 'month', 'date') then raise exception 'Choose when the target ends.'; end if;
-  if p_period = 'date' and p_ends_at is null then raise exception 'Type the date the target ends.'; end if;
-  if p_starts_at is not null and p_starts_at not between now() - interval '3 days' and now() + interval '8 days' then
-    raise exception 'The target can start up to 2 days ago or in the next few days.'; end if;
-  select * into t from games.target;
-  -- a start day picked (Starts on) moves the start; else Reset starts now, and Save keeps it
-  start := case when p_starts_at is not null then p_starts_at when p_reset or not found then now() else t.starts_at end;
-  fin := case p_period when 'week' then start + interval '7 days' when 'month' then start + interval '1 month' else p_ends_at end;
-  if p_period = 'date' and fin <= greatest(now(), start) then raise exception 'That end date has already passed. Choose a later one.'; end if;
-  if p_period = 'date' and fin > now() + interval '1 year' then raise exception 'The end date can be at most a year away.'; end if;
-  insert into games.target (unit, amount, period, starts_at, ends_at, set_by, set_at)
-  values (p_unit, p_amount, p_period, start, fin, games.proven_email(), now())
-  on conflict (only_row) do update set unit = excluded.unit, amount = excluded.amount, period = excluded.period, starts_at = excluded.starts_at,
-    ends_at = excluded.ends_at, set_by = excluded.set_by, set_at = excluded.set_at;
-  return games.target();
-end $$;
-create table if not exists games.day_limit (
-  only_row boolean primary key default true check (only_row),
-  max_batches int not null check (max_batches between 1 and 1000)
-);
-alter table games.day_limit enable row level security;
-revoke all on games.day_limit from public, anon, authenticated;
-create table if not exists games.member_target (
-  email text primary key,
-  amount int check (amount between 1 and 10000),
-  max_batches int check (max_batches between 1 and 1000),
-  reset_at timestamptz
-);
-alter table games.member_target enable row level security;
-revoke all on games.member_target from public, anon, authenticated;
-create or replace function games.today_batches(p_email text) returns text[] language sql stable set search_path = ''
-as $$
-  select coalesce(array_agg(distinct q.batch_id), '{}') from games.questions q
-  where q.reviewed_by = p_email and q.status in ('approved', 'rejected')
-    and q.reviewed_at >= date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata'
-$$;
-revoke execute on function games.today_batches(text) from public, anon, authenticated;
-create or replace function games.day_cap(p_email text) returns int language sql stable set search_path = ''
-as $$
-  select coalesce((select m.max_batches from games.member_target m where m.email = p_email), (select d.max_batches from games.day_limit d))
-$$;
-revoke execute on function games.day_cap(text) from public, anon, authenticated;
 create or replace function games.claim_batches(p_board text, p_grade int, p_subjects text[] default '{}', p_want int default 3, p_other boolean default false, p_skip text[] default '{}') returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
   me text := games.proven_email();
-  want int := least(greatest(coalesce(p_want, 3), 1), 3); -- a few at a time, never more
+  want int := least(greatest(coalesce(p_want, 3), 1), 3);
   subs text[] := coalesce(p_subjects, '{}');
   other boolean := coalesce(p_other, false);
-  skips text[] := (coalesce(p_skip, '{}'))[1:500]; -- batches this person skipped (kept on their own device), never given to them; at most 500 are read
+  skips text[] := (coalesce(p_skip, '{}'))[1:500];
   have int;
   got text[] := '{}';
   nxt text;
-  cap int; -- a member's most batches a day (null: no limit)
-  today text[] := '{}'; -- the batches they have checked something of today
-  room int; -- how many batches new to them today they may still be given
-  full_cap int; -- set when the daily most is why they got nothing
+  cap int;
+  today text[] := '{}';
+  room int;
+  full_cap int;
 begin
   if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
   if p_grade is null or p_grade not between 1 and 12 then raise exception 'Pick your grade first.'; end if;
@@ -107,12 +79,10 @@ begin
   select count(*) into have from games.claims c
   where c.reviewer = me and c.seen_at > now() - interval '2 minutes'
     and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending');
-  -- only when everything they were given is decided: while a batch of theirs still has questions waiting, nothing more is given
   if have = 0 then
     if games.team_role() = 'member' then cap := games.day_cap(me); end if;
     if cap is not null then today := games.today_batches(me); end if;
     room := case when cap is null then want else greatest(cap - cardinality(today), 0) end;
-    -- a batch they started today and let go of is already counted: it comes first and takes no room
     with free as (
       select b.batch_id, count(*)::int n, b.batch_id = any(today) as again, b.sent_at,
              case when other then 0 else (count(*) filter (where q.subject = any(subs)))::numeric / count(*) end as liked,
@@ -140,7 +110,6 @@ begin
       returning 1
     )
     select coalesce(array_agg(t.batch_id), '{}') into got from took t;
-    -- nothing for them on this board: which other board has batches (up to their class) for them, the one with the most
     if cardinality(got) = 0 and room = 0 then
       full_cap := cap;
     elsif cardinality(got) = 0 then
@@ -185,7 +154,6 @@ begin
   select * into t from games.target;
   if not found then return null; end if;
   t := games.target_round(t);
-  -- a member reads their own number and daily most; HoDs and admins read the team's, and each member's beside their name
   return jsonb_build_object('unit', t.unit, 'period', t.period, 'starts_at', t.starts_at, 'ends_at', t.ends_at,
     'amount', coalesce((select o.amount from games.member_target o where o.email = me and games.team_role() = 'member'), t.amount),
     'max_batches', case when games.team_role() = 'member' then games.day_cap(me) else (select d.max_batches from games.day_limit d) end,
@@ -196,6 +164,32 @@ begin
              'amount', coalesce(o.amount, t.amount), 'own_amount', o.amount, 'own_max', o.max_batches)
              order by coalesce(m.name, m.email))
       from games.team m left join games.member_target o on o.email = m.email where m.role = 'member' and not m.moderator), '[]') end);
+end $$;
+create or replace function games.set_target(p_unit text, p_amount int, p_period text, p_ends_at timestamptz default null, p_reset boolean default false, p_starts_at timestamptz default null) returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  t games.target%rowtype;
+  start timestamptz;
+  fin timestamptz;
+begin
+  if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can set the team''s target.'; end if;
+  if p_unit is null or p_unit not in ('batches', 'questions') then raise exception 'Choose batches or questions.'; end if;
+  if p_amount is null or p_amount not between 1 and 10000 then raise exception 'The target needs a number from 1 to 10000.'; end if;
+  if p_period is null or p_period not in ('week', 'month', 'date') then raise exception 'Choose when the target ends.'; end if;
+  if p_period = 'date' and p_ends_at is null then raise exception 'Type the date the target ends.'; end if;
+  if p_starts_at is not null and p_starts_at not between now() - interval '3 days' and now() + interval '8 days' then
+    raise exception 'The target can start up to 2 days ago or in the next few days.'; end if;
+  select * into t from games.target;
+  start := case when p_starts_at is not null then p_starts_at when p_reset or not found then now() else t.starts_at end;
+  fin := case p_period when 'week' then start + interval '7 days' when 'month' then start + interval '1 month' else p_ends_at end;
+  if p_period = 'date' and fin <= greatest(now(), start) then raise exception 'That end date has already passed. Choose a later one.'; end if;
+  if p_period = 'date' and fin > now() + interval '1 year' then raise exception 'The end date can be at most a year away.'; end if;
+  insert into games.target (unit, amount, period, starts_at, ends_at, set_by, set_at)
+  values (p_unit, p_amount, p_period, start, fin, games.proven_email(), now())
+  on conflict (only_row) do update set unit = excluded.unit, amount = excluded.amount, period = excluded.period, starts_at = excluded.starts_at,
+    ends_at = excluded.ends_at, set_by = excluded.set_by, set_at = excluded.set_at;
+  return games.target();
 end $$;
 create or replace function games.clear_target() returns void language plpgsql security definer set search_path = ''
 as $$
@@ -230,8 +224,6 @@ begin
             where not m.moderator and (not has or m.role = 'member')) x
       where x.questions > 0), '[]'));
 end $$;
-revoke execute on function games.leaderboard() from public, anon, authenticated;
-grant execute on function games.leaderboard() to authenticated;
 create or replace function games.set_day_limit(p_max int) returns jsonb language plpgsql security definer set search_path = ''
 as $$
 begin
@@ -242,8 +234,6 @@ begin
   end if;
   return games.target();
 end $$;
-revoke execute on function games.set_day_limit(int) from public, anon, authenticated;
-grant execute on function games.set_day_limit(int) to authenticated;
 create or replace function games.set_member_target(p_email text, p_amount int default null, p_max int default null) returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
@@ -258,8 +248,6 @@ begin
   on conflict (email) do update set amount = excluded.amount, max_batches = excluded.max_batches;
   return games.target();
 end $$;
-revoke execute on function games.set_member_target(text, int, int) from public, anon, authenticated;
-grant execute on function games.set_member_target(text, int, int) to authenticated;
 create or replace function games.reset_member(p_email text) returns jsonb language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -271,8 +259,6 @@ begin
   on conflict (email) do update set reset_at = excluded.reset_at;
   return games.target();
 end $$;
-revoke execute on function games.reset_member(text) from public, anon, authenticated;
-grant execute on function games.reset_member(text) to authenticated;
 create or replace function games.team_activity() returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
 declare
@@ -280,8 +266,6 @@ declare
   has boolean;
 begin
   if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can see this.'; end if;
-  -- with a target, the first two counts are of its round, as the bars are (from the last reset, a member's own included,
-  -- or the week or month it is in; 28 December 2026, owner); with none, of the last 7 days
   select * into g from games.target;
   has := found;
   if has then g := games.target_round(g); end if;
@@ -303,24 +287,22 @@ begin
     where not t.moderator
   ), '[]');
 end $$;
+revoke execute on function games.today_batches(text), games.day_cap(text), games.all_rejected(), games.waiting_questions(text[]), games.leaderboard(), games.set_day_limit(int), games.set_member_target(text, int, int), games.reset_member(text) from public, anon, authenticated;
+grant execute on function games.all_rejected(), games.waiting_questions(text[]), games.leaderboard(), games.set_day_limit(int), games.set_member_target(text, int, int), games.reset_member(text) to authenticated;
+do $$
+declare bad text;
+begin
+  select string_agg(p.oid::regprocedure::text, ', ') into bad from pg_proc p where p.pronamespace = 'games'::regnamespace
+    and (has_function_privilege('anon', p.oid, 'EXECUTE')
+      or has_function_privilege('authenticated', p.oid, 'EXECUTE') and p.proname not in ('my_role', 'catalog', 'submit_batch', 'bank', 'my_waiting', 'my_decided', 'hod_set_status', 'admin_people', 'admin_set_role', 'admin_remove', 'admin_list', 'admin_save_chapters', 'admin_topic_questions', 'claim_batches', 'claim_stats', 'claims_keepalive', 'release_claims', 'release_batch', 'edit_question', 'team_activity', 'target', 'set_target', 'clear_target', 'my_checked', 'all_rejected', 'waiting_questions', 'leaderboard', 'set_day_limit', 'set_member_target', 'reset_member')
+      or not has_function_privilege('authenticated', p.oid, 'EXECUTE') and p.proname in ('all_rejected', 'waiting_questions', 'leaderboard', 'set_day_limit', 'set_member_target', 'reset_member'));
+  if bad is not null then raise exception 'Stopped: the wrong people could (or could not) call %. Nothing was changed.', bad; end if;
+  select string_agg(c.oid::regclass::text, ', ') into bad from pg_class c where c.relnamespace = 'games'::regnamespace and c.relkind = 'r'
+    and (not c.relrowsecurity or has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE') or has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE'));
+  if bad is not null then raise exception 'Stopped: % could be read or written directly. Nothing was changed.', bad; end if;
+  select string_agg(column_name, ',' order by table_name, ordinal_position) into bad from information_schema.columns
+  where table_schema = 'games' and table_name in ('day_limit', 'member_target');
+  if bad is distinct from 'only_row,max_batches,email,amount,max_batches,reset_at' then raise exception 'Stopped: a table with a new name was already there (%). Nothing was changed.', bad; end if;
+end $$;
 commit;
-select 'rejected for admins' as what, case when to_regprocedure('games.all_rejected()') is not null
-  and has_function_privilege('authenticated', 'games.all_rejected()', 'EXECUTE') and not has_function_privilege('anon', 'games.all_rejected()', 'EXECUTE')
-  then 'ok' else 'NOT OK' end as result
-union all select 'waiting for merging', case when to_regprocedure('games.waiting_questions(text[])') is not null
-  and has_function_privilege('authenticated', 'games.waiting_questions(text[])', 'EXECUTE') and not has_function_privilege('anon', 'games.waiting_questions(text[])', 'EXECUTE')
-  then 'ok' else 'NOT OK' end
-union all select 'target from 2 days ago', case when pg_get_functiondef('games.set_target(text,int,text,timestamptz,boolean,timestamptz)'::regprocedure) like '%now() - interval ''3 days''%'
-  then 'ok' else 'NOT OK' end
-union all select 'leaderboard', case when to_regprocedure('games.leaderboard()') is not null
-  and has_function_privilege('authenticated', 'games.leaderboard()', 'EXECUTE') and not has_function_privilege('anon', 'games.leaderboard()', 'EXECUTE')
-  then 'ok' else 'NOT OK' end
-union all select 'batches a day', case when to_regclass('games.day_limit') is not null and pg_get_functiondef('games.claim_batches(text,int,text[],int,boolean,text[])'::regprocedure) like '%games.day_cap(%'
-  and has_function_privilege('authenticated', 'games.set_day_limit(int)', 'EXECUTE') and not has_function_privilege('anon', 'games.set_day_limit(int)', 'EXECUTE')
-  then 'ok' else 'NOT OK' end
-union all select 'one member''s target', case when to_regclass('games.member_target') is not null
-  and has_function_privilege('authenticated', 'games.set_member_target(text,int,int)', 'EXECUTE') and not has_function_privilege('anon', 'games.set_member_target(text,int,int)', 'EXECUTE')
-  and has_function_privilege('authenticated', 'games.reset_member(text)', 'EXECUTE') and not has_function_privilege('anon', 'games.reset_member(text)', 'EXECUTE')
-  and not has_table_privilege('authenticated', 'games.member_target', 'SELECT') and not has_table_privilege('anon', 'games.member_target', 'SELECT')
-  then 'ok' else 'NOT OK' end
-union all select 'counts since reset', case when pg_get_functiondef('games.team_activity()'::regprocedure) like '%games.target_round(%' then 'ok' else 'NOT OK' end;
+select 'games_pending: ok' as result;

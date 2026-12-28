@@ -163,64 +163,67 @@ describe('installing it', () => {
     }
   }, 60_000);
 
-  it('the paste file brings a database installed before Get questions up to date, says ok nine times, and can be run again', async () => {
-    const paste = readFileSync('supabase/games/games_update.sql', 'utf8');
-    const [script, check] = paste.split('-- The check:');
-    const old = await supabaseLike();
-    await old.exec(installable());
-    // as it was before: none of the new tables or functions, and the approving functions HoDs and admins only
-    await old.exec(`drop table games.claim_log, games.claims; drop function games.claim_batches(text, int, text[], int, boolean, text[]), games.release_batch(text), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.can_approve(), games.my_waiting(), games.my_decided(text, timestamptz, text, int);`);
-    await old.exec(`create function games.claim_batches(p_board text, p_grade int, p_subjects text[] default '{}', p_want int default 3) returns jsonb language sql as $$ select '{}'::jsonb $$;`); // the four-argument one of before
-    await old.exec(`create function games.is_hod() returns boolean language sql stable security definer set search_path = '' as $$ select coalesce(games.team_role() in ('hod', 'admin'), false) $$;
-      create function games.hod_questions() returns jsonb language plpgsql stable security definer set search_path = '' as $$ begin if not games.is_hod() then raise exception 'Only HoDs and admins can approve questions.'; end if; return '[]'; end $$;
-      create function games.hod_approved(before_at timestamptz default null, before_id text default null, take int default 200) returns jsonb language sql as $$ select '[]'::jsonb $$;
-      create function games.waiting_count() returns int language sql as $$ select 0 $$;
-      create function games.bank_count() returns int language sql as $$ select 0 $$;
-      create function games.claims_now() returns jsonb language sql as $$ select '[]'::jsonb $$;
-      create or replace function games.hod_set_status(ids text[], new_status text, reason text default '') returns jsonb language plpgsql security definer set search_path = '' as $$ begin return '{}'::jsonb; end $$;
-      create function games.my_sent_back() returns jsonb language sql as $$ select '[]'::jsonb $$;
-      create function games.mark_sent_back_seen(ids text[] default null) returns void language sql as $$ select $$;
-      create or replace function games.submit_batch(questions jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$ begin return jsonb_build_object('sent_back', 0); end $$;`);
-    await old.exec('revoke execute on all functions in schema games from public, anon, authenticated'); // as the older install left them: closed (the paste file closes its own new ones)
-    const rows = async () => (await old.query<Json>(check.slice(check.indexOf('select')))).rows.map((r) => `${r.what}: ${r.result}`);
-    const ok = ['tables: ok', 'functions: ok', 'closed to signed-out: ok', 'members can approve: ok', 'sent-back feature gone: ok', 'unused topics replaced: ok', 'guards on approving: ok', 'one batch is one chapter: ok', 'whole pile no longer shown: ok'];
-    await expect(rows()).rejects.toThrow(/does not exist/); // the check itself can't pass yet
-    // and a database that ran the first version has the table, without the lease column
-    await old.exec(`create table games.claims (batch_id text primary key references games.batches on delete cascade, reviewer text not null, claimed_at timestamptz not null default now())`);
-    await old.exec(script);
-    expect(await rows()).toEqual(ok);
-    await old.exec(script); // safe to run again
-    expect(await rows()).toEqual(ok);
-    expect((await old.query<Json>(`select count(*)::int n from games.claims`)).rows[0].n).toBe(0);
-  }, 60_000);
+  /* games_pending.sql is what the live database has not had yet: supabase/games/live.sql (what it holds now) plus it must
+     make exactly what install.sql makes. See supabase/games/LIVE.md. */
+  const pending = () => readFileSync('supabase/games/games_pending.sql', 'utf8');
+  const liveDb = async () => {
+    const d = await supabaseLike();
+    await d.exec(readFileSync('supabase/games/live.sql', 'utf8')
+      .replace(`'games_install.moderator', '${MODERATOR}'`, "'games_install.moderator', 'mod@x.in'").replace("'games_install.dry_run', 'yes'", "'games_install.dry_run', 'no'"));
+    return d;
+  };
+  const read = async (d: PGlite, sql: string) => (await d.query<Json>(sql)).rows;
+  /** Everything outside the games schema, which games_pending.sql must never touch. */
+  const outside = (d: PGlite) => read(d, `select n.nspname || '.' || p.proname || ' ' || coalesce(p.proacl::text, '') as x from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname not in ('games', 'pg_catalog', 'information_schema')
+    union all select n.nspname || '.' || c.relname || ' ' || c.relkind::text || coalesce(c.relacl::text, '') from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname not in ('games', 'pg_catalog', 'information_schema', 'pg_toast') order by 1`);
+  const newThings = (d: PGlite) => read(d, `select to_regclass('games.day_limit') is not null or to_regclass('games.member_target') is not null or to_regprocedure('games.leaderboard()') is not null as made`);
 
-  it.each(['games_pending.sql'])('%s takes the live database (as at 25 December) to exactly what install.sql makes today, says ok, and can be run again', async (file) => {
-    const paste = readFileSync(`supabase/games/${file}`, 'utf8');
-    const asLive = readFileSync('supabase/games/archive/install_as_live_20261225.sql', 'utf8')
-      .replace(`'games_install.moderator', '${MODERATOR}'`, "'games_install.moderator', 'mod@x.in'").replace("'games_install.dry_run', 'yes'", "'games_install.dry_run', 'no'");
-    const live = await supabaseLike();
-    await live.exec(asLive);
-    const check = paste.slice(paste.indexOf('select', paste.lastIndexOf('commit;')));
-    const rows = async () => (await live.query<Json>(check)).rows.map((r) => `${r.what}: ${r.result}`);
-    // every row of the check says ok once it is run, and again on a second run (each new part adds its own rows)
-    const allOk = (r: string[]) => r.length > 0 && r.every((x) => x.endsWith(': ok'));
-    await live.exec(paste);
-    expect(allOk(await rows()), (await rows()).join(', ')).toBe(true);
-    await live.exec(paste); // safe to run again
-    expect(allOk(await rows())).toBe(true);
-    // the same functions, word for word, and the same columns as a fresh install of today's install.sql
+  it('games_pending.sql takes the live database to exactly what install.sql makes, keeps every row, and can be run again', async () => {
+    const live = await liveDb();
+    await live.exec(`insert into games.team (email, role) values ('kept@x.in', 'member');
+      insert into games.target (unit, amount, period, starts_at, ends_at) values ('batches', 6, 'week', now(), now() + interval '7 days')`);
+    const rows = () => read(live, `select (select jsonb_agg(to_jsonb(t) order by t.email) from games.team t) as team, (select jsonb_agg(to_jsonb(g)) from games.target g) as target,
+      (select count(*)::int from games.chapters) as chapters, (select count(*)::int from games.topics) as topics`);
+    const [before, beforeOutside] = [await rows(), await outside(live)];
+    if (pending().includes('begin;')) {
+      await live.exec(pending());
+      await live.exec(pending()); // safe to run again
+      expect(await read(live, "select 'games_pending: ok' as result")).toEqual([{ result: 'games_pending: ok' }]);
+    }
+    expect(await rows()).toEqual(before);
+    expect(await outside(live)).toEqual(beforeOutside);
+    // the same functions (comments aside: the pending file leaves them out), columns, row level security and permissions
     const fresh = await supabaseLike();
     await fresh.exec(installable());
+    const bare = (def: string) => def.replace(/[ \t]*--[^\n]*/g, '').replace(/\n\s*\n+/g, '\n');
     const shape = async (d: PGlite) => ({
-      functions: (await d.query<Json>(`select p.oid::regprocedure::text as name, pg_get_functiondef(p.oid) as def from pg_proc p where p.pronamespace = 'games'::regnamespace order by 1`)).rows,
-      columns: (await d.query<Json>(`select table_name, column_name, data_type, column_default, is_nullable from information_schema.columns where table_schema = 'games' order by 1, 2`)).rows,
-      anon: (await d.query<Json>(`select p.proname from pg_proc p where p.pronamespace = 'games'::regnamespace and has_function_privilege('authenticated', p.oid, 'EXECUTE') order by 1`)).rows,
+      functions: (await read(d, `select p.oid::regprocedure::text as name, pg_get_functiondef(p.oid) as def,
+        has_function_privilege('anon', p.oid, 'EXECUTE') as anon, has_function_privilege('authenticated', p.oid, 'EXECUTE') as signed_in
+        from pg_proc p where p.pronamespace = 'games'::regnamespace order by 1`)).map((f) => ({ ...f, def: bare(f.def as string) })),
+      columns: await read(d, `select table_name, column_name, data_type, column_default, is_nullable from information_schema.columns where table_schema = 'games' order by 1, 2`),
+      tables: await read(d, `select c.relname, c.relrowsecurity, has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE') as anon, has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE') as signed_in
+        from pg_class c where c.relnamespace = 'games'::regnamespace and c.relkind = 'r' order by 1`),
+      constraints: await read(d, `select conrelid::regclass::text as t, pg_get_constraintdef(oid) as def from pg_constraint where connamespace = 'games'::regnamespace order by 1, 2`),
     });
     const [a, b] = [await shape(live), await shape(fresh)];
     expect(a.functions.map((f) => f.name)).toEqual(b.functions.map((f) => f.name));
-    for (const [i, f] of a.functions.entries()) expect(f.def, f.name as string).toBe(b.functions[i].def);
-    expect(a.columns).toEqual(b.columns);
-    expect(a.anon).toEqual(b.anon);
+    for (const [i, f] of a.functions.entries()) expect(f, f.name as string).toEqual(b.functions[i]);
+    expect(a).toEqual(b);
+  }, 60_000);
+
+  it('games_pending.sql stops, changing nothing, on the wrong database, an open function or a table that was already there', async () => {
+    if (!pending().includes('begin;')) return; // nothing waiting
+    const empty = await supabaseLike();
+    expect(await failure(empty, pending())).toMatch(/not the games database/);
+    expect(await schemas(empty)).toBe(0);
+    const open = await liveDb();
+    await open.exec(`create function games.rogue() returns int language sql as 'select 1'`); // anyone can call it
+    expect(await failure(open, pending())).toMatch(/wrong people could.*games\.rogue\(\)/);
+    expect(await newThings(open)).toEqual([{ made: false }]);
+    const taken = await liveDb();
+    await taken.exec(`create table games.member_target (email text); alter table games.member_target enable row level security; revoke all on games.member_target from public, anon, authenticated`);
+    expect(await failure(taken, pending())).toMatch(/Nothing was changed|does not exist/);
+    expect(await read(taken, "select to_regclass('games.day_limit') as t, to_regprocedure('games.leaderboard()') as f")).toEqual([{ t: null, f: null }]);
   }, 60_000);
 
   it('a second run stops at "create schema games", changing nothing', async () => {

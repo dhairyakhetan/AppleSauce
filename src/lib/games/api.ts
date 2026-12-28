@@ -35,7 +35,7 @@ export interface GamesApi {
    * details: their board, their class and the ones below it, never one above (`other`: a board they said yes to instead of their own, lowest class first); no batch
    * ever goes to two people. */
   claimBatches(details: ReviewerDetails, want?: number, other?: boolean, skip?: string[]): Promise<ClaimResult>;
-  /** Whether the database can give one batch back (Skip batch); false until games_update.sql has been run in its newest form. */
+  /** Whether the database can give one batch back (Skip batch); false until the database has it. */
   hasSkip(): Promise<boolean>;
   /** Gives back one batch the person holds, so someone else can be given it. Which ones they skipped is kept on their own device. */
   skipBatch(batchId: string): Promise<void>;
