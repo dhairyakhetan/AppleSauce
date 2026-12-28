@@ -186,9 +186,8 @@ describe('installing it', () => {
       (select count(*)::int from games.chapters) as chapters, (select count(*)::int from games.topics) as topics`);
     const [before, beforeOutside] = [await rows(), await outside(live)];
     if (pending().includes('begin;')) {
-      await live.exec(pending());
-      await live.exec(pending()); // safe to run again
-      expect(await read(live, "select 'games_pending: ok' as result")).toEqual([{ result: 'games_pending: ok' }]);
+      // what the SQL editor shows is the last statement's answer; the second run shows it is safe to run again
+      for (let run = 0; run < 2; run++) expect((await live.exec(pending())).at(-1)?.rows).toEqual([{ result: 'games_pending: ok' }]);
     }
     expect(await rows()).toEqual(before);
     expect(await outside(live)).toEqual(beforeOutside);
