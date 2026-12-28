@@ -185,6 +185,9 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
   /** Nothing left on this board for their class and below: one popup, offering the other board that has some (`next`), or saying so. */
   const [finished, setFinished] = useState<{ board: string; next: string | null; d: ReviewerDetails } | null>(null);
   const shownFinished = useLatch(finished);
+  /** Get questions gave nothing because today's most batches are done: that number, said in a popup. */
+  const [dayDone, setDayDone] = useState<number | null>(null);
+  const shownDayDone = useLatch(dayDone);
   /** The batches went back because the page was left alone or closed: said until the person fetches again. */
   const [timedOut, setTimedOut] = useState(false);
   /** The first-time tour of the buttons, shown once the first batches are in. */
@@ -365,7 +368,7 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
     setTimedOut(false);
     setSaveError('');
     const ask = (board: string, other: boolean) => api.claimBatches({ ...d, board }, 3, other, skippedBatches()).then((r) => ({ r, board }));
-    const nothing = (x: { r: { claimed: string[]; holding: string[] } }) => !x.r.claimed.length && !x.r.holding.length;
+    const nothing = (x: { r: { claimed: string[]; holding: string[]; dayLimit?: number | null } }) => !x.r.claimed.length && !x.r.holding.length && !x.r.dayLimit;
     (pick ? ask(pick, true) : ask(d.board, false).then((x) => (nothing(x) && asBoard ? ask(asBoard, true) : x)))
       .then(({ r, board }) => {
         selectTab('pending');
@@ -373,6 +376,7 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
         load();
         if (r.claimed.length) return; // given: they are on the page, which says so
         if (r.holding.length) { setGotNote(`You still have ${plural(r.holding.length, 'batch', 'batches')} to check. Get questions comes back when ${r.holding.length === 1 ? 'it is' : 'they are'} all decided.`); return; }
+        if (r.dayLimit) { setDayDone(r.dayLimit); return; }
         // nothing for them on this board: another board that has questions for them is offered, or it is said that there are none
         setFinished({ board, next: r.nextBoard, d });
       }, (e: Error) => {
@@ -733,6 +737,15 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
         </Popup>
       </Dialog>
       {tour && <Tour steps={APPROVE_TOUR} label="What each button does" onClose={closeTour} />}
+
+      <Dialog open={dayDone !== null} onOpenChange={(o) => { if (!o) setDayDone(null); }}>
+        <Popup from="slide" className="max-w-sm rounded-2xl bg-card text-center">
+          <div aria-hidden className="mx-auto grid size-14 place-items-center rounded-full bg-mint-solid text-[#06210F]"><Check className="size-7" strokeWidth={2.5} /></div>
+          <DialogTitle className="pr-0 text-xl">That’s all for today</DialogTitle>
+          <DialogDescription>You have checked your {plural(shownDayDone ?? 1, 'batch', 'batches')} for today. Come back tomorrow for more.</DialogDescription>
+          <button type="button" className={btn('brand', 'w-full')} onClick={() => setDayDone(null)}>OK</button>
+        </Popup>
+      </Dialog>
 
       {/* nothing left on this board for their class and below: go to the board that has some, or leave it there (it grows in) */}
       <Dialog open={!!finished} onOpenChange={(o) => { if (!o) setFinished(null); }}>

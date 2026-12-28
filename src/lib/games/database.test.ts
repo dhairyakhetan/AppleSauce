@@ -240,7 +240,7 @@ describe('installing it', () => {
     expect(await callable('anon')).toEqual([]);
     expect(await callable('authenticated')).toEqual(['admin_list', 'admin_people', 'admin_remove', 'admin_save_chapters', 'admin_set_role',
       'admin_topic_questions', 'all_rejected', 'bank', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'clear_target', 'edit_question', 'hod_set_status', 'leaderboard', 'my_checked', 'my_decided', 'my_role', 'my_waiting',
-      'release_batch', 'release_claims', 'set_target', 'submit_batch', 'target', 'team_activity', 'waiting_questions']);
+      'release_batch', 'release_claims', 'reset_member', 'set_day_limit', 'set_member_target', 'set_target', 'submit_batch', 'target', 'team_activity', 'waiting_questions']);
   });
 });
 
@@ -1301,6 +1301,74 @@ describe("The team's target", () => {
     refused(await as('ann@x.in', 'select games.clear_target()'), /Only HoDs and admins/);
     expect((await as('mod@x.in', 'select games.clear_target()')).error).toBeUndefined();
     expect(await target('ann@x.in')).toBeNull();
+  });
+
+  it('a member\'s most batches a day, their own target and their own reset (owner, 28 December 2026)', async () => {
+    type Claim = { claimed: string[]; holding: string[]; next_board: string | null; day_limit: number | null };
+    await admin('delete from games.target');
+    await admin(`insert into games.team (email, role) values ('cap@x.in', 'member') on conflict (email) do nothing`);
+    await admin("delete from games.questions where status = 'pending'"); // only the batches below are waiting
+    await admin('delete from games.claims');
+    const batches: { batch_id: string; question_ids: string[] }[] = [];
+    for (const text of ['Cap one', 'Cap two', 'Cap three', 'Cap four']) batches.push(await sent('ann@x.in', [Q(text, 'Fine'), Q(`${text} again`, 'Good')]) as { batch_id: string; question_ids: string[] });
+    const claim = () => value('cap@x.in', 'select games.claim_batches($1, $2)', ['CBSE', 12]) as Promise<Claim>;
+    const people = async () => (await value('hod@x.in', 'select games.target()') as { people: Json[] }).people.find((p) => p.email === 'cap@x.in')!;
+
+    // only HoDs and admins, and only for a member
+    for (const [sql, params] of [['select games.set_day_limit($1)', [2]], ['select games.set_member_target($1, 3, 1)', ['cap@x.in']], ['select games.reset_member($1)', ['cap@x.in']]] as const) {
+      refused(await as('cap@x.in', sql, [...params]), /Only HoDs and admins/);
+      refused(await run(db, 'anon', {}, sql, [...params]), /permission denied/);
+    }
+    refused(await as('hod@x.in', 'select games.set_day_limit(0)'), /from 1 to 1000/);
+    refused(await as('hod@x.in', 'select games.set_member_target($1, 3, 1)', ['hod@x.in']), /isn't a member/);
+    refused(await as('hod@x.in', 'select games.reset_member($1)', ['']), /isn't a member/);
+    refused(await as('hod@x.in', 'select games.today_batches($1)', ['cap@x.in']), /permission denied/);
+    refused(await as('hod@x.in', 'select * from games.member_target'), /permission denied/);
+
+    await set('hod@x.in', 'batches', 6, 'week', null, true);
+    await as('hod@x.in', 'select games.set_day_limit(2)');
+    expect(await value('cap@x.in', 'select games.target()')).toMatchObject({ amount: 6, max_batches: 2 });
+    // two a day, though Get questions gives up to three
+    const first = await claim();
+    expect([first.claimed.length, first.day_limit]).toEqual([2, null]);
+    for (const b of batches.filter((b) => first.claimed.includes(b.batch_id))) await decide('cap@x.in', [b.question_ids[0]], 'approved');
+    // one left half done and let go of is already counted: it comes back, and nothing new with it
+    await as('cap@x.in', 'select games.release_claims()');
+    const again = await claim();
+    expect([...again.claimed].sort()).toEqual([...first.claimed].sort());
+    // both finished: no more today, and no other board is offered
+    for (const b of batches.filter((b) => first.claimed.includes(b.batch_id))) await decide('cap@x.in', [b.question_ids[1]], 'approved');
+    expect(await claim()).toMatchObject({ claimed: [], day_limit: 2, next_board: null });
+    // their own most beats the team's; decisions from yesterday don't count today
+    await as('hod@x.in', 'select games.set_member_target($1, null, 3)', ['cap@x.in']);
+    expect(await people()).toMatchObject({ amount: 6, own_amount: null, own_max: 3, done: 2 });
+    const third = await claim();
+    expect(third.claimed.length).toBe(1);
+    await as('cap@x.in', 'select games.release_claims()');
+    await as('hod@x.in', 'select games.set_member_target($1, 10, null)', ['cap@x.in']);
+    await admin(`update games.questions set reviewed_at = date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata' - interval '1 minute' where reviewed_by = 'cap@x.in'`);
+    expect((await claim()).claimed.length).toBe(2);
+    // their own number is theirs alone: the HoD still reads the team's
+    expect(await value('cap@x.in', 'select games.target()')).toMatchObject({ amount: 10, max_batches: 2 });
+    expect(await value('hod@x.in', 'select games.target()')).toMatchObject({ amount: 6, max_batches: 2 });
+    expect(await people()).toMatchObject({ amount: 10, own_amount: 10, own_max: null });
+    // reset one person: only their count starts again, and nothing they decided is touched
+    await admin(`update games.questions set reviewed_at = now() where reviewed_by = 'cap@x.in'`);
+    expect((await people()).done).toBe(2);
+    const decided = async () => (await admin(`select count(*)::int n from games.questions where reviewed_by = 'cap@x.in'`))[0].n;
+    const was = await decided();
+    await as('hod@x.in', 'select games.reset_member($1)', ['cap@x.in']);
+    expect(await people()).toMatchObject({ done: 0, own_amount: 10 });
+    expect(await decided()).toBe(was);
+    // no limit again; removing the target clears everyone's own settings and the limit
+    await as('hod@x.in', 'select games.set_day_limit(null)');
+    expect(await value('cap@x.in', 'select games.target()')).toMatchObject({ max_batches: null });
+    await as('hod@x.in', 'select games.set_day_limit(5)');
+    await as('hod@x.in', 'select games.clear_target()');
+    expect(await admin('select * from games.member_target')).toEqual([]);
+    expect(await admin('select * from games.day_limit')).toEqual([]);
+    await admin("delete from games.questions where status = 'pending'");
+    await admin('delete from games.claims');
   });
 
   it('the leaderboard everyone on the team sees: who checked something in this round, most first, names only (owner, 26 December 2026)', async () => {

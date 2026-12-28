@@ -26,7 +26,7 @@ to, so anything changed there stays changed.
 target) is `archive/games_pending_run_20261225.sql` (the 19 December one, Skip batch and Skip question, the from-memory flag and
 2 minute holds, is `archive/games_pending_run_20261219.sql`), and `games_pending.sql` started again from it. **Waiting to be run:**
 every rejected question for admins (`games.all_rejected`, 25 December 2026) and the waiting questions for merging dropped files
-(`games.waiting_questions`, 26 December 2026), `set_target` allowing a start up to 2 days ago, and the leaderboard (`games.leaderboard`) (26 December 2026). It is ONE short file with no comments (owner, 19 December 2026: the shorter version became `games_pending.sql` and the long one with comments was dropped; no `games_pending_short.sql`): one line at the top says what is in it, then `begin;` ... `commit;` and the check rows. **Every new database change goes into
+(`games.waiting_questions`, 26 December 2026), `set_target` allowing a start up to 2 days ago, the leaderboard (`games.leaderboard`) (26 December 2026), and the daily limit and members' own settings (28 December 2026). It is ONE short file with no comments (owner, 19 December 2026: the shorter version became `games_pending.sql` and the long one with comments was dropped; no `games_pending_short.sql`): one line at the top says what is in it, then `begin;` ... `commit;` and the check rows. **Every new database change goes into
 `games_pending.sql`** (added to its one-line summary at the top, and its own rows in the check), never into a separate
 paste file, and the file is sent to the owner after every change to it. It stays one transaction, safe to run twice, games schema only, no
 row changed, with "The check" after `commit;` (every row ok). `database.test.ts` ("games_pending.sql takes the live database...") installs
@@ -410,6 +410,19 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   target (6 and 1,800 each, sharing a place), the rest part of the way, You (dummy) 97 questions behind Dev Malhotra, and Kabir, new, at 0. These
   are counts only (`pastDecisions`, `State.past`: never questions, so the tabs and Try the games are unchanged), in the target and in
   Team's table, with older batches from 8 days back for its "all time"; Reset progress clears them like any other. Tests: "The team's target" in `database.test.ts`, `target.test.ts`, the target test in `team.e2e.ts`.
+- **Most batches a day, and one member's own settings (28 December 2026, owner: "a max number of batches ... leaving it blank
+  for no limit", "NOT SESSION, MAKE IT DAY", and for one member: reset their progress, their own daily most):** the target popup
+  has "Most batches a day" (blank: none; `games.day_limit`, `set_day_limit`). Each member's row on Team has an options button
+  (`MemberTarget.tsx`): their own target number, their own most batches a day (blank: the team's; `set_member_target`) and Reset
+  their progress (`reset_member`: only their count starts again, nothing they decided is touched), all in `games.member_target`.
+  The database holds the limit, in `claim_batches`: members only (HoDs and admins have none), a day is midnight to midnight in
+  India, and what counts is the batches they have checked something of today (`today_batches`), so a skipped one they never
+  checked doesn't count. A batch started today and let go of comes back without taking room. At the limit Get questions returns
+  `day_limit` and Approve says "That's all for today". `target()` gives a member their own number (`amount`) and daily most
+  (`max_batches`), HoDs and admins the team's with each member's beside their name; the leaderboard's "to go" uses each one's
+  own number. Remove target clears the limit and everyone's own settings. Until `games_pending.sql` is run none of it shows
+  (`hasLimits`). Tests: "a member's most batches a day..." in `database.test.ts`, `games-fake-api.test.ts`, the last test of
+  `team.e2e.ts`.
 - **The leaderboard (26 December 2026, owner: "a leaderboard everyone sees, when we click x/6 batches completed, of the people
   who have started checking since the reset; it tracks batches and questions"):** on Approve the "2/6 batches completed" chip
   beside Details is a button (a trophy before it, `MyProgress` with `api`) that opens a popup (`LeaderboardBody` in `TargetBar.tsx`,

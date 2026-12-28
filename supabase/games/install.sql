@@ -1192,6 +1192,32 @@ create table games.claim_log (
 );
 create index claim_log_reviewer on games.claim_log (reviewer, claimed_at desc);
 
+-- The most batches a day (28 December 2026, owner): one number for every member (day_limit), and what HoDs and admins set for one
+-- member alone (member_target): their own target number, their own daily most, and when their progress was last reset. Empty means
+-- "as the team". A day is midnight to midnight in India.
+create table games.day_limit (
+  only_row boolean primary key default true check (only_row),
+  max_batches int not null check (max_batches between 1 and 1000)
+);
+create table games.member_target (
+  email text primary key,
+  amount int check (amount between 1 and 10000),
+  max_batches int check (max_batches between 1 and 1000),
+  reset_at timestamptz
+);
+-- The batches the person has checked something of today.
+create function games.today_batches(p_email text) returns text[] language sql stable set search_path = ''
+as $$
+  select coalesce(array_agg(distinct q.batch_id), '{}') from games.questions q
+  where q.reviewed_by = p_email and q.status in ('approved', 'rejected')
+    and q.reviewed_at >= date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata'
+$$;
+-- The most batches a day for this person: their own, else the team's; null for no limit.
+create function games.day_cap(p_email text) returns int language sql stable set search_path = ''
+as $$
+  select coalesce((select m.max_batches from games.member_target m where m.email = p_email), (select d.max_batches from games.day_limit d))
+$$;
+
 -- Gives the signed-in team member a few batches (up to p_want, 3 at most), and only when none of the batches they hold has a
 -- question still waiting (they get more when what they were given is all decided). A batch is one chapter, and is given only when
 -- every question in it is of p_board and of p_grade or below (never above), and never to the person who sent it. The more of a batch's
@@ -1212,6 +1238,10 @@ declare
   have int;
   got text[] := '{}';
   nxt text;
+  cap int; -- a member's most batches a day (null: no limit)
+  today text[] := '{}'; -- the batches they have checked something of today
+  room int; -- how many batches new to them today they may still be given
+  full_cap int; -- set when the daily most is why they got nothing
 begin
   if not games.can_approve() then raise exception 'Only people on the games team can approve questions.'; end if;
   if p_grade is null or p_grade not between 1 and 12 then raise exception 'Pick your grade first.'; end if;
@@ -1222,30 +1252,41 @@ begin
     and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending');
   -- only when everything they were given is decided: while a batch of theirs still has questions waiting, nothing more is given
   if have = 0 then
+    if games.team_role() = 'member' then cap := games.day_cap(me); end if;
+    if cap is not null then today := games.today_batches(me); end if;
+    room := case when cap is null then want else greatest(cap - cardinality(today), 0) end;
+    -- a batch they started today and let go of is already counted: it comes first and takes no room
     with free as (
-      select b.batch_id, count(*)::int n
+      select b.batch_id, count(*)::int n, b.batch_id = any(today) as again, b.sent_at,
+             case when other then 0 else (count(*) filter (where q.subject = any(subs)))::numeric / count(*) end as liked,
+             case when other then -max(q.class) else max(q.class) end as rank
       from games.batches b
       join games.questions q on q.batch_id = b.batch_id and q.status = 'pending'
       left join games.claims c on c.batch_id = b.batch_id
       where b.teacher_email <> me and b.batch_id <> all(skips) and (c.batch_id is null or c.seen_at <= now() - interval '2 minutes')
       group by b.batch_id, b.sent_at
       having bool_and(lower(q.board) = lower(btrim(p_board))) and bool_and(q.class <= p_grade)
-      order by case when other then 0 else (count(*) filter (where q.subject = any(subs)))::numeric / count(*) end desc,
-               case when other then -max(q.class) else max(q.class) end desc, b.sent_at, b.batch_id
+    ), ranked as (
+      select f.*, row_number() over (partition by f.again order by f.liked desc, f.rank desc, f.sent_at, f.batch_id) as nth from free f
+    ), pick as (
+      select r.batch_id, r.n from ranked r where r.again or r.nth <= room
+      order by r.again desc, r.nth
       limit want - have
     ), took as (
-      insert into games.claims (batch_id, reviewer) select f.batch_id, me from free f
+      insert into games.claims (batch_id, reviewer) select f.batch_id, me from pick f
       on conflict (batch_id) do update set reviewer = excluded.reviewer, claimed_at = now(), seen_at = now()
         where games.claims.seen_at <= now() - interval '2 minutes'
       returning batch_id
     ), logged as (
       insert into games.claim_log (reviewer, batch_id, questions, board, grade, subjects)
-      select me, f.batch_id, f.n, btrim(p_board), p_grade, subs from free f join took t on t.batch_id = f.batch_id
+      select me, f.batch_id, f.n, btrim(p_board), p_grade, subs from pick f join took t on t.batch_id = f.batch_id
       returning 1
     )
     select coalesce(array_agg(t.batch_id), '{}') into got from took t;
     -- nothing for them on this board: which other board has batches (up to their class) for them, the one with the most
-    if cardinality(got) = 0 then
+    if cardinality(got) = 0 and room = 0 then
+      full_cap := cap;
+    elsif cardinality(got) = 0 then
       select f.board into nxt from (
         select min(q.board) board, b.batch_id
         from games.batches b
@@ -1260,7 +1301,7 @@ begin
   return jsonb_build_object('claimed', to_jsonb(got), 'holding', coalesce((
     select jsonb_agg(c.batch_id order by c.claimed_at, c.batch_id) from games.claims c
     where c.reviewer = me and c.seen_at > now() - interval '2 minutes'
-      and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending')), '[]'), 'next_board', to_jsonb(nxt));
+      and exists (select 1 from games.questions q where q.batch_id = c.batch_id and q.status = 'pending')), '[]'), 'next_board', to_jsonb(nxt), 'day_limit', to_jsonb(full_cap));
 end $$;
 
 -- Keeps the caller's holds while the page is open and they are working: renews each one that has not lapsed and returns
@@ -1414,10 +1455,12 @@ create function games.target_done(p_email text, t games.target) returns int lang
 as $$
   select case when t.unit = 'questions' then
     (select count(*)::int from games.questions q
-     where q.reviewed_by = p_email and q.status in ('approved', 'rejected') and q.reviewed_at >= t.starts_at and q.reviewed_at < t.ends_at)
+     where q.reviewed_by = p_email and q.status in ('approved', 'rejected') and q.reviewed_at < t.ends_at
+       and q.reviewed_at >= greatest(t.starts_at, (select m.reset_at from games.member_target m where m.email = p_email)))
   else
     (select count(distinct q.batch_id)::int from games.questions q
-     where q.reviewed_by = p_email and q.status in ('approved', 'rejected') and q.reviewed_at >= t.starts_at and q.reviewed_at < t.ends_at
+     where q.reviewed_by = p_email and q.status in ('approved', 'rejected') and q.reviewed_at < t.ends_at
+       and q.reviewed_at >= greatest(t.starts_at, (select m.reset_at from games.member_target m where m.email = p_email))
        and (not exists (select 1 from games.questions w where w.batch_id = q.batch_id and w.status = 'pending')
             or not exists (select 1 from games.claims c where c.batch_id = q.batch_id and c.reviewer = p_email)))
   end
@@ -1448,13 +1491,17 @@ begin
   select * into t from games.target;
   if not found then return null; end if;
   t := games.target_round(t);
-  return jsonb_build_object('unit', t.unit, 'amount', t.amount, 'period', t.period, 'starts_at', t.starts_at, 'ends_at', t.ends_at,
+  -- a member reads their own number and daily most; HoDs and admins read the team's, and each member's beside their name
+  return jsonb_build_object('unit', t.unit, 'period', t.period, 'starts_at', t.starts_at, 'ends_at', t.ends_at,
+    'amount', coalesce((select o.amount from games.member_target o where o.email = me and games.team_role() = 'member'), t.amount),
+    'max_batches', case when games.team_role() = 'member' then games.day_cap(me) else (select d.max_batches from games.day_limit d) end,
     'set_by', (select coalesce(m.name, 'An HoD') from games.team m where m.email = t.set_by),
     'mine', case when games.team_role() = 'member' then games.target_done(me, t) end,
     'people', case when boss then coalesce((
-      select jsonb_agg(jsonb_build_object('email', m.email, 'name', m.name, 'role', m.role, 'done', games.target_done(m.email, t))
+      select jsonb_agg(jsonb_build_object('email', m.email, 'name', m.name, 'role', m.role, 'done', games.target_done(m.email, t),
+             'amount', coalesce(o.amount, t.amount), 'own_amount', o.amount, 'own_max', o.max_batches)
              order by coalesce(m.name, m.email))
-      from games.team m where m.role = 'member' and not m.moderator), '[]') end);
+      from games.team m left join games.member_target o on o.email = m.email where m.role = 'member' and not m.moderator), '[]') end);
 end $$;
 create function games.set_target(p_unit text, p_amount int, p_period text, p_ends_at timestamptz default null, p_reset boolean default false, p_starts_at timestamptz default null) returns jsonb
 language plpgsql security definer set search_path = ''
@@ -1502,7 +1549,8 @@ begin
   return jsonb_build_object('unit', t.unit, 'amount', case when has then t.amount end, 'starts_at', t.starts_at,
     'ends_at', case when has then t.ends_at end,
     'people', coalesce((
-      select jsonb_agg(jsonb_build_object('name', coalesce(x.name, 'A team member'), 'batches', x.batches, 'questions', x.questions, 'me', x.email = me)
+      select jsonb_agg(jsonb_build_object('name', coalesce(x.name, 'A team member'), 'batches', x.batches, 'questions', x.questions, 'me', x.email = me,
+             'amount', case when has then coalesce((select o.amount from games.member_target o where o.email = x.email), t.amount) end)
              order by x.questions desc, x.batches desc, coalesce(x.name, x.email))
       from (select m.email, m.name,
                    games.target_done(m.email, row(t.only_row, 'batches', t.amount, t.period, t.starts_at, t.ends_at, t.set_by, t.set_at)::games.target) as batches,
@@ -1522,6 +1570,46 @@ as $$
 begin
   if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can set the team''s target.'; end if;
   delete from games.target where only_row;
+  delete from games.day_limit where only_row;
+  delete from games.member_target where email is not null;
+end $$;
+-- HoDs and admins: the most batches a member can be given in a day; null or nothing for no limit.
+create function games.set_day_limit(p_max int) returns jsonb language plpgsql security definer set search_path = ''
+as $$
+begin
+  if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can set the team''s target.'; end if;
+  if p_max is not null and p_max not between 1 and 1000 then raise exception 'The most batches a day is a number from 1 to 1000.'; end if;
+  if p_max is null then delete from games.day_limit where only_row;
+  else insert into games.day_limit (max_batches) values (p_max) on conflict (only_row) do update set max_batches = excluded.max_batches;
+  end if;
+  return games.target();
+end $$;
+-- HoDs and admins: one member's own target number and daily most; null for either is "as the team".
+create function games.set_member_target(p_email text, p_amount int default null, p_max int default null) returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  mail text := lower(btrim(coalesce(p_email, '')));
+begin
+  if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can set the team''s target.'; end if;
+  if not exists (select 1 from games.team m where m.email = mail and m.role = 'member' and not m.moderator) then raise exception 'That person isn''t a member of the team.'; end if;
+  if p_amount is not null and p_amount not between 1 and 10000 then raise exception 'The target needs a number from 1 to 10000.'; end if;
+  if p_max is not null and p_max not between 1 and 1000 then raise exception 'The most batches a day is a number from 1 to 1000.'; end if;
+  insert into games.member_target (email, amount, max_batches) values (mail, p_amount, p_max)
+  on conflict (email) do update set amount = excluded.amount, max_batches = excluded.max_batches;
+  return games.target();
+end $$;
+-- HoDs and admins: one member's count towards the target starts again from now (nothing they decided is deleted).
+create function games.reset_member(p_email text) returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare
+  mail text := lower(btrim(coalesce(p_email, '')));
+begin
+  if coalesce(games.team_role() in ('admin', 'hod'), false) is not true then raise exception 'Only HoDs and admins can set the team''s target.'; end if;
+  if not exists (select 1 from games.team m where m.email = mail and m.role = 'member' and not m.moderator) then raise exception 'That person isn''t a member of the team.'; end if;
+  insert into games.member_target (email, reset_at) values (mail, now())
+  on conflict (email) do update set reset_at = excluded.reset_at;
+  return games.target();
 end $$;
 
 -- ---------------------------------------------------------------- who can see what
@@ -1544,7 +1632,8 @@ grant execute on function games.my_role(), games.catalog(), games.submit_batch(j
   games.hod_set_status(text[], text, text), games.admin_people(), games.admin_set_role(text, text), games.admin_remove(text),
   games.admin_list(), games.admin_save_chapters(jsonb), games.admin_topic_questions(text, int),
   games.claim_batches(text, int, text[], int, boolean, text[]), games.release_batch(text), games.edit_question(text, text, text, text[], text, text[]), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.team_activity(),
-  games.target(), games.set_target(text, int, text, timestamptz, boolean, timestamptz), games.clear_target(), games.my_checked(), games.all_rejected(), games.waiting_questions(text[]), games.leaderboard() to authenticated;
+  games.target(), games.set_target(text, int, text, timestamptz, boolean, timestamptz), games.clear_target(), games.my_checked(), games.all_rejected(), games.waiting_questions(text[]), games.leaderboard(),
+  games.set_day_limit(int), games.set_member_target(text, int, int), games.reset_member(text) to authenticated;
 
 -- ---------------------------------------------------------------- the moderator
 
@@ -2176,7 +2265,8 @@ begin
   where p.pronamespace = 'games'::regnamespace and has_function_privilege('authenticated', p.oid, 'EXECUTE')
     and p.proname not in ('my_role', 'catalog', 'submit_batch', 'bank', 'my_waiting', 'my_decided', 'hod_set_status', 'admin_people', 'admin_set_role', 'admin_remove',
                           'admin_list', 'admin_save_chapters', 'admin_topic_questions', 'claim_batches', 'claim_stats', 'claims_keepalive', 'release_claims', 'release_batch', 'edit_question', 'team_activity',
-                          'target', 'set_target', 'clear_target', 'my_checked', 'all_rejected', 'waiting_questions', 'leaderboard');
+                          'target', 'set_target', 'clear_target', 'my_checked', 'all_rejected', 'waiting_questions', 'leaderboard',
+                          'set_day_limit', 'set_member_target', 'reset_member');
   if bad is not null then raise exception 'Stopped: signed-in people could call %. Nothing was kept.', bad; end if;
   select string_agg(c.oid::regclass::text, ', ') into bad from pg_class c
   where c.relnamespace = 'games'::regnamespace and c.relkind = 'r'

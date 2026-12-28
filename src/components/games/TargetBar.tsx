@@ -41,7 +41,7 @@ export function MyProgress({ target, checked, api }: { target: Target | null | u
   const title = !member ? 'In the last 7 days'
     : later ? `Your target starts ${shortDay(target.startsAt)}`
     : ended ? `Your last target · ${timeLeft(target)}`
-    : `Your target · ends ${shortDay(target.endsAt)} · ${timeLeft(target)}`;
+    : `Your target · ends ${shortDay(target.endsAt)} · ${timeLeft(target)}${target.maxBatches ? ` · at most ${amountOf(target.maxBatches, 'batches')} a day` : ''}`;
   const chip = (
     <p data-testid={member ? 'my-target' : 'my-checked'} title={title}
       className={cn('flex shrink-0 items-center gap-1 whitespace-nowrap text-[13px] tabular-nums', reached ? 'text-success-subtle-text' : 'text-warm-secondary')}>
@@ -146,7 +146,7 @@ function LeaderboardBody({ api, open }: { api: GamesApi; open: boolean }) {
   const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
   const gap = above && me ? plural(above.questions - me.questions, 'question', 'questions') : '';
   // no ticks (owner, 26 December 2026): someone short of the target has their count greyed and what is left in orange
-  const short = (p: Player) => (b?.amount != null ? Math.max(0, b.amount - main(p)) : 0);
+  const short = (p: Player) => (b?.amount != null ? Math.max(0, (p.amount ?? b.amount) - main(p)) : 0);
   const toGo = (p: Player) => (short(p) ? `${plural(short(p), b!.unit === 'questions' ? 'question' : 'batch', b!.unit === 'questions' ? 'questions' : 'batches')} to go` : '');
 
   return (
