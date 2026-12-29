@@ -18,6 +18,10 @@ describe('isFooterlessPath', () => {
     expect(isFooterlessPath('/teacher-reviews')).toBe(false);
   });
 
+  it('drops the footer on every games page, Write questions included (owner, 26 December 2026)', () => {
+    for (const p of ['/games', '/games/approve', '/games/write', '/games/play', '/games/team', '/games/chapters']) expect(isFooterlessPath(p)).toBe(true);
+  });
+
   it('keeps the checker out of the chromeless list, so its top nav stays', () => {
     expect(isChromelessPath('/checker')).toBe(false);
   });

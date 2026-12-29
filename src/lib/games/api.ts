@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
-import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type GamesRole, type ListChapter, type ListSave, type Person, type QuestionEdit, type RoleCheck, type ReviewerDetails, type Target, type TargetPeriod, type TargetUnit, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
+import type { Known } from './merge';
+import { toRecord, type AdminList, type Bank, type BankQuestion, type Batch, type ClaimResult, type GamesRole, type Leaderboard, type ListChapter, type ListSave, type Person, type QuestionEdit, type RoleCheck, type ReviewerDetails, type Target, type TargetPeriod, type TargetUnit, type TeamActivity, type Row, type Status, type TopicQuestions } from './rows';
 
 /*
  * Everything the games pages ask the database, as one object, so the same pages run against the real database or,
@@ -34,7 +35,7 @@ export interface GamesApi {
    * details: their board, their class and the ones below it, never one above (`other`: a board they said yes to instead of their own, lowest class first); no batch
    * ever goes to two people. */
   claimBatches(details: ReviewerDetails, want?: number, other?: boolean, skip?: string[]): Promise<ClaimResult>;
-  /** Whether the database can give one batch back (Skip batch); false until games_update.sql has been run in its newest form. */
+  /** Whether the database can give one batch back (Skip batch); false until the database has it. */
   hasSkip(): Promise<boolean>;
   /** Gives back one batch the person holds, so someone else can be given it. Which ones they skipped is kept on their own device. */
   skipBatch(batchId: string): Promise<void>;
@@ -60,8 +61,23 @@ export interface GamesApi {
   /** What the person signed in has checked, the last 7 days and all time; undefined when the database doesn't have it yet. */
   /** The batches the person signed in has checked in the last 7 days (games.my_checked). */
   loadChecked(): Promise<number | undefined>;
-  /** HoDs and admins: takes the target away. */
+  /** The leaderboard everyone on the team sees (undefined before the SQL is run). */
+  loadLeaderboard(): Promise<Leaderboard | undefined>;
+  /** HoDs and admins: takes the target away, with the daily limit and everyone's own settings. */
   clearTarget(): Promise<void>;
+  /** Whether the database has the daily limit and one person's own settings (games_pending.sql). */
+  hasLimits(): Promise<boolean>;
+  /** HoDs and admins: the most batches a member can be given in a day; null for no limit. Gives back the target. */
+  setDayLimit(max: number | null): Promise<Target | null>;
+  /** HoDs and admins: one member's own target number and most batches a day; null for either is the team's. */
+  setMemberTarget(email: string, amount: number | null, max: number | null): Promise<Target | null>;
+  /** HoDs and admins: one member's count towards the target starts again from now. */
+  resetMember(email: string): Promise<Target | null>;
+  /** Admins: every rejected question of the team, newest first, each marked `resent` once one with the same words was
+   * sent again; undefined when the database doesn't have games.all_rejected yet. */
+  loadAllRejected(): Promise<Bank | undefined>;
+  /** Admins: the words and answers of the questions still waiting in these chapters, for merging dropped files (undefined before the SQL is run). */
+  loadWaiting(chapters: string[]): Promise<Known[] | undefined>;
   /** Admins: the team. */
   loadPeople(): Promise<Person[]>;
   /** Admins: add someone, or change their role. */
@@ -127,8 +143,17 @@ const fromDb = (r: DbQuestion): BankQuestion => ({
   ...r, line: 0, also: r.also ?? [], fill: r.fill ?? null, wrong_options: r.wrong_options ?? [], id: r.question_id, batch: r.batch_id ?? '', status: r.status ?? 'approved', note: r.note ?? '', reviewedAt: r.reviewed_at ?? r.approved_at ?? null, fromMemory: r.from_memory === true ? true : undefined, edited: r.edited === true ? true : undefined,
 });
 
-interface DbTarget { unit: TargetUnit; amount: number; period: TargetPeriod; starts_at: string; ends_at: string; set_by: string | null; mine: number | null; people: Target['people'] }
-const fromDbTarget = (t: DbTarget): Target => ({ unit: t.unit, amount: t.amount, period: t.period, startsAt: t.starts_at, endsAt: t.ends_at, setBy: t.set_by, mine: t.mine, people: t.people ?? null });
+type DbPerson = Omit<NonNullable<Target['people']>[number], 'ownAmount' | 'ownMax'> & { own_amount?: number | null; own_max?: number | null };
+interface DbTarget { unit: TargetUnit; amount: number; period: TargetPeriod; starts_at: string; ends_at: string; set_by: string | null; mine: number | null; max_batches?: number | null; people: DbPerson[] | null }
+const fromDbTarget = (t: DbTarget): Target => ({
+  unit: t.unit, amount: t.amount, period: t.period, startsAt: t.starts_at, endsAt: t.ends_at, setBy: t.set_by, mine: t.mine, maxBatches: t.max_batches ?? null,
+  people: t.people?.map(({ own_amount, own_max, ...p }) => ({ ...p, ownAmount: own_amount ?? null, ownMax: own_max ?? null })) ?? null,
+});
+/** A change to the target, given back as it now is. */
+async function changed(call: PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<Target | null> {
+  const t = await ask(call as PromiseLike<{ data: DbTarget | null; error: { message: string } | null }>);
+  return t ? fromDbTarget(t) : null;
+}
 
 /** Questions from the HoD desk's functions, with their batches. */
 function toBank(rows: DbQuestion[]): Bank {
@@ -169,8 +194,22 @@ export function hasEdit(): Promise<boolean> {
   })();
   return editKnown;
 }
+/** Whether the database has the daily limit: asked once the same way, with nobody's email (which it refuses, changing nothing). */
+let limitsKnown: Promise<boolean> | null = null;
+export function hasLimits(): Promise<boolean> {
+  limitsKnown ??= (async () => {
+    try {
+      const r = await db().rpc('reset_member', { p_email: '' });
+      return !(r.error && NOT_THERE.test(r.error.message));
+    } catch {
+      limitsKnown = null;
+      return false;
+    }
+  })();
+  return limitsKnown;
+}
 /** Forgets the answers (a test). */
-export const forgetSkip = () => { skipKnown = null; editKnown = null; };
+export const forgetSkip = () => { skipKnown = null; editKnown = null; limitsKnown = null; };
 
 export const realGamesApi: GamesApi = {
   myRole: () => ask<RoleCheck>(db().rpc('my_role')),
@@ -207,8 +246,8 @@ export const realGamesApi: GamesApi = {
   claimBatches: async (d, want = 3, other = false, skip = []) => {
     // the skipped list goes only to a database that can read it (the older Get questions has no such argument)
     const skipped = skip.length && (await hasSkip()) ? { p_skip: skip.slice(-500) } : {};
-    const r = await ask<{ claimed: string[]; holding: string[]; next_board?: string | null }>(db().rpc('claim_batches', { p_board: d.board, p_grade: d.grade, p_subjects: d.subjects, p_want: want, p_other: other, ...skipped }));
-    return { claimed: r.claimed, holding: r.holding, nextBoard: r.next_board ?? null };
+    const r = await ask<{ claimed: string[]; holding: string[]; next_board?: string | null; day_limit?: number | null }>(db().rpc('claim_batches', { p_board: d.board, p_grade: d.grade, p_subjects: d.subjects, p_want: want, p_other: other, ...skipped }));
+    return { claimed: r.claimed, holding: r.holding, nextBoard: r.next_board ?? null, dayLimit: r.day_limit ?? null };
   },
   keepClaims: () => ask<string[]>(db().rpc('claims_keepalive')),
   releaseClaims: async () => { await ask<number>(db().rpc('release_claims')); },
@@ -216,8 +255,8 @@ export const realGamesApi: GamesApi = {
   /* The whole bank in one answer (a function, not a table read, so there is no 1,000-row page limit), in order. */
   loadQuestionBank: async () => (await ask<DbQuestion[]>(db().rpc('bank'))).map(fromDb),
 
-  loadTeamActivity: async () => (await ask<{ email: string; name: string | null; role: GamesRole; moderator: boolean; approved_week: number; rejected_week: number; approved_all: number; rejected_all: number }[]>(db().rpc('team_activity')))
-    .map((p): TeamActivity => ({ email: p.email, name: p.name, role: p.role, moderator: p.moderator, approvedWeek: p.approved_week, rejectedWeek: p.rejected_week, approvedAll: p.approved_all, rejectedAll: p.rejected_all })),
+  loadTeamActivity: async () => (await ask<{ email: string; name: string | null; role: GamesRole; moderator: boolean; approved_week: number; rejected_week: number; approved_all: number; rejected_all: number; since?: string | null }[]>(db().rpc('team_activity')))
+    .map((p): TeamActivity => ({ email: p.email, name: p.name, role: p.role, moderator: p.moderator, approvedWeek: p.approved_week, rejectedWeek: p.rejected_week, approvedAll: p.approved_all, rejectedAll: p.rejected_all, since: p.since ?? null })),
   loadTarget: async () => {
     const r = await db().rpc('target');
     if (r.error && NOT_THERE.test(r.error.message)) return undefined;
@@ -231,7 +270,30 @@ export const realGamesApi: GamesApi = {
     if (r.error && NOT_THERE.test(r.error.message)) return undefined;
     return ask<number>(Promise.resolve(r));
   },
+  loadLeaderboard: async () => {
+    const r = await db().rpc('leaderboard');
+    if (r.error && NOT_THERE.test(r.error.message)) return undefined;
+    const b = await ask<{ unit: TargetUnit; amount: number | null; starts_at: string; ends_at: string | null; people: Leaderboard['people'] }>(Promise.resolve(r));
+    return { unit: b.unit, amount: b.amount, startsAt: b.starts_at, endsAt: b.ends_at, people: b.people };
+  },
   clearTarget: async () => { await ask<null>(db().rpc('clear_target')); },
+  hasLimits,
+  setDayLimit: (max) => changed(db().rpc('set_day_limit', { p_max: max })),
+  setMemberTarget: (email, amount, max) => changed(db().rpc('set_member_target', { p_email: email, p_amount: amount, p_max: max })),
+  resetMember: (email) => changed(db().rpc('reset_member', { p_email: email })),
+  loadAllRejected: async () => {
+    const r = await db().rpc('all_rejected');
+    if (r.error && NOT_THERE.test(r.error.message)) return undefined;
+    const rows = await ask<(DbQuestion & { resent?: boolean })[]>(Promise.resolve(r));
+    const bank = toBank(rows);
+    bank.questions.forEach((q, i) => { if (rows[i].resent) q.resent = true; });
+    return bank;
+  },
+  loadWaiting: async (chapters) => {
+    const r = await db().rpc('waiting_questions', { p_chapters: chapters });
+    if (r.error && NOT_THERE.test(r.error.message)) return undefined;
+    return (await ask<{ chapter_id: string; question: string; answer: string; also: string[] | null }[]>(Promise.resolve(r))).map((q) => ({ ...q, also: q.also ?? [] }));
+  },
   loadPeople: () => ask<Person[]>(db().rpc('admin_people')),
   setPersonRole: async (email, role) => { await ask<null>(db().rpc('admin_set_role', { person: email, new_role: role })); },
   removePerson: async (email) => { await ask<null>(db().rpc('admin_remove', { person: email })); },

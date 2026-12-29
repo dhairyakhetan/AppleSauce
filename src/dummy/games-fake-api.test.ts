@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 
@@ -447,5 +447,40 @@ describe('the dummy games database', () => {
     expect(qs.length).toBeGreaterThan(0);
     for (const q of qs) expect(list.find((c) => c.chapter_id === q.chapter_id)?.name).toBe(q.chapter);
     expect(qs.some((q) => q.chapter === 'Heat Transfer in Nature')).toBe(true);
+  });
+});
+
+describe('the most batches a day, and one member\'s own settings, as the database keeps them', () => {
+  const details = { board: 'ISC', grade: 12, subjects: [] };
+  // just after midnight in India, so none of the made-up past decisions are "today"
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-28T00:30:00+05:30')); });
+  afterEach(() => { vi.useRealTimers(); });
+  it('gives a member no more than today\'s most; HoDs have no limit', async () => {
+    const api = createFakeGamesApi(false, true, true);
+    await api.setTarget('batches', 6, 'week', null, false);
+    await api.setDayLimit(1);
+    api.setRole('member');
+    const got = await api.claimBatches(details);
+    expect(got.claimed.length).toBe(1);
+    await api.saveStatus((await api.loadMine()).questions.map((q) => q.id), 'approved');
+    expect(await api.claimBatches(details)).toMatchObject({ claimed: [], dayLimit: 1, nextBoard: null });
+    api.setRole('hod');
+    expect((await api.claimBatches(details)).claimed.length).toBeGreaterThan(1);
+  });
+
+  it('keeps one member\'s own number, most and reset, and forgets them with the target', async () => {
+    const api = createFakeGamesApi(false, true);
+    await api.setTarget('batches', 6, 'week', null, false);
+    await expect(api.setMemberTarget('you@example.com', 3, null)).rejects.toThrow(/isn't a member/);
+    api.setRole('member');
+    await expect(api.resetMember('you@example.com')).rejects.toThrow(/Only HoDs/);
+    await api.claimBatches(details);
+    await api.saveStatus((await api.loadMine()).questions.map((q) => q.id), 'approved');
+    api.setRole('hod');
+    await api.setMemberTarget('meera.iyer@example.com', 9, 2);
+    expect((await api.loadTarget())!.people!.find((p) => p.email === 'meera.iyer@example.com')).toMatchObject({ amount: 9, ownAmount: 9, ownMax: 2 });
+    await api.clearTarget();
+    await api.setTarget('batches', 6, 'week', null, false);
+    expect((await api.loadTarget())!.people!.find((p) => p.email === 'meera.iyer@example.com')).toMatchObject({ amount: 6, ownAmount: null, ownMax: null });
   });
 });

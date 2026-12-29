@@ -12,9 +12,12 @@ import { APPROVE_TOUR, Tour } from './Tour';
 import { cn } from '@/lib/utils';
 import { btn, chip, copyText, download, FIELD, lessMotion, LINKISH, plural, useEnter, useLatch, when } from './helpers';
 import { keepUndo, offerUndo } from './Undo';
+import { markCopied, readCopied } from '@/lib/games/copied';
 import { Empty, FadeAway, Loading, LoadFailed, Morph, Reveal, RowsTable, SlidingPill } from './shared';
 import { MyProgress } from './TargetBar';
+import { showToast } from './Toast';
 import { asText, doubts } from '@/lib/games/format';
+import { rejectedPrompt } from '@/lib/games/prompt';
 import { ACTIVITY_EVENTS, holdLost, unsavedMessage, unsavedWords, type EditDraft, type Unsaved } from '@/lib/games/unsaved';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Popup } from './Popup';
@@ -75,6 +78,7 @@ const BEAT_MS = 45_000;
 const IDLE_MS = 5 * 60_000;
 const TOUR_SEEN = 'games.approveTourSeen';
 const SKIPPED_QS = 'games.skippedQuestions';
+const SIZES_KEY = 'games.batchSizes';
 /** Small text buttons for the lesser actions (Copy batch, Skip batch, Skip on a question): no fill until pointed at. */
 /** The team's target as last read, with this person's own count, and what they have checked (`localStorage`), so the line
  * shows at once on the next visit while the new numbers load. */
@@ -89,7 +93,9 @@ const flag = (key: string) => { try { return !!localStorage.getItem(key); } catc
 const setFlag = (key: string) => { try { localStorage.setItem(key, '1'); } catch { /* private window: asked again next visit */ } };
 
 /** `canDownload`: admins can download a chapter's approved questions. */
-export function ApproveQuestions({ api, canDownload, catalog, active = true }: { api: GamesApi; canDownload: boolean;
+export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog, active = true }: { api: GamesApi; canDownload: boolean;
+  /** An admin: the Rejected tab copies every rejected question, with its reason, as a prompt for the AI to fix. */
+  canSeeAll?: boolean;
   /** The fixed list of chapters, for the boards, grades and subjects in "Your details" (without it, what the questions here have). */
   catalog?: ListChapter[];
   /** On screen (it stays mounted under the other parts): the target is read again each time it comes back. */
@@ -122,6 +128,12 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
   const [detailsAuto, setDetailsAuto] = useState(false);
   const [getting, setGetting] = useState(false);
   const [gotNote, setGotNote] = useState('');
+  const [copyingAll, setCopyingAll] = useState(false);
+  /** The database has no games.all_rejected yet: the Rejected tab is the person's own, and Copy all says so. */
+  const noAllRejected = useRef(false);
+  /** Admins' Rejected tab: the questions already copied for the AI, in this browser (they sit under Copied). */
+  const [copiedIds, setCopiedIds] = useState<Set<string>>(() => (canSeeAll ? readCopied() : new Set()));
+  const [copiedOpen, setCopiedOpen] = useState(false);
   /** Skip batch: whether the database can give one batch back, and the batch whose "skip it?" question is open. */
   const [canSkip, setCanSkip] = useState(false);
   const [skipAsk, setSkipAsk] = useState<string | null>(null);
@@ -155,11 +167,15 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
   const [target, setTarget] = useState<Target | null | undefined>(() => cached<Target>(TARGET_KEY));
   /** What this person has checked (always shown, target or not); kept in the browser the same way. */
   const [checked, setChecked] = useState<number | undefined>(() => { const n = cached<number>(CHECKED_KEY); return typeof n === 'number' ? n : undefined; });
-  /** Each batch's size when it was first shown, so its line can say how many of its questions are done. */
-  const sizes = useRef(new Map<string, number>());
+  /** Each batch's size when it was first shown, so its line can say how many of its questions are done (approved or
+   * rejected: a skipped question still counts as waiting). Kept for the tab, so a reload doesn't start the line again. */
+  const sizes = useRef<Record<string, number>>((() => { try { return JSON.parse(sessionStorage.getItem(SIZES_KEY) ?? '{}') as Record<string, number>; } catch { return {}; } })());
   const sizeOf = (id: string, now: number) => {
-    const n = Math.max(sizes.current.get(id) ?? 0, now);
-    sizes.current.set(id, n);
+    const n = Math.max(sizes.current[id] ?? 0, now);
+    if (n !== sizes.current[id]) {
+      sizes.current[id] = n;
+      try { sessionStorage.setItem(SIZES_KEY, JSON.stringify(sizes.current)); } catch { /* storage blocked: this visit only */ }
+    }
     return n;
   };
   /** Get questions was pressed before there were details: it goes on once they are saved. */
@@ -169,6 +185,9 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
   /** Nothing left on this board for their class and below: one popup, offering the other board that has some (`next`), or saying so. */
   const [finished, setFinished] = useState<{ board: string; next: string | null; d: ReviewerDetails } | null>(null);
   const shownFinished = useLatch(finished);
+  /** Get questions gave nothing because today's most batches are done: that number, said in a popup. */
+  const [dayDone, setDayDone] = useState<number | null>(null);
+  const shownDayDone = useLatch(dayDone);
   /** The batches went back because the page was left alone or closed: said until the person fetches again. */
   const [timedOut, setTimedOut] = useState(false);
   /** The first-time tour of the buttons, shown once the first batches are in. */
@@ -279,10 +298,23 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
     return () => window.clearTimeout(t);
   }, [getting, detailsOpen, bank, holding]);
 
-  /** The next page of what the person approved or rejected (the first when the tab opens). */
+  /** The next page of what the person approved or rejected (the first when the tab opens). An admin's Rejected tab is
+   * everyone's, all at once (owner, 25 December 2026); without games.all_rejected it is their own, page by page. */
   const loadMore = (status: Decided) => {
     const page = pages[status];
     setPages((p) => ({ ...p, [status]: { ...p[status], started: true, loading: true } }));
+    if (canSeeAll && status === 'rejected' && !page.last && !noAllRejected.current) {
+      api.loadAllRejected().then((got) => {
+        if (!got) { noAllRejected.current = true; loadMore(status); return; }
+        const ids = new Set(got.questions.map((q) => q.id));
+        setBank((b) => b && merge({ ...b, questions: b.questions.filter((q) => !ids.has(q.id)) }, got));
+        setPages((p) => ({ ...p, rejected: { started: true, loading: false, done: true, last: got.questions.at(-1) } }));
+      }, (e: Error) => {
+        setPages((p) => ({ ...p, rejected: { ...p.rejected, loading: false } }));
+        setSaveError(`Couldn't load the rejected questions: ${e.message}`);
+      });
+      return;
+    }
     api.loadDecided(status, page.last).then((got) => {
       setBank((b) => b && merge(b, got));
       setPages((p) => ({ ...p, [status]: { started: true, loading: false, done: got.questions.length < APPROVED_PAGE, last: got.questions.at(-1) ?? page.last } }));
@@ -336,7 +368,7 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
     setTimedOut(false);
     setSaveError('');
     const ask = (board: string, other: boolean) => api.claimBatches({ ...d, board }, 3, other, skippedBatches()).then((r) => ({ r, board }));
-    const nothing = (x: { r: { claimed: string[]; holding: string[] } }) => !x.r.claimed.length && !x.r.holding.length;
+    const nothing = (x: { r: { claimed: string[]; holding: string[]; dayLimit?: number | null } }) => !x.r.claimed.length && !x.r.holding.length && !x.r.dayLimit;
     (pick ? ask(pick, true) : ask(d.board, false).then((x) => (nothing(x) && asBoard ? ask(asBoard, true) : x)))
       .then(({ r, board }) => {
         selectTab('pending');
@@ -344,6 +376,7 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
         load();
         if (r.claimed.length) return; // given: they are on the page, which says so
         if (r.holding.length) { setGotNote(`You still have ${plural(r.holding.length, 'batch', 'batches')} to check. Get questions comes back when ${r.holding.length === 1 ? 'it is' : 'they are'} all decided.`); return; }
+        if (r.dayLimit) { setDayDone(r.dayLimit); return; }
         // nothing for them on this board: another board that has questions for them is offered, or it is said that there are none
         setFinished({ board, next: r.nextBoard, d });
       }, (e: Error) => {
@@ -501,6 +534,24 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
     draft.current = null;
     load();
   });
+  /** Rejected tab, admins: every rejected question (the ones the search finds, while it is open), with its reason, as one
+   * prompt for the AI to fix; its answer is pasted into Write questions and sent again. */
+  const copyAllRejected = async () => {
+    if (noAllRejected.current) { setSaveError('Copying every rejected question needs the latest games_pending.sql to be run first.'); return; }
+    // what the tab already holds: everyone's rejected questions not copied before, less those sent again with the same words
+    const words = search.open ? search.text.trim() : '';
+    const pick = (bank?.questions ?? []).filter((q) => q.status === 'rejected' && !q.resent && !copiedIds.has(q.id) && (!words || matchesSearch(q, words)));
+    if (!pick.length) { showToast(words ? `No new rejected question has "${words}"` : 'No new rejected questions to copy'); return; }
+    setCopyingAll(true);
+    setSaveError('');
+    const ok = await copyText(rejectedPrompt(pick));
+    setCopyingAll(false);
+    if (!ok) { setSaveError("Couldn't copy the rejected questions. Try again."); return; }
+    // they move under Copied, so the next copy takes only new ones; Undo moves them back
+    const ids = pick.map((q) => q.id);
+    setCopiedIds(markCopied(ids));
+    offerUndo(`Copied ${plural(pick.length, 'rejected question')}`, () => setCopiedIds(markCopied(ids, false)));
+  };
   const copyBatch = async (batch: string, qs: BankQuestion[]) => {
     if (!(await copyText(asText(qs)))) { setSaveError("Couldn't copy the batch. Select the questions and copy them instead."); return; }
     setCopied(batch);
@@ -510,6 +561,11 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
   const shown = tab === 'pending' ? toDecide : bank.questions.filter((q) => q.status === tab);
   /** What the search finds on the Approved or Rejected tab; null with nothing typed. */
   const found = tab !== 'pending' && search.open && search.text.trim() ? shown.filter((q) => matchesSearch(q, search.text)) : null;
+  /** An admin's Rejected tab: those already copied for the AI (or sent again since) go in a section of their own below. */
+  const splitCopied = canSeeAll && tab === 'rejected' && !noAllRejected.current;
+  const isCopied = (q: BankQuestion) => splitCopied && (copiedIds.has(q.id) || !!q.resent);
+  const fresh = (found ?? shown).filter((q) => !isCopied(q));
+  const done = (found ?? shown).filter(isCopied);
   /** The words drawn with what the search found highlighted. */
   const mark = (t: string): ReactNode => (found ? <Found text={t} typed={search.text} /> : t);
   const rowClass = (q: BankQuestion) => (leaving.has(q.id) ? 'pointer-events-none opacity-0' : '');
@@ -614,7 +670,7 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
   /** The first question of the first batch, for the tour to point at. */
   const firstRow = byBatch[0]?.qs[0]?.id;
   const page = tab === 'pending' ? null : pages[tab];
-  const hint = TABS.find((t) => t.key === tab)?.hint;
+  const hint = canSeeAll && tab === 'rejected' && !noAllRejected.current ? 'Every rejected question on the team, with its reason.' : TABS.find((t) => t.key === tab)?.hint;
 
   return (
     <div className="flex flex-col gap-5">
@@ -640,7 +696,7 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
           ))}
         </div>
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-        <MyProgress target={target} checked={checked} />
+        <MyProgress target={target} checked={checked} api={api} />
         <button type="button" data-tour="details" aria-label="Details" title="Your details" className={cn(chip('card'), 'min-h-11 shrink-0 px-3 text-[14px] sm:px-4')} aria-haspopup="dialog" onClick={() => { setDetailsAuto(false); setDetailsOpen(true); }}>
           <SlidersHorizontal aria-hidden /> <span className="hidden sm:inline">Details</span>
         </button>
@@ -681,6 +737,15 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
         </Popup>
       </Dialog>
       {tour && <Tour steps={APPROVE_TOUR} label="What each button does" onClose={closeTour} />}
+
+      <Dialog open={dayDone !== null} onOpenChange={(o) => { if (!o) setDayDone(null); }}>
+        <Popup from="slide" className="max-w-sm rounded-2xl bg-card text-center">
+          <div aria-hidden className="mx-auto grid size-14 place-items-center rounded-full bg-mint-solid text-[#06210F]"><Check className="size-7" strokeWidth={2.5} /></div>
+          <DialogTitle className="pr-0 text-xl">That’s all for today</DialogTitle>
+          <DialogDescription>You have checked your {plural(shownDayDone ?? 1, 'batch', 'batches')} for today. Come back tomorrow for more.</DialogDescription>
+          <button type="button" className={btn('brand', 'w-full')} onClick={() => setDayDone(null)}>OK</button>
+        </Popup>
+      </Dialog>
 
       {/* nothing left on this board for their class and below: go to the board that has some, or leave it there (it grows in) */}
       <Dialog open={!!finished} onOpenChange={(o) => { if (!o) setFinished(null); }}>
@@ -764,7 +829,8 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
                     </div>
                   )}
                 </div>
-                <BatchProgress done={sizeOf(b.id, qs.length) - qs.length} total={sizeOf(b.id, qs.length)} />
+                {(() => { const left = allWaiting.filter((q) => q.batch === b.id).length; const size = sizeOf(b.id, left);
+                  return <BatchProgress done={size - left} total={size} />; })()}
                 {skipAsk === b.id && (
                   <div role="group" aria-label="Skip this batch?" className="flex flex-wrap items-center gap-2 rounded-2xl bg-muted px-4 py-3 text-[14px] text-foreground">
                     <p className="min-w-0 flex-1">Skip this batch? It goes to someone else, and you won't be given it again for {SKIP_DAYS / 7} weeks.</p>
@@ -783,14 +849,22 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
           <>
             <div className="flex flex-wrap items-center gap-2 px-1">
               {hint && <p className="min-w-0 flex-1 basis-52 text-[13px] text-warm-secondary">{hint}</p>}
+              {canSeeAll && tab === 'rejected' && (
+                <button type="button" className={chip('card', 'ml-auto h-9 shrink-0 gap-1.5 px-3 text-[13px]')} disabled={copyingAll || (!noAllRejected.current && !pages.rejected.done)}
+                  title="Copies each rejected question not copied before: its chapter code, the whole question and the reason. With the search open, only the ones it finds. They then move under Copied."
+                  onClick={() => void copyAllRejected()}>
+                  {copyingAll ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+                  Copy rejected
+                </button>
+              )}
               {shown.length > 0 && !search.open && (
-                <button ref={searchButton} type="button" className={chip('card', 'ml-auto size-9 shrink-0 justify-center px-0')} aria-label={`Search your ${tab} questions`} title="Search"
+                <button ref={searchButton} type="button" className={chip('card', cn(!(canSeeAll && tab === 'rejected') && 'ml-auto', 'size-9 shrink-0 justify-center px-0'))} aria-label={`Search your ${tab} questions`} title="Search"
                   onClick={() => setSearch({ open: true, text: '' })}>
                   <Search aria-hidden />
                 </button>
               )}
               {search.open && (
-                <div className={cn('games-search relative ml-auto w-full sm:w-72', searchShutting && 'games-search-shut')}>
+                <div className={cn('games-search relative w-full sm:w-72', !(canSeeAll && tab === 'rejected') && 'ml-auto', searchShutting && 'games-search-shut')}>
                   <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-warm-meta" />
                   <input autoFocus type="search" value={search.text} aria-label={`Search your ${tab} questions`} placeholder={`Search your ${tab} questions`} autoComplete="off" spellCheck={false}
                     onChange={(e) => setSearch({ open: true, text: e.target.value })}
@@ -811,9 +885,23 @@ export function ApproveQuestions({ api, canDownload, catalog, active = true }: {
                     {page && !page.done && ' Only the ones loaded so far are searched: show older ones to search those too.'}
                   </p>
                 )}
-                {(found ?? shown).length > 0 && (
-                  <ChapterList key={tab} questions={found ?? shown} batches={bank.batches} rowActions={rowActions} rowButtons={rowButtons} rowClass={rowClass} searching={!!found} mark={mark}
+                {fresh.length > 0 && (
+                  <ChapterList key={tab} questions={fresh} batches={bank.batches} rowActions={rowActions} rowButtons={rowButtons} rowClass={rowClass} searching={!!found} mark={mark}
                     download={tab === 'approved' && canDownload ? { busy: downloading, run: downloadChapter } : undefined} />
+                )}
+                {splitCopied && !fresh.length && done.length > 0 && !found && <p className="text-[13px] text-warm-secondary">Every rejected question has been copied for the AI. New ones show here.</p>}
+                {done.length > 0 && (
+                  <div data-copied className="flex flex-col gap-2">
+                    <button type="button" aria-expanded={copiedOpen || !!found} onClick={() => setCopiedOpen((o) => !o)}
+                      className="flex w-fit items-center gap-1.5 rounded-full px-1 py-1 text-[14px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+                      Copied <span className="font-normal text-warm-secondary">{plural(done.length, 'question')}</span>
+                      <ChevronDown className={cn('size-4 text-warm-secondary transition-transform duration-200', (copiedOpen || !!found) && 'rotate-180')} aria-hidden />
+                    </button>
+                    <Reveal open={copiedOpen || !!found}>
+                      <p className="mb-2 text-[13px] text-warm-secondary">Already copied for the AI, or sent again since. Copy takes only the ones above.</p>
+                      <ChapterList key="copied" questions={done} batches={bank.batches} rowActions={rowActions} rowButtons={rowButtons} rowClass={rowClass} searching={!!found} mark={mark} />
+                    </Reveal>
+                  </div>
                 )}
                 {page && !page.done && (
                   <button type="button" className={btn('card', 'w-fit')} disabled={page.loading} onClick={() => loadMore(tab as Decided)}>{page.loading ? 'Loading…' : `Show older ${tab} questions`}</button>

@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Popup } from './Popup';
 import { DropOverlay, FilesPanel, Processing, Rejected } from './AttachFiles';
-import { ignoredRows } from '@/lib/games/merge';
+import { ignoredRows, REPEAT_ERROR, repeatRows, type Known } from '@/lib/games/merge';
 import { GamePreview } from './GamePreview';
 import { Guide } from './Guide';
 import { btn, CARD, chip, copyText, FIELD, GAME_NAMES, lineKind, LINKISH, plural, useLatch } from './helpers';
@@ -158,6 +158,9 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
   useEffect(() => {
     api.loadQuestionBank().then(setBankList, () => setBankList(null));
   }, [api, bankTry]);
+  /** With files dropped (the moderator, an admin): the questions still waiting in their chapters, merged with like the approved
+   * ones, so a waiting question reworded in a newer file isn't sent twice. Empty before the SQL is run or if it can't load. */
+  const [waitingList, setWaitingList] = useState<Known[]>([]);
   const retryCatalog = useRef(onRetryCatalog);
   retryCatalog.current = onRetryCatalog;
   const wasActive = useRef(active);
@@ -187,6 +190,8 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
   const deferred = useDeferredValue(settledText);
   // emptied (files removed, Clear): empty at once, not the old text for one more draw, which would build every old row again
   const text = settledText === '' ? '' : deferred;
+  /** Question files dropped on the page (see below). */
+  const [files, setFiles] = useState<{ name: string; text: string }[]>([]);
   const { rows, issues: formatIssues } = useMemo(() => format(text), [text]);
   /** Moving the cursor to another line ends "still typing" there; arriving on a line shows its problems. */
   const moveCaret = (line: number) => {
@@ -245,7 +250,11 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
     // `own` is a new array each render; it changes only with the text and the example
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [text, example, catalog.list]);
-  const all = useMemo(() => (listCheck?.issues.length ? [...formatIssues, ...listCheck.issues].sort((a, b) => a.line - b.line) : formatIssues), [formatIssues, listCheck]);
+  const all = useMemo(() => {
+    const xs = listCheck?.issues.length ? [...formatIssues, ...listCheck.issues].sort((a, b) => a.line - b.line) : formatIssues;
+    // with files dropped, a question written twice is left out (below), not an error
+    return files.length ? xs.filter((x) => !x.text.startsWith(REPEAT_ERROR)) : xs;
+  }, [formatIssues, listCheck, files.length]);
   const issues = useMemo(() => visibleIssues(all, { caret: typingLine, line: typingBox && detailLine(raw, typingBox) }, rows),
     [all, typingLine, typingBox, raw, rows]);
   const errors = issues.filter((x) => x.level === 'error').length;
@@ -320,11 +329,23 @@ export function WriteQuestions({ api, canAttach, active, onFilesChange, discard,
 
   /** The questions that can be sent as they are (not the example's), and those that need fixing first. Nothing can be
    * sent until the list has loaded. */
-  /** Question files dropped on the page (see below). */
-  const [files, setFiles] = useState<{ name: string; text: string }[]>([]);
   const examples = rows.filter(fromExample).length;
   // with files attached: a question the site already has (same answer, or one like it) is ignored, so it is neither sent nor counted as broken
-  const merged = useMemo(() => (files.length && bankList ? ignoredRows(rows, bankList) : new Map<Row, string>()), [rows, bankList, files.length]);
+  // and a question the files have again further down is left out too (old and new files put together: the last copy is kept)
+  const fileChapters = useMemo(() => (files.length ? [...new Set(rows.flatMap((r) => r.chapter_id ?? []))].sort().join(',') : ''), [rows, files.length]);
+  useEffect(() => {
+    if (!fileChapters) { setWaitingList([]); return; }
+    let live = true;
+    api.loadWaiting(fileChapters.split(',')).then((w) => { if (live) setWaitingList(w ?? []); }, () => { if (live) setWaitingList([]); });
+    return () => { live = false; };
+  }, [api, fileChapters, bankTry]);
+  const merged = useMemo(() => {
+    if (!files.length) return new Map<Row, string>();
+    const out = repeatRows(rows);
+    const known: Known[] = [...(bankList ?? []), ...waitingList];
+    if (known.length) for (const [r, why] of ignoredRows(rows.filter((r) => !out.has(r)), known)) out.set(r, why);
+    return out;
+  }, [rows, bankList, waitingList, files.length]);
   const mine = rows.map((r, i) => ({ r, i })).filter(({ r }) => !fromExample(r) && !merged.has(r));
   const sendable = listCheck ? mine.filter(({ r, i }) => !status(r, i)).map(({ r }) => r) : [];
   const broken = mine.filter(({ r, i }) => status(r, i));

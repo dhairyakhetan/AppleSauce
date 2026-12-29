@@ -3,6 +3,61 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-187",
+    pr: 187,
+    date: "2026-12-29",
+    title: "Games: a leaderboard, every rejected question, and easier question files",
+    summary: "The games team now has a leaderboard. Admins see every rejected question in one place, and HODs can limit batches a day or set one member's own target.",
+    area: "games",
+    audience: "team",
+    popup: true,
+    features: [
+      {
+        title: "A leaderboard for the team",
+        body: "See who has checked the most in this round of the target, with a podium for the first three and how far you are from the next place.",
+        steps: [
+          "Open Approve questions.",
+          "Press the batches completed count beside Details.",
+          "Look at the foot of the board to see who you can catch next.",
+        ],
+        where: "Games site, Approve questions, the count beside Details",
+        cta: { label: "Open Approve questions", to: "/games/approve" },
+        mockup: { kind: "list", title: "Leaderboard", lines: ["1. Member 1: 14 batches", "2. Member 2: 11 batches", "3. Member 3: 9 batches"] },
+      },
+      {
+        title: "Every rejected question, for admins",
+        body: "Admins now see all the questions the team rejected, each with its reason, and can copy the new ones to have them corrected.",
+        steps: [
+          "Open Approve questions and press Rejected.",
+          "Press Copy rejected to copy the ones not copied before.",
+          "Correct them and send them again from Write questions.",
+        ],
+        where: "Games site, Approve questions, Rejected tab (admins)",
+        cta: { label: "Open Approve questions", to: "/games/approve" },
+        mockup: { kind: "list", title: "Rejected", lines: ["Chapter 1: 3 questions", "Chapter 7: 2 questions", "Copied: 12 questions"], action: "Copy rejected" },
+      },
+      {
+        title: "A daily limit, and a target for one member",
+        body: "HODs and admins can set the most batches a member can take in a day. Any one member can also have their own target and daily limit, or start again from 0.",
+        steps: [
+          "Open Team. For everyone, press Change target and fill in Most batches a day.",
+          "For one member, press the options button on their row.",
+          "Type their numbers, or leave a box blank to use the team's, then press Save.",
+        ],
+        where: "Games site, Team page, at the top",
+        cta: { label: "Open Team", to: "/games/team" },
+        mockup: { kind: "dialog", title: "Member 1", lines: ["Their target: 8 batches", "Most batches a day: 3", "Reset their progress"], action: "Save" },
+      },
+    ],
+    fixes: [
+      "A question file with old and new questions together used to show errors for the repeats. Now the last copy is kept and the others are left out.",
+      "A topic could hold only 30 questions and a chapter only 80. Now there is no limit, and new questions add to the ones already there.",
+      "A game could have two questions with the same answer. Now each answer comes up once in a game.",
+      "Messages that faded away used to leave an empty gap on the page. Now the space closes.",
+      "The Write questions page had the site footer under it. Now it is gone, like on the other games pages.",
+    ],
+  },
+  {
     id: "pr-186",
     pr: 186,
     date: "2026-12-25",

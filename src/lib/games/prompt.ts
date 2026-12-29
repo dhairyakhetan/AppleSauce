@@ -17,8 +17,8 @@
  * it is. prompt.test.ts fails if instructions.md or these prompts drift from the checker.
  */
 import { isOpen } from './catalog';
-import { MAX_ANSWER_WORDS, MIN_OPTIONS, missing, problemsByRow, type Issue } from './format';
-import { DIFFICULTIES, type ListChapter, type Row } from './rows';
+import { blockOf, MAX_ANSWER_WORDS, MIN_OPTIONS, missing, problemsByRow, type Issue } from './format';
+import { DIFFICULTIES, type BankQuestion, type ListChapter, type Row } from './rows';
 
 const FENCE = '```';
 const block = (lines: string) => `${FENCE}\n${lines}\n${FENCE}`;
@@ -118,6 +118,17 @@ ${fence}
 
 Write the entire text again, from the Board line to the last question, with these fixes and nothing else changed. Put all of it in ONE code block, so I can copy it at once.
 `;
+}
+
+/**
+ * The Rejected tab's Copy rejected (admins), 26 December 2026 (owner): for each rejected question, "Chapter code: " and its
+ * code, then the whole question as it was sent (its Q, A, Also, Fill, Wrong, Level and Source lines), then "Rejection reason: "
+ * and the reason, with a blank line between questions. Nothing else: the AI that reads it has its rules in the question
+ * maker's folder.
+ */
+export function rejectedPrompt(qs: readonly BankQuestion[]): string {
+  const order = [...qs].sort((a, b) => a.chapter_id.localeCompare(b.chapter_id) || (a.topic_no ?? -1) - (b.topic_no ?? -1) || a.question_no - b.question_no);
+  return order.map((q) => `Chapter code: ${q.chapter_id}\n${blockOf(q)}\nRejection reason: ${q.note.replace(/\s+/g, ' ').trim() || '(no reason given)'}`).join('\n\n') + '\n';
 }
 
 /**

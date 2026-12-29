@@ -99,7 +99,7 @@ export function Processing() {
   return (
     <div role="status" className="flex items-center gap-3 rounded-[24px] bg-muted px-5 py-4 text-[14px] text-foreground">
       <Loader2 className="size-5 animate-spin motion-reduce:animate-none" aria-hidden />
-      <span><b>Reading and checking your files…</b> Questions the site already has are left out, the rest are kept.</span>
+      <span><b>Reading and checking your files…</b> Questions the site already has, or a file has twice, are left out; the rest are kept.</span>
     </div>
   );
 }
@@ -115,8 +115,10 @@ export function FilesPanel({ info, ignored, merging, refused, onGone, className,
   const input = useRef<HTMLInputElement>(null);
   const subjects = new Set(info.map((a) => a.key)).size;
   const chapters = new Set(info.flatMap((a) => a.chapterIds)).size;
-  const questions = info.reduce((n, a) => n + a.questions, 0);
+  const questions = info.reduce((n, a) => n + a.questions + a.repeats, 0);
   const left = ignored.reduce((n, k) => n + k, 0);
+  const twice = info.reduce((n, a) => n + a.repeats, 0);
+  const onSite = left - twice;
   const stat = (n: number, label: string, bad?: boolean) => (
     <div className="rounded-2xl bg-muted px-4 py-3">
       <p className={cn('text-2xl font-semibold tabular-nums', bad ? 'text-destructive' : 'text-foreground')}>{n}</p>
@@ -132,7 +134,8 @@ export function FilesPanel({ info, ignored, merging, refused, onGone, className,
         {stat(chapters, chapters === 1 ? 'chapter' : 'chapters')}
         {stat(questions - left, questions - left === 1 ? 'new question' : 'new questions')}
       </div>
-      {left > 0 && <p className="text-[13px] text-warm-secondary">{plural(left, 'question')} left out: the site already has {left === 1 ? 'it or one like it' : 'them or ones like them'}.</p>}
+      {onSite > 0 && <p className="text-[13px] text-warm-secondary">{plural(onSite, 'question')} left out: the site already has {onSite === 1 ? 'it or one like it' : 'them or ones like them'}.</p>}
+      {twice > 0 && <p className="text-[13px] text-warm-secondary">{plural(twice, 'question')} left out: written twice in a file, so only the last copy is kept.</p>}
 
       <ul className="flex flex-col gap-2">
         {info.map((a, i) => (
@@ -144,7 +147,7 @@ export function FilesPanel({ info, ignored, merging, refused, onGone, className,
               <p className="text-warm-prose">
                 {plural(a.chapters.length, 'chapter')}{a.onList ? ` of ${a.onList} on the list` : ''}
                 {a.chapterIds.length > 0 && <>: <span className="tabular-nums">{shortIds(a.chapterIds)}</span></>}
-                {' · '}{plural(a.questions, 'question')}{ignored[i] ? `, ${ignored[i]} already on the site` : ''}{a.fromMemory > 0 && <span className="text-brand-deep">{`, ${a.fromMemory} from memory, not the book`}</span>}
+                {' · '}{plural(a.questions, 'question')}{a.repeats ? `, ${a.repeats} written twice left out` : ''}{ignored[i] - a.repeats > 0 ? `, ${ignored[i] - a.repeats} already on the site` : ''}{a.fromMemory > 0 && <span className="text-brand-deep">{`, ${a.fromMemory} from memory, not the book`}</span>}
               </p>
               <p className={cn('text-[13px]', a.errors ? 'text-destructive' : a.notes ? 'text-brand-deep' : 'text-success-subtle-text')}>
                 {a.errors || a.notes
