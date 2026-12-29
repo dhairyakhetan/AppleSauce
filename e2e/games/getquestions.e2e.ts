@@ -183,13 +183,19 @@ test('pressing Get questions before there are details asks for them in the popup
 test('a person sees only what they approved and rejected themselves, never the whole pile', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page, '/games');
-  // Rejected: only theirs (the dummy "you" rejected two chapters; the others' rejections are never loaded)
+  // an admin's Rejected tab is everyone's (25 December 2026)
+  await page.getByRole('tab', { name: 'Rejected', exact: true }).click();
+  await expect(page.getByText('Every rejected question on the team, with its reason.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Chapter/ }).first()).toBeVisible();
+  const all = await page.getByRole('button', { name: /Chapter/ }).count();
+  // an HoD's is only theirs (the dummy "you" rejected two chapters; the others' rejections are never loaded)
+  await page.getByRole('button', { name: 'HoD', exact: true }).click();
   await page.getByRole('tab', { name: 'Rejected', exact: true }).click();
   await expect(page.getByText('The questions you rejected, with the reason you gave.')).toBeVisible();
   await expect(page.getByRole('button', { name: /Chapter/ }).first()).toBeVisible();
   const own = await page.getByRole('button', { name: /Chapter/ }).count();
   expect(own).toBeGreaterThan(0);
-  expect(own).toBeLessThan(5);
+  expect(own).toBeLessThan(all);
   await expect(page.locator('body')).not.toContainText(/\d+ (questions? )?waiting/i);
 });
 
@@ -231,8 +237,10 @@ test('5 minutes on the page with nothing touched gives the batches back and says
   await expect(batches(page)).toHaveCount(2);
   await expect(page.getByText(/Your batches went back/)).toHaveCount(0);
   // left alone for 5 minutes: given back
-  await page.clock.runFor(6 * 60_000);
-  await expect(page.getByText(/Your batches went back/)).toBeVisible();
+  // (in short steps: the message goes by itself 10 seconds after it shows)
+  const back = page.getByText(/Your batches went back/);
+  for (let i = 0; i < 72 && !(await back.count()); i++) await page.clock.runFor(5_000);
+  await expect(back).toBeVisible();
   await expect(batches(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Get questions' })).toBeVisible();
 });
@@ -248,6 +256,13 @@ test('Skip question hides one question; Approve all leaves it out; once only ski
   await page.getByRole('menuitem', { name: 'Skip question' }).click();
   await expect(first).not.toContainText('Dummy: two answers');
   await expect(first.getByRole('button', { name: /^Approve all 14$/ })).toBeVisible();
+  // a skipped question is not done: the batch's line counts only what was approved or rejected, and the size is kept for a reload
+  await expect(first.getByTestId('batch-progress')).toHaveText('0 of 15 done');
+  await first.getByRole('button', { name: 'Approve', exact: true }).first().click();
+  await expect(first.getByTestId('batch-progress')).toHaveText('1 of 15 done');
+  // (dummy mode forgets its batches on a reload, so the kept size is read from the tab's storage)
+  expect(Object.values(await page.evaluate(() => JSON.parse(sessionStorage.getItem('games.batchSizes') ?? '{}')))).toContain(15);
+  await expect(first.getByRole('button', { name: /^Approve all 13$/ })).toBeVisible();
   await approveFirst(page); // approves the 13, never the skipped one
   await expect(batches(page)).toHaveCount(2);
   // a batch where every question is skipped goes back at once
@@ -361,4 +376,64 @@ test('a quick double click on Approve decides the question once, with one Undo',
   await expect(bar).toContainText('1 question approved.');
   await expect(bar).not.toContainText('more');
   await expect(batches(page).first().getByRole('button', { name: `Approve all ${all - 1}`, exact: true })).toBeVisible();
+});
+
+test('an admin copies the new rejected questions for the AI; copied ones move under Copied; nobody else has the button', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, '/games');
+  await page.getByRole('tab', { name: 'Rejected', exact: true }).click();
+  const copy = page.getByRole('button', { name: 'Copy rejected' });
+  // the tab is everyone's rejected questions, not only the admin's own
+  await expect(page.getByText('Every rejected question on the team, with its reason.')).toBeVisible();
+  await expect(page.locator('[data-copied]')).toHaveCount(0);
+  // with the search open, only what it finds
+  await page.getByRole('button', { name: /Search your rejected questions/ }).click();
+  await page.getByRole('searchbox').fill('colder object');
+  await copy.click();
+  const one = await page.evaluate(() => navigator.clipboard.readText());
+  // only the chapter code, the question and the reason
+  expect(one).toMatch(/^Chapter code: [A-Z]+\d{2}[A-Z]+\d{2}\nQ: .*colder object.*\nA: .+\n(.+\n)*Rejection reason: .+\n$/);
+  await page.getByRole('button', { name: 'Close search' }).click();
+  // the bar at the bottom says so; the copied one sits under Copied (kept in this browser)
+  await expect(page.locator('[data-undo-bar]')).toContainText('Copied 1 rejected question.');
+  await expect(page.locator('[data-copied]')).toContainText('Copied 1 question');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('games.copiedRejected') ?? '[]').length)).toBe(1);
+  // Copy new takes everything else, once
+  await copy.click();
+  const rest = await page.evaluate(() => navigator.clipboard.readText());
+  expect(rest).not.toContain('colder object');
+  const blocks = rest.trim().split('\n\n');
+  const n = blocks.length;
+  expect(n).toBeGreaterThan(1);
+  expect(blocks.every((b) => /^Chapter code: \S+\nQ: .+\nA: [\s\S]*\nRejection reason: .+$/.test(b))).toBe(true);
+  await expect(page.locator('[data-copied]')).toContainText(`Copied ${n + 1} questions`);
+  await expect(page.getByText('Every rejected question has been copied for the AI. New ones show here.')).toBeVisible();
+  await copy.click();
+  await expect(page.locator('[data-toast]')).toHaveText('No new rejected questions to copy');
+  // they stay copied after a reload; Undo takes the last copy back
+  await page.reload();
+  await page.getByRole('tab', { name: 'Rejected', exact: true }).click();
+  await expect(page.locator('[data-copied]')).toContainText(`Copied ${n + 1} questions`);
+  await copy.click();
+  await expect(page.locator('[data-toast]')).toHaveText('No new rejected questions to copy');
+  // an HoD or a member sees only their own, with no such button and no Copied section
+  for (const role of ['HoD', 'Member']) {
+    await page.getByRole('button', { name: role, exact: true }).click();
+    await page.getByRole('tab', { name: 'Rejected', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Copy rejected' })).toHaveCount(0);
+    await expect(page.locator('[data-copied]')).toHaveCount(0);
+  }
+});
+
+test('Undo on Copy rejected moves the questions back', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, '/games');
+  await page.getByRole('tab', { name: 'Rejected', exact: true }).click();
+  await page.getByRole('button', { name: 'Copy rejected' }).click();
+  await expect(page.locator('[data-copied]')).toBeVisible();
+  await page.locator('[data-undo-bar]').getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('[data-copied]')).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('games.copiedRejected') ?? '[]').length)).toBe(0);
 });

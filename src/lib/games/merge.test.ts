@@ -19,6 +19,11 @@ describe('merging a file with the site', () => {
     const out = ignoredRows(rows, site);
     expect([...out.keys()]).toEqual([rows[0], rows[1]]);
   });
+  it('keeps a question whose words are nearly the same but whose answer is another (26 December 2026)', () => {
+    const site = [q('C1', 'Which lens forms the lower portion of a bifocal lens?', 'Convex')];
+    expect(ignoredRows([q('C1', 'Which lens forms the upper portion of a bifocal lens?', 'Concave')], site).size).toBe(0);
+    expect(ignoredRows([q('C1', 'Which lens forms the lower portion of a bi-focal lens', 'Convex')], site).size).toBe(1);
+  });
   it('does not treat True/False or Yes/No as a same answer', () => {
     const site = [q('C1', 'Is the sky blue?', 'Yes'), q('C1', 'The earth is flat.', 'False')];
     expect(ignoredRows([q('C1', 'Is water wet?', 'Yes'), q('C1', 'Fire is cold.', 'False')], site).size).toBe(0);

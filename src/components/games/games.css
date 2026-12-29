@@ -240,3 +240,17 @@
 .games-search { animation: games-search-open 260ms var(--ease-out-strong) both; }
 .games-search.games-search-shut { animation: games-search-open 180ms var(--ease-out-strong) reverse both; }
 @media (prefers-reduced-motion: reduce) { .games-search, .games-search.games-search-shut { animation: none; } }
+
+/* The leaderboard (26 December 2026): the podium's blocks rise one after another (third, second, then first), the players pop
+   in on top of them, a crown settles on first place, the rest of the rows slide in. Nothing moves with reduced motion. */
+@keyframes games-lb-rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes games-lb-pop { 0% { opacity: 0; transform: translateY(10px) scale(0.85); } 100% { opacity: 1; transform: none; } }
+@keyframes games-lb-crown { 0% { opacity: 0; transform: translateY(-12px) rotate(-18deg); } 60% { opacity: 1; transform: translateY(2px) rotate(6deg); } 100% { opacity: 1; transform: none; } }
+@keyframes games-lb-row { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+@keyframes games-lb-trophy { 0%, 100% { transform: rotate(0); } 30% { transform: rotate(-10deg); } 60% { transform: rotate(8deg); } }
+.games-lb-rise { transform-origin: bottom; animation: games-lb-rise 520ms var(--ease-out-strong) both; }
+.games-lb-pop { animation: games-lb-pop 420ms var(--ease-out-strong) both; }
+.games-lb-crown { animation: games-lb-crown 600ms var(--ease-out-strong) 900ms both; }
+.games-lb-row { animation: games-lb-row 360ms var(--ease-out-strong) both; }
+.games-lb-trophy { animation: games-lb-trophy 700ms var(--ease-out-strong) 200ms both; }
+@media (prefers-reduced-motion: reduce) { .games-lb-rise, .games-lb-pop, .games-lb-crown, .games-lb-row, .games-lb-trophy { animation: none; } }

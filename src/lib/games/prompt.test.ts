@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { format, MAX_ALSO, MAX_ANSWER_WORDS, MAX_OPTIONS, MAX_PER_CHAPTER, MAX_PER_TOPIC, MAX_QUESTION, MIN_OPTIONS, missing, NO_FILL } from './format';
+import { format, MAX_ALSO, MAX_ANSWER_WORDS, MAX_OPTIONS, MAX_QUESTION, MIN_OPTIONS, missing, NO_FILL } from './format';
 import { checkList } from './catalog';
 import { readBulk } from './list-draft';
-import { bulkPrompt, chapterLines, chatbotPrompt, fixPrompt, INSTRUCTIONS_URL, topicLines } from './prompt';
+import { bulkPrompt, chapterLines, chatbotPrompt, fixPrompt, INSTRUCTIONS_URL, rejectedPrompt, topicLines } from './prompt';
 import { DIFFICULTIES, type ListChapter } from './rows';
 import { describe as describeFile } from './subject-files';
 
@@ -186,7 +186,8 @@ describe('the plain instructions page agrees with the checker', () => {
     expect(page).toContain(`at most ${MAX_ANSWER_WORDS} words`);
     expect(page).toContain(`at most ${MAX_ALSO} lines`);
     expect(page).toContain(`${MIN_OPTIONS} to ${MAX_OPTIONS} wrong options`);
-    expect(page).toContain(`Never more than ${MAX_PER_TOPIC} in one topic, and never more than ${MAX_PER_CHAPTER} in the chapter`);
+    expect(page).toContain('there is no limit');
+    expect(page).not.toMatch(/at most \d+ (questions )?(in|per) (a |the )?(topic|chapter)/i);
     expect(page).toContain(DIFFICULTIES.join(', ').replace(/, ([^,]*)$/, ' or $1'));
     expect(page).toContain('At least 3 other words around the ___');
     expect(page).toContain('A True/False question is different: it has only Q, A and Level');
@@ -274,5 +275,26 @@ describe('the skill: how the site works, the checker, saving files, sources and 
 
   it('names the sources it trusts and the ones it never does, and says to ask', () => {
     for (const w of ['ncert.nic.in', 'cbseacademic.nic.in', 'cisce.org', 'Quora', 'Brainly', 'Leave that fact out and bring the doubt to the person']) expect(page).toContain(w);
+  });
+});
+
+describe('the Rejected tab\'s "Copy rejected" (admins)', () => {
+  it('is only each question: its chapter code, the whole question as it was sent, and the reason', () => {
+    const rows = format(`Board: CBSE\nClass: 7\nSubject: Science\nChapter 4: Heat\nTopic 1: Hot and Cold\n\nQ: Instrument that measures temperature\nA: Barometer\nFill: A ___ measures how hot something is.\nWrong: Ammeter; Hygrometer; Odometer\nLevel: easy\n\nQ: Heat flows from a hot body to a cold one\nA: True\nLevel: easy\n`).rows;
+    const qs = rows.map((r, i) => ({ ...r, id: `q${i}`, batch: 'b', status: 'rejected' as const, reviewedAt: null, note: i ? 'Too easy.' : 'The answer is wrong:\n it is a thermometer.' }));
+    expect(rejectedPrompt(qs)).toBe(`Chapter code: CBSE07SCI04
+Q: Instrument that measures temperature
+A: Barometer
+Fill: A ___ measures how hot something is.
+Wrong: Ammeter; Hygrometer; Odometer
+Level: easy
+Rejection reason: The answer is wrong: it is a thermometer.
+
+Chapter code: CBSE07SCI04
+Q: Heat flows from a hot body to a cold one
+A: True
+Level: easy
+Rejection reason: Too easy.
+`);
   });
 });

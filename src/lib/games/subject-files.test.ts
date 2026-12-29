@@ -5,6 +5,7 @@ import { asText, format } from './format';
 import type { ListChapter } from './rows';
 import { chapterClash, contentProblem, describe as read, describeAll, fingerprint, fixFilesPrompt, vetFiles, joinFiles, namedId, readDropped, chapterCounts, subjectId, whyNot } from './subject-files';
 import { SUBJECTS } from './details';
+import { repeatRows } from './merge';
 
 const sample = JSON.parse(readFileSync('src/dummy/games-sample-chapters.json', 'utf8')) as { groups: { board: string; class: number; subject: string; chapters: [number, string][] }[] };
 const list: ListChapter[] = sample.groups.flatMap((g) => g.chapters.map(([no, name]): ListChapter => ({
@@ -224,5 +225,39 @@ describe('the same file again', () => {
     expect(two.next.map((x) => x.name)).toEqual(['CBSE10CAP.txt', 'CBSE10MMD.txt']);
     expect(two.next[1].text).toBe(fixed);
     expect(two.refused).toEqual([]);
+  });
+});
+
+describe('old and new questions in one file (owner, 26 December 2026)', () => {
+  const HEAD = 'Board: CBSE\nClass: 10\nSubject: Computer Applications\nChapter 1: Networking\nTopic 1: Basics\n\n';
+  const OLD = 'Q: Device that joins two networks\nA: Router\nWrong: Hub; Switch; Modem\nFill: A ___ joins two networks.\nLevel: easy\n\n';
+  const NEW = 'Q: Device that joins two different networks\nA: Router\nWrong: Hub; Repeater; Modem\nFill: A ___ joins two different networks.\nLevel: easy\n\n';
+  const OTHER = 'Q: Short form of local area network\nA: LAN\nWrong: WAN; MAN; PAN\nFill: A local area network is called a ___.\nLevel: easy\n\n';
+
+  it('leaves out every copy of a question but the last, with no error, whether the words are the same or 80% the same', () => {
+    const a = read('CBSE10CAP.txt', HEAD + OLD + OTHER + OLD + NEW, null);
+    expect(a.repeats).toBe(2);
+    expect(a.questions).toBe(2);
+    expect(a.errors).toBe(0);
+    expect(a.broken).toEqual([]);
+  });
+
+  it('never takes two different questions for one: words nearly the same but another answer', () => {
+    const LOWER = 'Q: Which lens forms the lower portion of a bifocal lens?\nA: Convex\nLevel: easy\n\n';
+    const UPPER = 'Q: Which lens forms the upper portion of a bifocal lens?\nA: Concave\nLevel: easy\n\n';
+    expect(repeatRows(format(HEAD + LOWER + UPPER).rows).size).toBe(0);
+    // the very same words are one question whatever the answer: the last copy (a corrected answer) is kept
+    const FIXED = 'Q: Which lens forms the lower portion of a bifocal lens?\nA: Concave\nLevel: easy\n\n';
+    const rows = format(HEAD + LOWER + FIXED).rows;
+    expect([...repeatRows(rows).keys()].map((r) => r.answer)).toEqual(['Convex']);
+  });
+
+  it('keeps the last copy, so the newer version goes', () => {
+    const rows = format(HEAD + OLD + NEW).rows;
+    const again = repeatRows(rows);
+    expect([...again.keys()].map((r) => r.wrong_options.join('; '))).toEqual(['Hub; Switch; Modem']);
+    // questions in different chapters are never repeats
+    const other = format(HEAD + OLD + 'Chapter 2: Internet\nTopic 1: Web\n\n' + OLD).rows;
+    expect(repeatRows(other).size).toBe(0);
   });
 });

@@ -1,6 +1,7 @@
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, Shuffle } from 'lucide-react';
-import { GAME_TYPES, makeGame, poolFor, seedOf, type Game, type GameType, type Item } from '@/lib/games/engine';
+import { distinctFor, GAME_TYPES, makeGame, poolFor, seedOf, type Game, type GameType, type Item } from '@/lib/games/engine';
+import { oneEach, rng } from '@/lib/games/engine/shared';
 import { CHOICE } from '@/lib/games/engine/choice';
 import { CROSSWORD } from '@/lib/games/engine/crossword';
 import { FILL } from '@/lib/games/engine/fill';
@@ -60,8 +61,9 @@ function playable(c: Chapter): boolean {
   const items = c.questions.map(itemOf);
   // fill in the blank, multiple choice and matching are made whenever there are enough questions for them; a crossword
   // or word search can still fail (answers that don't cross or fit), so with only those, one is made to be sure
-  if ((['fill', 'choice', 'matching'] as const).some((t) => poolFor(t, items).length >= GAME_MIN[t])) return true;
-  return (['crossword', 'wordsearch'] as const).some((t) => poolFor(t, items).length >= GAME_MIN[t] && !!makeGame(t, items, 1));
+  // (counting questions with different answers: a game has one question per answer)
+  if ((['fill', 'choice', 'matching'] as const).some((t) => distinctFor(t, items) >= GAME_MIN[t])) return true;
+  return (['crossword', 'wordsearch'] as const).some((t) => distinctFor(t, items) >= GAME_MIN[t] && !!makeGame(t, items, 1));
 }
 const GAME_MIN: Record<GameType, number> = { crossword: CROSSWORD.min, wordsearch: WORDSEARCH.min, matching: MATCHING.min, fill: FILL.min, choice: CHOICE.min };
 const itemOf = (q: ReviseQuestion): Item => ({ id: q.id, question: q.question, answer: q.answer, also: q.also ?? [], fill: q.fill ?? null, wrong: q.wrong_options ?? [], level: q.difficulty });
@@ -129,7 +131,7 @@ export function Revise({ questions, compact = false, written = false, heading, e
       // the small preview's crossword uses at most a few of the answers, so it stays a size that fits beside the page
       // (New puzzle picks others); full size uses them all
       let g = null;
-      const pool = compact && t === 'crossword' ? poolFor(t, items) : [];
+      const pool = compact && t === 'crossword' ? oneEach(poolFor(t, items), rng(seed)) : [];
       if (pool.length > COMPACT_CROSSWORD) {
         const few = [...pool].sort((a, b) => seedOf(`${a.id}|${seed}`) - seedOf(`${b.id}|${seed}`)).slice(0, COMPACT_CROSSWORD);
         g = makeGame(t, few, seed);
