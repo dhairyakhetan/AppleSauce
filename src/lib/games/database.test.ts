@@ -163,64 +163,66 @@ describe('installing it', () => {
     }
   }, 60_000);
 
-  it('the paste file brings a database installed before Get questions up to date, says ok nine times, and can be run again', async () => {
-    const paste = readFileSync('supabase/games/games_update.sql', 'utf8');
-    const [script, check] = paste.split('-- The check:');
-    const old = await supabaseLike();
-    await old.exec(installable());
-    // as it was before: none of the new tables or functions, and the approving functions HoDs and admins only
-    await old.exec(`drop table games.claim_log, games.claims; drop function games.claim_batches(text, int, text[], int, boolean, text[]), games.release_batch(text), games.claim_stats(), games.claims_keepalive(), games.release_claims(), games.can_approve(), games.my_waiting(), games.my_decided(text, timestamptz, text, int);`);
-    await old.exec(`create function games.claim_batches(p_board text, p_grade int, p_subjects text[] default '{}', p_want int default 3) returns jsonb language sql as $$ select '{}'::jsonb $$;`); // the four-argument one of before
-    await old.exec(`create function games.is_hod() returns boolean language sql stable security definer set search_path = '' as $$ select coalesce(games.team_role() in ('hod', 'admin'), false) $$;
-      create function games.hod_questions() returns jsonb language plpgsql stable security definer set search_path = '' as $$ begin if not games.is_hod() then raise exception 'Only HoDs and admins can approve questions.'; end if; return '[]'; end $$;
-      create function games.hod_approved(before_at timestamptz default null, before_id text default null, take int default 200) returns jsonb language sql as $$ select '[]'::jsonb $$;
-      create function games.waiting_count() returns int language sql as $$ select 0 $$;
-      create function games.bank_count() returns int language sql as $$ select 0 $$;
-      create function games.claims_now() returns jsonb language sql as $$ select '[]'::jsonb $$;
-      create or replace function games.hod_set_status(ids text[], new_status text, reason text default '') returns jsonb language plpgsql security definer set search_path = '' as $$ begin return '{}'::jsonb; end $$;
-      create function games.my_sent_back() returns jsonb language sql as $$ select '[]'::jsonb $$;
-      create function games.mark_sent_back_seen(ids text[] default null) returns void language sql as $$ select $$;
-      create or replace function games.submit_batch(questions jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$ begin return jsonb_build_object('sent_back', 0); end $$;`);
-    await old.exec('revoke execute on all functions in schema games from public, anon, authenticated'); // as the older install left them: closed (the paste file closes its own new ones)
-    const rows = async () => (await old.query<Json>(check.slice(check.indexOf('select')))).rows.map((r) => `${r.what}: ${r.result}`);
-    const ok = ['tables: ok', 'functions: ok', 'closed to signed-out: ok', 'members can approve: ok', 'sent-back feature gone: ok', 'unused topics replaced: ok', 'guards on approving: ok', 'one batch is one chapter: ok', 'whole pile no longer shown: ok'];
-    await expect(rows()).rejects.toThrow(/does not exist/); // the check itself can't pass yet
-    // and a database that ran the first version has the table, without the lease column
-    await old.exec(`create table games.claims (batch_id text primary key references games.batches on delete cascade, reviewer text not null, claimed_at timestamptz not null default now())`);
-    await old.exec(script);
-    expect(await rows()).toEqual(ok);
-    await old.exec(script); // safe to run again
-    expect(await rows()).toEqual(ok);
-    expect((await old.query<Json>(`select count(*)::int n from games.claims`)).rows[0].n).toBe(0);
-  }, 60_000);
+  /* games_pending.sql is what the live database has not had yet: supabase/games/live.sql (what it holds now) plus it must
+     make exactly what install.sql makes. See supabase/games/LIVE.md. */
+  const pending = () => readFileSync('supabase/games/games_pending.sql', 'utf8');
+  const liveDb = async () => {
+    const d = await supabaseLike();
+    await d.exec(readFileSync('supabase/games/live.sql', 'utf8')
+      .replace(`'games_install.moderator', '${MODERATOR}'`, "'games_install.moderator', 'mod@x.in'").replace("'games_install.dry_run', 'yes'", "'games_install.dry_run', 'no'"));
+    return d;
+  };
+  const read = async (d: PGlite, sql: string) => (await d.query<Json>(sql)).rows;
+  /** Everything outside the games schema, which games_pending.sql must never touch. */
+  const outside = (d: PGlite) => read(d, `select n.nspname || '.' || p.proname || ' ' || coalesce(p.proacl::text, '') as x from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname not in ('games', 'pg_catalog', 'information_schema')
+    union all select n.nspname || '.' || c.relname || ' ' || c.relkind::text || coalesce(c.relacl::text, '') from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname not in ('games', 'pg_catalog', 'information_schema', 'pg_toast') order by 1`);
+  const newThings = (d: PGlite) => read(d, `select to_regclass('games.day_limit') is not null or to_regclass('games.member_target') is not null or to_regprocedure('games.leaderboard()') is not null as made`);
 
-  it.each(['games_pending.sql'])('%s takes the live database (as at 25 December) to exactly what install.sql makes today, says ok, and can be run again', async (file) => {
-    const paste = readFileSync(`supabase/games/${file}`, 'utf8');
-    const asLive = readFileSync('supabase/games/archive/install_as_live_20261225.sql', 'utf8')
-      .replace(`'games_install.moderator', '${MODERATOR}'`, "'games_install.moderator', 'mod@x.in'").replace("'games_install.dry_run', 'yes'", "'games_install.dry_run', 'no'");
-    const live = await supabaseLike();
-    await live.exec(asLive);
-    const check = paste.slice(paste.indexOf('select', paste.lastIndexOf('commit;')));
-    const rows = async () => (await live.query<Json>(check)).rows.map((r) => `${r.what}: ${r.result}`);
-    // every row of the check says ok once it is run, and again on a second run (each new part adds its own rows)
-    const allOk = (r: string[]) => r.length > 0 && r.every((x) => x.endsWith(': ok'));
-    await live.exec(paste);
-    expect(allOk(await rows()), (await rows()).join(', ')).toBe(true);
-    await live.exec(paste); // safe to run again
-    expect(allOk(await rows())).toBe(true);
-    // the same functions, word for word, and the same columns as a fresh install of today's install.sql
+  it('games_pending.sql takes the live database to exactly what install.sql makes, keeps every row, and can be run again', async () => {
+    const live = await liveDb();
+    await live.exec(`insert into games.team (email, role) values ('kept@x.in', 'member');
+      insert into games.target (unit, amount, period, starts_at, ends_at) values ('batches', 6, 'week', now(), now() + interval '7 days')`);
+    const rows = () => read(live, `select (select jsonb_agg(to_jsonb(t) order by t.email) from games.team t) as team, (select jsonb_agg(to_jsonb(g)) from games.target g) as target,
+      (select count(*)::int from games.chapters) as chapters, (select count(*)::int from games.topics) as topics`);
+    const [before, beforeOutside] = [await rows(), await outside(live)];
+    if (pending().includes('begin;')) {
+      // what the SQL editor shows is the last statement's answer; the second run shows it is safe to run again
+      for (let run = 0; run < 2; run++) expect((await live.exec(pending())).at(-1)?.rows).toEqual([{ result: 'games_pending: ok' }]);
+    }
+    expect(await rows()).toEqual(before);
+    expect(await outside(live)).toEqual(beforeOutside);
+    // the same functions (comments aside: the pending file leaves them out), columns, row level security and permissions
     const fresh = await supabaseLike();
     await fresh.exec(installable());
+    const bare = (def: string) => def.replace(/[ \t]*--[^\n]*/g, '').replace(/\n\s*\n+/g, '\n');
     const shape = async (d: PGlite) => ({
-      functions: (await d.query<Json>(`select p.oid::regprocedure::text as name, pg_get_functiondef(p.oid) as def from pg_proc p where p.pronamespace = 'games'::regnamespace order by 1`)).rows,
-      columns: (await d.query<Json>(`select table_name, column_name, data_type, column_default, is_nullable from information_schema.columns where table_schema = 'games' order by 1, 2`)).rows,
-      anon: (await d.query<Json>(`select p.proname from pg_proc p where p.pronamespace = 'games'::regnamespace and has_function_privilege('authenticated', p.oid, 'EXECUTE') order by 1`)).rows,
+      functions: (await read(d, `select p.oid::regprocedure::text as name, pg_get_functiondef(p.oid) as def,
+        has_function_privilege('anon', p.oid, 'EXECUTE') as anon, has_function_privilege('authenticated', p.oid, 'EXECUTE') as signed_in
+        from pg_proc p where p.pronamespace = 'games'::regnamespace order by 1`)).map((f) => ({ ...f, def: bare(f.def as string) })),
+      columns: await read(d, `select table_name, column_name, data_type, column_default, is_nullable from information_schema.columns where table_schema = 'games' order by 1, 2`),
+      tables: await read(d, `select c.relname, c.relrowsecurity, has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE') as anon, has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE') as signed_in
+        from pg_class c where c.relnamespace = 'games'::regnamespace and c.relkind = 'r' order by 1`),
+      constraints: await read(d, `select conrelid::regclass::text as t, pg_get_constraintdef(oid) as def from pg_constraint where connamespace = 'games'::regnamespace order by 1, 2`),
     });
     const [a, b] = [await shape(live), await shape(fresh)];
     expect(a.functions.map((f) => f.name)).toEqual(b.functions.map((f) => f.name));
-    for (const [i, f] of a.functions.entries()) expect(f.def, f.name as string).toBe(b.functions[i].def);
-    expect(a.columns).toEqual(b.columns);
-    expect(a.anon).toEqual(b.anon);
+    for (const [i, f] of a.functions.entries()) expect(f, f.name as string).toEqual(b.functions[i]);
+    expect(a).toEqual(b);
+  }, 60_000);
+
+  it('games_pending.sql stops, changing nothing, on the wrong database, an open function or a table that was already there', async () => {
+    if (!pending().includes('begin;')) return; // nothing waiting
+    const empty = await supabaseLike();
+    expect(await failure(empty, pending())).toMatch(/not the games database/);
+    expect(await schemas(empty)).toBe(0);
+    const open = await liveDb();
+    await open.exec(`create function games.rogue() returns int language sql as 'select 1'`); // anyone can call it
+    expect(await failure(open, pending())).toMatch(/wrong people could.*games\.rogue\(\)/);
+    expect(await newThings(open)).toEqual([{ made: false }]);
+    const taken = await liveDb();
+    await taken.exec(`create table games.member_target (email text); alter table games.member_target enable row level security; revoke all on games.member_target from public, anon, authenticated`);
+    expect(await failure(taken, pending())).toMatch(/Nothing was changed|does not exist/);
+    expect(await read(taken, "select to_regclass('games.day_limit') as t, to_regprocedure('games.leaderboard()') as f")).toEqual([{ t: null, f: null }]);
   }, 60_000);
 
   it('a second run stops at "create schema games", changing nothing', async () => {
@@ -240,7 +242,7 @@ describe('installing it', () => {
     expect(await callable('anon')).toEqual([]);
     expect(await callable('authenticated')).toEqual(['admin_list', 'admin_people', 'admin_remove', 'admin_save_chapters', 'admin_set_role',
       'admin_topic_questions', 'all_rejected', 'bank', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'clear_target', 'edit_question', 'hod_set_status', 'leaderboard', 'my_checked', 'my_decided', 'my_role', 'my_waiting',
-      'release_batch', 'release_claims', 'set_target', 'submit_batch', 'target', 'team_activity', 'waiting_questions']);
+      'release_batch', 'release_claims', 'reset_member', 'set_day_limit', 'set_member_target', 'set_target', 'submit_batch', 'target', 'team_activity', 'waiting_questions']);
   });
 });
 
@@ -1301,6 +1303,102 @@ describe("The team's target", () => {
     refused(await as('ann@x.in', 'select games.clear_target()'), /Only HoDs and admins/);
     expect((await as('mod@x.in', 'select games.clear_target()')).error).toBeUndefined();
     expect(await target('ann@x.in')).toBeNull();
+  });
+
+  it('a member\'s most batches a day, their own target and their own reset (owner, 28 December 2026)', async () => {
+    type Claim = { claimed: string[]; holding: string[]; next_board: string | null; day_limit: number | null };
+    await admin('delete from games.target');
+    await admin(`insert into games.team (email, role) values ('cap@x.in', 'member') on conflict (email) do nothing`);
+    await admin("delete from games.questions where status = 'pending'"); // only the batches below are waiting
+    await admin('delete from games.claims');
+    const batches: { batch_id: string; question_ids: string[] }[] = [];
+    for (const text of ['Cap one', 'Cap two', 'Cap three', 'Cap four']) batches.push(await sent('ann@x.in', [Q(text, 'Fine'), Q(`${text} again`, 'Good')]) as { batch_id: string; question_ids: string[] });
+    const claim = () => value('cap@x.in', 'select games.claim_batches($1, $2)', ['CBSE', 12]) as Promise<Claim>;
+    const people = async () => (await value('hod@x.in', 'select games.target()') as { people: Json[] }).people.find((p) => p.email === 'cap@x.in')!;
+
+    // only HoDs and admins, and only for a member
+    for (const [sql, params] of [['select games.set_day_limit($1)', [2]], ['select games.set_member_target($1, 3, 1)', ['cap@x.in']], ['select games.reset_member($1)', ['cap@x.in']]] as const) {
+      refused(await as('cap@x.in', sql, [...params]), /Only HoDs and admins/);
+      refused(await run(db, 'anon', {}, sql, [...params]), /permission denied/);
+    }
+    refused(await as('hod@x.in', 'select games.set_day_limit(0)'), /from 1 to 1000/);
+    refused(await as('hod@x.in', 'select games.set_member_target($1, 3, 1)', ['hod@x.in']), /isn't a member/);
+    refused(await as('hod@x.in', 'select games.reset_member($1)', ['']), /isn't a member/);
+    refused(await as('hod@x.in', 'select games.today_batches($1)', ['cap@x.in']), /permission denied/);
+    refused(await as('hod@x.in', 'select * from games.member_target'), /permission denied/);
+
+    await set('hod@x.in', 'batches', 6, 'week', null, true);
+    await as('hod@x.in', 'select games.set_day_limit(2)');
+    expect(await value('cap@x.in', 'select games.target()')).toMatchObject({ amount: 6, max_batches: 2 });
+    // two a day, though Get questions gives up to three
+    const first = await claim();
+    expect([first.claimed.length, first.day_limit]).toEqual([2, null]);
+    for (const b of batches.filter((b) => first.claimed.includes(b.batch_id))) await decide('cap@x.in', [b.question_ids[0]], 'approved');
+    // one left half done and let go of is already counted: it comes back, and nothing new with it
+    await as('cap@x.in', 'select games.release_claims()');
+    const again = await claim();
+    expect([...again.claimed].sort()).toEqual([...first.claimed].sort());
+    // both finished: no more today, and no other board is offered
+    for (const b of batches.filter((b) => first.claimed.includes(b.batch_id))) await decide('cap@x.in', [b.question_ids[1]], 'approved');
+    expect(await claim()).toMatchObject({ claimed: [], day_limit: 2, next_board: null });
+    // their own most beats the team's; decisions from yesterday don't count today
+    await as('hod@x.in', 'select games.set_member_target($1, null, 3)', ['cap@x.in']);
+    expect(await people()).toMatchObject({ amount: 6, own_amount: null, own_max: 3, done: 2 });
+    const third = await claim();
+    expect(third.claimed.length).toBe(1);
+    await as('cap@x.in', 'select games.release_claims()');
+    await as('hod@x.in', 'select games.set_member_target($1, 10, null)', ['cap@x.in']);
+    await admin(`update games.questions set reviewed_at = date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata' - interval '1 minute' where reviewed_by = 'cap@x.in'`);
+    expect((await claim()).claimed.length).toBe(2);
+    // their own number is theirs alone: the HoD still reads the team's
+    expect(await value('cap@x.in', 'select games.target()')).toMatchObject({ amount: 10, max_batches: 2 });
+    expect(await value('hod@x.in', 'select games.target()')).toMatchObject({ amount: 6, max_batches: 2 });
+    expect(await people()).toMatchObject({ amount: 10, own_amount: 10, own_max: null });
+    // reset one person: only their count starts again, and nothing they decided is touched
+    await admin(`update games.questions set reviewed_at = now() where reviewed_by = 'cap@x.in'`);
+    expect((await people()).done).toBe(2);
+    const decided = async () => (await admin(`select count(*)::int n from games.questions where reviewed_by = 'cap@x.in'`))[0].n;
+    const was = await decided();
+    await as('hod@x.in', 'select games.reset_member($1)', ['cap@x.in']);
+    expect(await people()).toMatchObject({ done: 0, own_amount: 10 });
+    expect(await decided()).toBe(was);
+    // no limit again; removing the target clears everyone's own settings and the limit
+    await as('hod@x.in', 'select games.set_day_limit(null)');
+    expect(await value('cap@x.in', 'select games.target()')).toMatchObject({ max_batches: null });
+    await as('hod@x.in', 'select games.set_day_limit(5)');
+    await as('hod@x.in', 'select games.clear_target()');
+    expect(await admin('select * from games.member_target')).toEqual([]);
+    expect(await admin('select * from games.day_limit')).toEqual([]);
+    await admin("delete from games.questions where status = 'pending'");
+    await admin('delete from games.claims');
+  });
+
+  it('the decided counts are since the target\'s last reset, a member\'s own included; with no target, the last 7 days (owner, 28 December 2026)', async () => {
+    type Row = { email: string; since: string | null; approved_week: number; rejected_week: number; approved_all: number };
+    const row = async () => (await value('hod@x.in', 'select games.team_activity()') as Row[]).find((p) => p.email === 'cap@x.in')!;
+    await admin('delete from games.target');
+    const b = await sent('ann@x.in', [Q('Since one', 'Fine'), Q('Since two', 'Good')]) as { batch_id: string; question_ids: string[] };
+    await admin(`insert into games.claims (batch_id, reviewer) values ($1, 'cap@x.in') on conflict (batch_id) do update set reviewer = 'cap@x.in', seen_at = now()`, [b.batch_id]);
+    await decide('cap@x.in', [b.question_ids[0]], 'approved');
+    await admin(`update games.questions set reviewed_at = now() - interval '3 days' where question_id = $1`, [b.question_ids[0]]);
+    const none = await row();
+    expect([none.since, none.approved_week > 0]).toEqual([null, true]);
+    // a reset: those decided before it are no longer counted there, all time keeps them
+    await set('hod@x.in', 'batches', 6, 'week', null, true);
+    const after = await row();
+    expect([after.approved_week, after.rejected_week, after.approved_all]).toEqual([0, 0, none.approved_all]);
+    expect(after.since).not.toBeNull();
+    await decide('cap@x.in', [b.question_ids[1]], 'rejected', 'Not needed.');
+    expect((await row()).rejected_week).toBe(1);
+    await as('hod@x.in', 'select games.reset_member($1)', ['cap@x.in']);
+    expect((await row()).rejected_week).toBe(0);
+    // a weekly target's next week starts them again by itself
+    await admin(`delete from games.member_target`);
+    await admin(`update games.target set starts_at = now() - interval '8 days', ends_at = now() - interval '1 day'`);
+    await admin(`update games.questions set reviewed_at = now() - interval '2 days' where question_id = $1`, [b.question_ids[1]]);
+    expect((await row()).rejected_week).toBe(0); // decided in the week before
+    await admin('delete from games.target');
+    await admin('delete from games.claims');
   });
 
   it('the leaderboard everyone on the team sees: who checked something in this round, most first, names only (owner, 26 December 2026)', async () => {

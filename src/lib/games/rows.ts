@@ -90,7 +90,9 @@ export interface Batch { id: string; at: string }
 export interface ReviewerDetails { board: string; grade: number; subjects: string[] }
 /** What Get questions gives back: the batches just given, all the batches the person holds, and (when there is nothing for them and they
  * hold nothing) the name of another board that has batches for them. */
-export interface ClaimResult { claimed: string[]; holding: string[]; nextBoard: string | null }
+export interface ClaimResult { claimed: string[]; holding: string[]; nextBoard: string | null;
+  /** The person's most batches a day, set when that is why nothing was given. */
+  dayLimit?: number | null }
 /** A question in the bank. `id` is its question ID, such as CBSE10SCI01T02Q003 (chapter, topic 02, question 003). */
 export interface BankQuestion extends Row { id: string; batch: string; status: Status; note: string; reviewedAt: string | null;
   /** Changed on Approve questions before it was decided (Edit); how it was is kept in the database. */
@@ -137,13 +139,18 @@ export type TargetUnit = 'batches' | 'questions';
 export type TargetPeriod = 'week' | 'month' | 'date';
 export interface Target {
   unit: TargetUnit; amount: number; period: TargetPeriod; startsAt: string; endsAt: string; setBy: string | null; mine: number | null;
-  people: { email: string; name: string | null; role: GamesRole; done: number }[] | null;
+  /** The most batches a day (null: no limit): a member's own, or for HoDs and admins the team's. */
+  maxBatches?: number | null;
+  /** `amount`: this person's own number (the team's unless `ownAmount`); `ownMax`: their own most batches a day, if set. */
+  people: { email: string; name: string | null; role: GamesRole; done: number; amount?: number; ownAmount?: number | null; ownMax?: number | null }[] | null;
 }
 /** The leaderboard (games.leaderboard()): who has checked something in this round of the target, each with the batches and the
  * questions they checked then, most questions first; with no target (`amount` null) everyone's of the last 7 days.
  * Names only; `me` is the reader's own line. */
-export interface Leaderboard { unit: TargetUnit; amount: number | null; startsAt: string; endsAt: string | null; people: { name: string; batches: number; questions: number; me: boolean }[] }
-export interface TeamActivity { email: string; name: string | null; role: GamesRole; moderator: boolean; approvedWeek: number; rejectedWeek: number; approvedAll: number; rejectedAll: number }
+export interface Leaderboard { unit: TargetUnit; amount: number | null; startsAt: string; endsAt: string | null; people: { name: string; batches: number; questions: number; me: boolean; /** Their own number, where it differs from the team's. */ amount?: number | null }[] }
+export interface TeamActivity { email: string; name: string | null; role: GamesRole; moderator: boolean; approvedWeek: number; rejectedWeek: number; approvedAll: number; rejectedAll: number;
+  /** With a target: when `approvedWeek` and `rejectedWeek` count from (its last reset or round); absent, they are the last 7 days. */
+  since?: string | null }
 export interface Person { email: string; name: string | null; role: GamesRole; moderator: boolean; added_at: string; last_seen_at: string | null }
 
 // ---------------------------------------------------------------- the fixed list of chapters and topics

@@ -9,7 +9,7 @@ test('admins see the numbers and the controls; HoDs see only the numbers; member
   const nav = page.getByRole('navigation', { name: 'Games team' });
   await expect(page.getByRole('heading', { name: 'What each person has decided' })).toBeVisible();
   const table = page.getByRole('table', { name: 'Questions each person has approved and rejected' });
-  await expect(table.getByRole('columnheader', { name: 'Last 7 days' })).toBeVisible();
+  await expect(table.getByRole('columnheader', { name: 'Since reset' })).toBeVisible(); // the dummy team has a target
   await expect(table.getByRole('columnheader', { name: 'All time' })).toBeVisible();
   await expect(table.getByRole('row').filter({ hasText: 'Vikram Singh' })).toContainText(/\d/); // someone who has decided questions
   await expect(page.getByRole('heading', { name: 'Add someone' })).toBeVisible();
@@ -155,4 +155,55 @@ test('the leaderboard opens from "x/6 batches completed": most questions first, 
   await page.getByRole('button', { name: /^Leaderboard/ }).click();
   await expect(board.locator('[data-podium="1"]')).toContainText('Rohan Mehta');
   await expect(board.getByTestId('board-me')).toHaveCount(0);
+});
+
+test('the most batches a day for the team, and one member’s own target, daily most and reset', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, '/games/team');
+  const box = page.getByRole('region', { name: 'Set target for team' });
+  await box.getByRole('button', { name: 'Change target' }).click();
+  const form = page.getByRole('dialog', { name: 'Change the team’s target' });
+  await expect(form.getByLabel('Most batches a day')).toHaveAttribute('placeholder', 'No limit');
+  await form.getByLabel('Most batches a day').fill('3');
+  await form.getByRole('button', { name: 'Save target' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(box.getByTestId('target-now')).toContainText('At most 3 batches a day');
+
+  const row = box.getByRole('listitem').filter({ hasText: 'Meera Iyer' });
+  await box.getByRole('button', { name: 'Options for Meera Iyer' }).click();
+  const hers = page.getByRole('dialog', { name: 'Meera Iyer' });
+  await hers.getByLabel('Their target (batches)').fill('10');
+  await hers.getByLabel('Most batches a day').fill('2');
+  await hers.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(hers).toHaveCount(0);
+  await expect(row).toContainText('At most 2 a day');
+  await expect(row).toContainText('7 of 10 batches');
+
+  await box.getByRole('button', { name: 'Options for Meera Iyer' }).click();
+  await hers.getByRole('button', { name: 'Reset their progress' }).click();
+  await hers.getByRole('group', { name: 'Start Meera Iyer again from 0?' }).getByRole('button', { name: 'Yes, reset' }).click();
+  await expect(hers).toHaveCount(0);
+  await expect(row).toContainText('0 of 10 batches');
+  // the table's "Since reset" starts again with it, "All time" stays
+  const counts = page.getByRole('table').getByRole('row').filter({ hasText: 'Meera Iyer' }).getByRole('cell');
+  await expect(counts.nth(0)).toHaveText('0');
+  await expect(counts.nth(2)).not.toHaveText('0');
+  // only hers: the others keep their counts
+  await expect(box.getByRole('listitem').filter({ hasText: 'Rohan Mehta' })).toContainText('14 of 6 batches');
+
+  // blank is no limit again
+  await box.getByRole('button', { name: 'Change target' }).click();
+  await form.getByLabel('Most batches a day').fill('');
+  await form.getByRole('button', { name: 'Save target' }).click();
+  await expect(box.getByTestId('target-now')).not.toContainText('batches a day');
+});
+
+test('a message that fades away takes its space with it', async ({ page }) => {
+  await open(page, '/games/team');
+  const box = page.getByRole('region', { name: 'Set target for team' });
+  await box.getByRole('button', { name: 'Change target' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save target' }).click();
+  const message = box.locator('[data-fade-away]');
+  await expect(message).toHaveAttribute('data-fade-away', 'fading', { timeout: 10_000 });
+  await expect(message).toHaveCount(0);
 });

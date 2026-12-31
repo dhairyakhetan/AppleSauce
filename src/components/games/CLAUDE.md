@@ -21,19 +21,18 @@ to, so anything changed there stays changed.
 
 ## SQL the live database still needs: ONE file, `supabase/games/games_pending.sql` (owner, 11 December 2026)
 
-**Run by 25 December 2026 (owner):** the live database is now as `install.sql` was at AppleSauce 335f882 (kept as
-`archive/install_as_live_20261225.sql`); the file that was run (Edit, each chapter's question count in `catalog()`, the team's
-target) is `archive/games_pending_run_20261225.sql` (the 19 December one, Skip batch and Skip question, the from-memory flag and
-2 minute holds, is `archive/games_pending_run_20261219.sql`), and `games_pending.sql` started again from it. **Waiting to be run:**
-every rejected question for admins (`games.all_rejected`, 25 December 2026) and the waiting questions for merging dropped files
-(`games.waiting_questions`, 26 December 2026), `set_target` allowing a start up to 2 days ago, and the leaderboard (`games.leaderboard`) (26 December 2026). It is ONE short file with no comments (owner, 19 December 2026: the shorter version became `games_pending.sql` and the long one with comments was dropped; no `games_pending_short.sql`): one line at the top says what is in it, then `begin;` ... `commit;` and the check rows. **Every new database change goes into
-`games_pending.sql`** (added to its one-line summary at the top, and its own rows in the check), never into a separate
-paste file, and the file is sent to the owner after every change to it. It stays one transaction, safe to run twice, games schema only, no
-row changed, with "The check" after `commit;` (every row ok). `database.test.ts` ("games_pending.sql takes the live database...") installs
-the "as live" copy, runs the file twice and requires every check row to say ok and every games function, word for word, every column and
-every grant to equal a fresh `install.sql`: so a change to `install.sql` that is not also in the pending file fails it. Once the owner says it
-has been run, archive it as `archive/games_pending_run_<date>.sql`, start it again empty, and save that day's `install.sql` as
-`archive/install_as_live_<date>.sql` and point the test at it. The older separate files are in `supabase/games/archive/` (do not run them).
+**`supabase/games/LIVE.md` says what the live database holds, when SQL was last run and when the last merge into
+`kushalsethia/Shikshaq` was: read it first and keep it up to date.** `live.sql` is the database as last run (25 December 2026).
+**Waiting to be run:** every rejected question for admins (`games.all_rejected`), the waiting questions for merging dropped files
+(`games.waiting_questions`), `set_target` allowing a start up to 2 days ago, the leaderboard (`games.leaderboard`), the daily
+limit, members' own settings and the decided counts since the target's last reset. It is ONE short file with no comments (owner,
+19 December 2026): one line at the top says what is in it, then `begin;` ... `commit;` and one "games_pending: ok" row. **Every
+new database change goes into `games_pending.sql`** (added to its one-line summary at the top), never into a separate paste
+file, and the file is sent to the owner after every change to it. **Safety (28 December 2026):** it stops at once if this is not
+the games database it expects, gives up after 5 seconds rather than wait on a lock, and checks who can call and read what
+INSIDE the transaction, so a failed check keeps nothing. `database.test.ts` installs `live.sql`, runs the file twice and
+requires every games function (comments aside), column, constraint and grant to equal a fresh `install.sql`, the rows to be
+untouched and nothing outside `games` to change. Older SQL files were deleted on 28 December 2026 (owner); git history has them.
 
 ## The games team (`/games`)
 
@@ -172,10 +171,13 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   in), so nothing closes and opens again in between. Each batch has Copy batch (its
   questions as text, any size: a browser can't put a file on the clipboard).
 - **Unused topics are replaced quietly (2 December 2026):** when a question's topic is not one its chapter has, and the chapter's topics have no questions (of any status), those topics are deleted and the topics the file brings take their place, with no error (`submit_batch` does it and notes it in the list's log; `catalog()` now gives each topic's `questions` count; `checkList` in `catalog.ts` and the dummy `onTheList` do the same, treating the chapter as one that takes topics of its own). Topics that do have questions stay, and a chapter that was replaced is no longer held to the list (`from_list` false). Without the count (an old database) it is as strict as before. **Dummy mode:** the made-up starting questions (`demo`) never hold a topic, so the made-up topics sitting on real chapters ("Polygons", "Mountains"...) are always replaced by a file's own; only questions someone sends in the dummy session hold topics. A file with no topic under such a chapter is fine too.
+- **Since reset (28 December 2026, owner):** with a target, the table's first two columns count the target's round, as the
+  bars do (from the last reset, a member's own included, or the week or month it is in; a date target up to its end) and are
+  headed "Since reset"; with none they are the last 7 days as before. `team_activity()` gives each row `since`; in
+  `games_pending.sql`.
 - **Team page numbers (2 December 2026):** `/games/team` is open to HoDs as well as admins. Everyone who opens it sees "What each person has decided": per person (members first, then HoDs, then admins; the moderator is left out), questions approved and rejected in the last 7 days and all time (`games.team_activity()`, HoDs and admins only; it counts what they hold now, so a question moved back to waiting stops counting). Only admins also get Add someone and the role and remove controls (`Team` takes `canManage`). Tests: the end of `database.test.ts`, `games-fake-api.test.ts`, `e2e/games/team.e2e.ts`.
 - **Rejected (2 December 2026):** the tab and every button that said "Sent back" / "Send back" now say **Rejected** / **Reject** (Reject all, Reject N). There is NO "questions sent back to you" for the writer: no panel, no notification, no "See why", no `my_sent_back` / `mark_sent_back_seen`, no unseen count on Write questions. A rejected question just sits in the Rejected tab with its reason (the reason is still required); sending the same question again sends it as new; `hod_set_status` still keeps a rejected question rejected while an identical one waits or is approved (the unique index would otherwise refuse it).
-- **Get questions** (Approve questions, 1 December 2026; `GetQuestions.tsx`, `lib/games/reviewer-details.ts`, `supabase/games/claims` in `install.sql`;
-  already-installed databases need `supabase/games/games_update.sql`, run once): copies the checker's "My details"
+- **Get questions** (Approve questions, 1 December 2026; `GetQuestions.tsx`, `lib/games/reviewer-details.ts`, `supabase/games/claims` in `install.sql`): copies the checker's "My details"
   and hand-out without the school and without an HoD handing out. **Get questions is the main event**: a big button in the middle of Approve questions. **Details** (a small button on the right of the
   tabs) opens "Your details" as a popup (`Dialog`: board, grade, subjects wanted first, optional); it also **opens by itself once**, the first
   time someone arrives with no details saved (`games.detailsAsked`), and pressing Get questions with none asks for them and goes on; they are kept
@@ -199,13 +201,13 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   Waiting shows only the person's own batches, oldest first, with no tag (the Reject buttons are red); `hod_set_status` refuses a batch held by someone else unless the caller is an admin. Taking someone off the team gives their held batches back at once.
   Stats: every claim is also in `games.claim_log`; admins read `select jsonb_pretty(games.claim_stats());` (batches and questions given,
   approved and rejected, per reviewer). Tests: the end of
-  `database.test.ts` (including the paste file on an older install), `games-fake-api.test.ts`, `reviewer-details.test.ts`, `e2e/games/getquestions.e2e.ts`.
-- **No fallback for a database without `games_update.sql` (removed 11 December 2026):** from 5 to 11 December the site carried a second
+  `database.test.ts`, `games-fake-api.test.ts`, `reviewer-details.test.ts`, `e2e/games/getquestions.e2e.ts`.
+- **No fallback for a database without the Get questions update (removed 11 December 2026):** from 5 to 11 December the site carried a second
   mode (`hasUpdate()`, `noUpdate`, `?dummy=1&legacy=1`, the older `hod_questions` and `hod_approved`) for a database that had not had
   the Get questions update. The live database has it (everything up to Shikshaq commit 5be81d8 was run), so the mode could never
   happen and was taken out: Approve questions always uses `my_waiting` and `my_decided`, members always have it, and `/games` always
   opens it. The one check left is `hasSkip()` for `games_pending.sql` (Skip batch, Skip question, the skipped list sent with Get
-  questions): `lib/games/api-skip.test.ts`. If Approve ever stops loading on a database with no `my_waiting`, run `games_update.sql`.
+  questions): `lib/games/api-skip.test.ts`.
 - **Skip batch (9 December 2026):** next to Copy batch on Approve questions, "Skip batch" (with a "Yes, skip it" / "Keep it" ask) lets a person
   give a batch back when they don't know its topic. `release_batch(p_batch)` deletes their hold on it (`can_approve` only; nothing else changes), the
   page drops it from Waiting, and the batch ids are kept only in the browser (`lib/games/skipped.ts`, `localStorage` `games.skippedBatches` =
@@ -412,6 +414,19 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   target (6 and 1,800 each, sharing a place), the rest part of the way, You (dummy) 97 questions behind Dev Malhotra, and Kabir, new, at 0. These
   are counts only (`pastDecisions`, `State.past`: never questions, so the tabs and Try the games are unchanged), in the target and in
   Team's table, with older batches from 8 days back for its "all time"; Reset progress clears them like any other. Tests: "The team's target" in `database.test.ts`, `target.test.ts`, the target test in `team.e2e.ts`.
+- **Most batches a day, and one member's own settings (28 December 2026, owner: "a max number of batches ... leaving it blank
+  for no limit", "NOT SESSION, MAKE IT DAY", and for one member: reset their progress, their own daily most):** the target popup
+  has "Most batches a day" (blank: none; `games.day_limit`, `set_day_limit`). Each member's row on Team has an options button
+  (`MemberTarget.tsx`): their own target number, their own most batches a day (blank: the team's; `set_member_target`) and Reset
+  their progress (`reset_member`: only their count starts again, nothing they decided is touched), all in `games.member_target`.
+  The database holds the limit, in `claim_batches`: members only (HoDs and admins have none), a day is midnight to midnight in
+  India, and what counts is the batches they have checked something of today (`today_batches`), so a skipped one they never
+  checked doesn't count. A batch started today and let go of comes back without taking room. At the limit Get questions returns
+  `day_limit` and Approve says "That's all for today". `target()` gives a member their own number (`amount`) and daily most
+  (`max_batches`), HoDs and admins the team's with each member's beside their name; the leaderboard's "to go" uses each one's
+  own number. Remove target clears the limit and everyone's own settings. Until `games_pending.sql` is run none of it shows
+  (`hasLimits`). Tests: "a member's most batches a day..." in `database.test.ts`, `games-fake-api.test.ts`, the last test of
+  `team.e2e.ts`.
 - **The leaderboard (26 December 2026, owner: "a leaderboard everyone sees, when we click x/6 batches completed, of the people
   who have started checking since the reset; it tracks batches and questions"):** on Approve the "2/6 batches completed" chip
   beside Details is a button (a trophy before it, `MyProgress` with `api`) that opens a popup (`LeaderboardBody` in `TargetBar.tsx`,
@@ -472,7 +487,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   with a hairline (it looked disabled), and a disabled `btn('brand')` is grey, not pale orange.
 - **Messages in cards go by themselves (20 December 2026, owner: "the green popups that come in cards should fade out"):**
   `FadeAway` in `shared.tsx` holds a message 6 seconds (8 for Sent N questions and a finished game, 10 for "Your batches went
-  back"; longer while the pointer is on it), then it fades while what is below slides up, and is gone. It takes the gap of the row or column it sits in away with it as it closes (a negative margin the size of the gap, 20 December 2026, owner: "the cards fading shouldn't leave the gap"), so nothing jumps when it is removed. Used by Team's and the
+  back"; longer while the pointer is on it, but only before it starts to fade: once fading it always finishes. Until 28 December 2026 it never did: the change to fading cancelled its own later timers and left an invisible box holding its space), then it fades while what is below slides up, and is gone. It takes the gap of the row or column it sits in away with it as it closes (a negative margin the size of the gap, 20 December 2026, owner: "the cards fading shouldn't leave the gap"), so nothing jumps when it is removed. Used by Team's and the
   target's notes, Approve's notes, Write's "Sent N questions" (the Start a new batch button stays) and a game's finished card
   (New puzzle stays by the game tabs). Errors (red) stay until they are fixed.
 - **Browser tests:** `npm run e2e` (Playwright, `playwright.config.ts`, files in `e2e/games/*.e2e.ts`) starts the dev
@@ -567,9 +582,8 @@ ones on the device, with no AI. Brought in from the games site (`main` of
 - **Holds: 5 minutes on the page, 2 minutes closed (11 December 2026):** the page renews every 45 seconds while it is open (hidden
   tabs included; `BEAT_MS`), and gives the batches back itself after 5 minutes with no click, key, scroll or touch (`IDLE_MS`), saying
   "Your batches went back". Closing or reloading no longer gives them back at once: the database lets a hold go 2 minutes after the
-  last renewal, so a reload keeps them. That was run on 19 December 2026 (`archive/games_pending_run_20261219.sql`: `my_waiting`,
-  `claim_batches` and `claims_keepalive` with "15 minutes" changed to "2 minutes"), and `install.sql`, `games_update.sql` and
-  `archive/install_as_live_20261219.sql` all say 2 minutes. Tests: `database.test.ts` (the lease test, at 2 minutes),
+  last renewal, so a reload keeps them. That was run on 19 December 2026 (`my_waiting`,
+  `claim_batches` and `claims_keepalive` with "15 minutes" changed to "2 minutes"), and `install.sql` and `live.sql` both say 2 minutes. Tests: `database.test.ts` (the lease test, at 2 minutes),
   `games-fake-api.test.ts`, `getquestions.e2e.ts` ("5 minutes").
 - **Edit a waiting question (19 December 2026, owner):** on Approve questions each waiting question has a small "Edit" (`aria-label` "Edit
   question") after Skip. It opens the question's Q, A, Also, Fill and Wrong lines in a box (`EditQuestion.tsx`; Level and Source can't be

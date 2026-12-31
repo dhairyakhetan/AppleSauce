@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CalendarDays, Clock, Minus, Plus, RotateCcw, Target as TargetIcon, Trash2, Users } from 'lucide-react';
+import { CalendarDays, Clock, Layers, Minus, Plus, RotateCcw, SlidersHorizontal, Target as TargetIcon, Trash2, Users } from 'lucide-react';
 import type { GamesApi } from '@/lib/games/api';
 import { type Target, type TargetPeriod, type TargetUnit } from '@/lib/games/rows';
 import { amountOf, dayOf, endFor, endOfDay, indiaDayOf, longDay, shortDay, timeLeft } from '@/lib/games/target';
@@ -10,13 +10,15 @@ import { btn, CARD, FIELD, useLatch } from './helpers';
 import { FadeAway, Morph, SlidingPill } from './shared';
 import { Picker } from './Picker';
 import { TargetBar } from './TargetBar';
+import { MemberTarget, typedNumber } from './MemberTarget';
 
 /* "Set target for team" on the Team page (19 December 2026, owner): HoDs and admins give every person on the team the same
    target, a number of batches or questions, ending in 7 days, a month or on a day they type. The page shows the target now
    and how far each person is; the "Set target" button opens a popup with the form (20 December 2026, owner). Saving keeps
    everyone's count, whatever the number becomes (a count past the target shows as "8 of 6 batches"); Reset progress starts
    everyone again from 0 now (the weekly reset); Remove target takes it away. Both ask first, in the popup. The database
-   (games.set_target) checks all of it. */
+   (games.set_target) checks all of it. Since 28 December 2026 (owner): the popup also has "Most batches a day" for every member
+   (blank: no limit), and each member's row opens their own settings (MemberTarget.tsx). */
 
 const ENDS: { value: TargetPeriod; label: string }[] = [
   { value: 'week', label: 'Every week' },
@@ -43,11 +45,23 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
    * another of those days (its first moment, YYYY-MM-DD); 'keep' is an existing target's start when it is none of them. */
   const [startDay, setStartDay] = useState('today');
   const [busy, setBusy] = useState(false);
+  /** The most batches a day, as typed; blank is no limit. */
+  const [maxDay, setMaxDay] = useState('');
+  /** Whether the database has the daily limit and members' own settings (games_pending.sql). */
+  const [limits, setLimits] = useState(false);
+  /** The member whose own settings are open. */
+  const [member, setMember] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [asking, setAsking] = useState<Asking>(null);
   // the popup keeps the target it opened with while it closes (a removed one stays named until it is gone)
   const had = useLatch(open ? { t: target } : null)?.t ?? target;
+
+  useEffect(() => {
+    let live = true;
+    void api.hasLimits().then((x) => { if (live) setLimits(x); });
+    return () => { live = false; };
+  }, [api]);
 
   // each opening starts from the target as it is now
   useEffect(() => {
@@ -56,6 +70,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
     setAmount(String(target?.amount ?? 6));
     setPeriod(target?.period ?? 'week');
     setDate(target?.period === 'date' ? indiaDayOf(target.endsAt) : '');
+    setMaxDay(String(target?.maxBatches ?? ''));
     setStartDay(target ? (near.includes(dayOf(target.startsAt)) ? (dayOf(target.startsAt) === near[2] ? 'today' : dayOf(target.startsAt)) : 'keep') : 'today');
     setError('');
     setAsking(null);
@@ -69,10 +84,13 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
     if (!Number.isInteger(n) || n < 1 || n > 10_000) { setError('Type a number from 1 to 10000.'); return; }
     const ends = period === 'date' ? endOfDay(date) : null;
     if (period === 'date' && !ends) { setError('Type the date the target ends.'); return; }
+    const max = typedNumber(maxDay, 1000);
+    if (Number.isNaN(max)) { setError('Batches a day is a number from 1 to 1000, or blank for no limit.'); return; }
     setBusy(true);
     try {
       const t = await api.setTarget(unit, n, period, ends, reset || !target, startIso);
       onChange(t);
+      if (limits && max !== (t.maxBatches ?? null)) onChange(await api.setDayLimit(max));
       setNote(reset ? `Everyone starts again from 0: ${amountOf(t.amount, t.unit)} each member by ${shortDay(t.endsAt, t.period === 'date')}.` : `Target set: ${amountOf(t.amount, t.unit)} each member by ${shortDay(t.endsAt, t.period === 'date')}.`);
       setOpen(false);
     } catch (e) {
@@ -116,7 +134,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
   const resetEnd = endFor(period, startIso ?? Date.now(), date);
   const passed = !!savedEnd && new Date(savedEnd).getTime() <= Date.now();
 
-  const reachedCount = target?.people?.filter((p) => p.done >= target.amount).length ?? 0;
+  const reachedCount = target?.people?.filter((p) => p.done >= (p.amount ?? target.amount)).length ?? 0;
   const members = target?.people?.length ?? 0;
   const chip = 'inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-[13px] text-foreground tabular-nums';
   const label = 'text-[13px] font-semibold text-warm-secondary';
@@ -147,6 +165,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
               <span className={chip}><CalendarDays aria-hidden className="size-3.5 text-warm-meta" />{shortDay(target.startsAt)} → {shortDay(target.endsAt, target.period === 'date')}</span>
               <span className="sr-only"> · ends {longDay(target.endsAt, target.period === 'date')} · </span>
               <span className={chip}><Clock aria-hidden className="size-3.5 text-warm-meta" />{timeLeft(target)}</span>
+              {!!target.maxBatches && !!target.people && <span className={chip}><Layers aria-hidden className="size-3.5 text-warm-meta" />At most {amountOf(target.maxBatches, 'batches')} a day</span>}
               {members > 0 && <span className={chip}><Users aria-hidden className="size-3.5 text-warm-meta" />{reachedCount} of {members} {members === 1 ? 'member' : 'members'} there</span>}
               {target.setBy && <span className="text-[13px] text-warm-meta"> · set by {target.setBy}</span>}
             </p>
@@ -161,16 +180,29 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
       {target?.people && target.people.length > 0 && (
         <ul className="-mx-1 flex flex-col divide-y divide-border border-t border-border" aria-label="How far each person is">
           {target.people.map((p) => (
-            <li key={p.email} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-1 py-3 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
-              <p className="min-w-0 truncate text-[14px] font-semibold text-foreground">{p.name ?? p.email}</p>
-              <TargetBar done={p.done} amount={target.amount} unit={target.unit} className="col-span-2 sm:col-span-1" />
+            <li key={p.email} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-1 py-2 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto]">
+              <div className="flex min-w-0 flex-col">
+                <p className="truncate text-[14px] font-semibold text-foreground">{p.name ?? p.email}</p>
+                {!!p.ownMax && <p className="text-[12px] text-warm-meta">At most {p.ownMax} a day</p>}
+              </div>
+              <TargetBar done={p.done} amount={p.amount ?? target.amount} unit={target.unit} className="order-last col-span-2 sm:order-none sm:col-span-1" />
+              {limits && (
+                <button type="button" aria-haspopup="dialog" aria-label={`Options for ${p.name ?? p.email}`} title="Their target, daily limit and reset"
+                  className="flex size-11 items-center justify-center rounded-full text-warm-secondary transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                  onClick={() => { setNote(''); setMember(p.email); }}>
+                  <SlidersHorizontal aria-hidden className="size-4" />
+                </button>
+              )}
             </li>
           ))}
         </ul>
       )}
 
+      <MemberTarget api={api} target={target} person={target?.people?.find((p) => p.email === member) ?? null}
+        onChange={onChange} onDone={setNote} onClose={() => setMember(null)} />
+
       <Dialog open={open} onOpenChange={(o) => { if (!busy) setOpen(o); }}>
-        <Popup className="max-w-lg gap-5 rounded-2xl bg-card">
+        <Popup className="max-h-[calc(100dvh-1.5rem)] max-w-lg gap-5 overflow-y-auto rounded-2xl bg-card">
           <div className="flex flex-col gap-1.5">
             <DialogTitle className="pr-8">{had ? 'Change the team’s target' : 'Set a target for the team'}</DialogTitle>
             <DialogDescription>The same for every member. HoDs and admins aren’t counted.</DialogDescription>
@@ -251,6 +283,15 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
             </div>
             </Morph>
 
+            {limits && (
+              <div className="flex flex-col gap-2">
+                <label htmlFor="target-max" className={label}>Most batches a day</label>
+                <input id="target-max" type="text" inputMode="numeric" placeholder="No limit" value={maxDay} aria-describedby="target-max-hint"
+                  onChange={(e) => { setMaxDay(e.target.value); setError(''); setAsking(null); }} className={cn(FIELD, 'h-11 w-full tabular-nums')} />
+                <p id="target-max-hint" className="text-[13px] text-warm-secondary">For each member, midnight to midnight. Leave blank for no limit.</p>
+              </div>
+            )}
+
             {error && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">{error}</p>}
 
             <Morph step={asking ?? 'form'}>
@@ -260,7 +301,7 @@ export function TeamTarget({ api, target, onChange }: { api: GamesApi; target: T
                     <p className="text-[15px] font-semibold text-foreground">{asking === 'remove' ? 'Remove the target?' : 'Start everyone again from 0?'}</p>
                     <p className="text-[14px] text-warm-secondary">
                       {asking === 'remove'
-                        ? 'Nobody will have a target until one is set again.'
+                        ? 'Nobody will have a target or a daily limit until one is set again.'
                         : `Everyone's count goes back to 0 now${resetEnd ? `, and the target ends ${longDay(resetEnd)}` : ''}.`}
                     </p>
                   </div>
