@@ -147,7 +147,7 @@ export function FilesPanel({ info, ignored, merging, refused, onGone, className,
               <p className="text-warm-prose">
                 {plural(a.chapters.length, 'chapter')}{a.onList ? ` of ${a.onList} on the list` : ''}
                 {a.chapterIds.length > 0 && <>: <span className="tabular-nums">{shortIds(a.chapterIds)}</span></>}
-                {' · '}{plural(a.questions, 'question')}{a.repeats ? `, ${a.repeats} written twice left out` : ''}{ignored[i] - a.repeats > 0 ? `, ${ignored[i] - a.repeats} already on the site` : ''}{a.fromMemory > 0 && <span className="text-brand-deep">{`, ${a.fromMemory} from memory, not the book`}</span>}
+                {' · '}{plural(a.questions, 'question')}{a.repeats ? `, ${a.repeats} written twice left out` : ''}{ignored[i] - a.repeats > 0 ? `, ${ignored[i] - a.repeats} already on the site` : ''}{a.fromMemory > 0 && <span className="text-brand-deep">{`, ${a.fromMemory} need human review`}</span>}
               </p>
               <p className={cn('text-[13px]', a.errors ? 'text-destructive' : a.notes ? 'text-brand-deep' : 'text-success-subtle-text')}>
                 {a.errors || a.notes

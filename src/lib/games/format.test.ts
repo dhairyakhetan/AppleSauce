@@ -880,9 +880,9 @@ describe('--force', () => {
 });
 
 describe('Source: memory', () => {
-  it('a question made from memory gets a "Please check" note; one from the book does not', () => {
+  it('a question with Source: memory gets a "Needs human review" note; one without does not', () => {
     const base = { question: 'Battle of 1757', answer: 'Plassey', also: [], fill: null, wrong_options: ['Buxar', 'Panipat', 'Haldighati'] };
-    expect(doubts({ ...base, fromMemory: true })).toEqual(['This question was made from memory, not from the book. Check the question and the answer against the book.']);
+    expect(doubts({ ...base, fromMemory: true })).toEqual(['The AI that wrote this question asks for a person to check it. Check the question and the answer against the book.']);
     expect(doubts(base)).toEqual([]);
   });
 

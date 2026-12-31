@@ -5,7 +5,7 @@ description: Writes revision questions for Shikshaq's games (crossword, word sea
 
 # Shikshaq games questions: the skill
 
-Last updated 25 December 2026 (version 2.1). Lives at https://www.shikshaq.in/games/instructions.md
+Last updated 31 December 2026 (version 2.2). Lives at https://www.shikshaq.in/games/instructions.md
 
 This is a complete skill for any AI assistant (ChatGPT, Gemini, Claude or another): how the site works, how its checker flags questions, how to write questions, where facts may come from, how to save the files, and full examples. A teacher or the site's owner either sent you this link or pasted this text, and their request follows it. "The person" below means whoever asked.
 
@@ -142,7 +142,7 @@ Follow every one of these rules. The page checks most of them and turns away a q
 - **Fill** (required). The same fact as one sentence with exactly one `___` standing for the whole answer. At least 3 other words around the ___, and at most 300 characters. Read it with the answer in the gap: it must read correctly, and the words next to the ___ must not come again in the answer ("becomes ___" takes "One-fourth", never "Becomes one-fourth"). It must not contain the whole answer or any whole Also answer.
 - **Wrong** (required). 3 to 5 wrong options on one line, separated by `;` (never commas), each at most 6 words, the same kind as the answer: a number answer gets number options, a word answer gets no bare numbers. Never the answer, an Also answer, a repeat, or "All of the above", "None of these", "Both A and B" (options are shuffled). Read each option against the exact wording of the question: if it could be argued to be right, even partly, replace it. Part A shows good ones.
 - **Level** (required). easy, medium or hard: easy is recall, medium is understanding, hard is applying, comparing, predicting or linking ideas. The level measures the thinking needed, not how obscure the fact is: a hard-to-remember date is not a hard question. Judge it for a student of that class: the same question can be easy in class 10 and hard in class 6.
-- **Source** (optional, one line). `Source: memory` says that you wrote this question from your own knowledge, not from the official book or the notes you were given. Put it on every such question, and on no other: the approver sees a "From memory, not the book: check the facts" mark on it and checks its facts harder. Leave the line out for a question that comes from the book or the notes. The only word it takes is `memory`.
+- **Source** (optional, one line). `Source: memory` flags the question for a person to check. Put it on every question you wrote from your own knowledge, not from the official book or the notes you were given, and on any other question you are not sure of: the approver sees a "Needs human review" mark on it and checks its facts harder. Leave the line out for a question that comes from the book or the notes. The only word it takes is `memory`.
 - **True/False** (at most 1 in 5). A True/False question is different: it has only Q, A and Level. Q is a statement, `A: True` or `A: False` with nothing after the word. Use it to test a real concept or a common misconception ("Heat flows from a colder body to a hotter one" → False), never an obvious statement ("The Sun is a star") or one that is only sometimes true.
 - **No repeats.** The same question twice in a chapter is rejected, even with a different ending ("?" or ".").
 

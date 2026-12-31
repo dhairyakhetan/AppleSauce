@@ -742,8 +742,9 @@ const capital = (s: string): boolean | null => {
   return c === c.toLowerCase() ? (c === c.toUpperCase() ? null : false) : true;
 };
 
-/** The note on a question made from memory: the most important one, so the page draws it apart, in its own colour (RowsTable). */
-export const MEMORY_NOTE = 'This question was made from memory, not from the book. Check the question and the answer against the book.';
+/** The note on a question with `Source: memory`, shown as "Needs human review" (owner, 31 December 2026: the AI uses the flag for any
+ * question a person should check): the most important note, so the page draws it apart, in its own colour (RowsTable). */
+export const MEMORY_NOTE = 'The AI that wrote this question asks for a person to check it. Check the question and the answer against the book.';
 
 export function doubts(
   r: Pick<Row, 'question' | 'answer' | 'also' | 'fill' | 'wrong_options'> & Partial<Pick<Row, 'chapter_id' | 'chapter' | 'topic_no' | 'fromMemory'>>,

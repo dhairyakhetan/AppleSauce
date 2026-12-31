@@ -218,7 +218,9 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   `blockOf` writes it back; `toRecord` sends `from_memory: true` only when set; `games.questions.from_memory`, filled by `submit_batch`). Since 11 December 2026
   it is a real note (`MEMORY_NOTE` from `doubts`), so a batch with one counts as flagged (Approve all asks first, the flagged box shows
   it, Write questions sends it "with a note"); being the most important note it is drawn first and apart, orange ("Made from memory:",
-  `bg-brand-subtle`, `RowsTable`), the others staying blue under "Please check". The files panel counts them. The skill and the
+  `bg-brand-subtle`, `RowsTable`), the others staying blue under "Please check". The files panel counts them. **Since 31 December 2026 it
+  reads "Needs human review"** (owner: the AI uses `Source: memory` for any question a person should check, from memory or unsure;
+  no new flag, no database change; files panel "N need human review"). The skill and the
   kit's master prompt tell the AI to use it only when the owner's prompt allows its own memory. Without the SQL column the flag is simply not stored.
 - **Try the games** (`TryGames.tsx`, `Revise.tsx` full size): the same Board, Class, Subject and Chapter dropdowns as Write
   questions (`Picker`), listing only chapters with enough approved questions for at least one game (`playable`), highest
@@ -531,7 +533,7 @@ ones on the device, with no AI. Brought in from the games site (`main` of
 - **Dummy questions never run out (11 December 2026, dummy mode ONLY):** `createFakeGamesApi(..., endless)` is true only in
   `GamesDummy.tsx` (the tests keep the real rules). When the person's own board has nothing real left, Get questions makes "Dummy
   questions" batches (`DUMMY_BLOCKS` in `games-fake-api.ts`, 15 short questions such as "Dummy: unit differs", each tripping one
-  note, the two "same answer" ones together, and "Dummy: made from memory" with its orange note) in their board, class and subjects (in turn): without end for Class 9 and
+  note, the two "same answer" ones together, and "Dummy: made from memory" with its orange "Needs human review" note) in their board, class and subjects (in turn): without end for Class 9 and
   below, and four PER BOARD from Class 10 (`DUMMY_HIGH_MAX`), so the "No more" popup can be seen. A board taken with Go to gets its
   own four too, and once nothing real is left the popup offers a board for the class that still has some (CBSE, and ICSE up to
   Class 10 or ISC from Class 11), so Go to keeps working until every one is done, then "Try again later". (Before 11 December the

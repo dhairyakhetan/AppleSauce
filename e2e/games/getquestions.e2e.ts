@@ -77,7 +77,7 @@ test('the first time: the Details popup opens by itself, nothing is given until 
   await expect(batches(page)).toHaveCount(3);
   await expect(batches(page).first()).toContainText('Dummy questions');
   await expect(batches(page).first().getByText('Please check:')).toHaveCount(14);
-  await expect(batches(page).first().getByText('Made from memory:')).toHaveCount(1);
+  await expect(batches(page).first().getByText('Needs human review:')).toHaveCount(1);
   // Return all, in the strip at the top, gives every batch back at once with no question asked; they can come back
   await page.getByRole('button', { name: 'Return all' }).click();
   await expect(batches(page)).toHaveCount(0);

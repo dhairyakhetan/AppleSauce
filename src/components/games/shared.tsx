@@ -137,9 +137,9 @@ export function RowsTable<R extends Row>({ rows, keyOf = (_r, i) => i, extra, si
           </p>
         )}
         {unsure.includes(MEMORY_NOTE) && (
-          // made from memory: the most important note, in its own colour and first
+          // needs human review (Source: memory): the most important note, in its own colour and first
           <div className="col-span-full ml-9 flex items-start gap-1 rounded-lg bg-brand-subtle py-1 pl-2 pr-1 text-[12px] text-foreground ring-1 ring-brand/40 sm:col-start-2 sm:ml-0">
-            <p className="min-w-0 flex-1 py-0.5"><b className="text-brand-deep">Made from memory:</b> {MEMORY_NOTE}</p>
+            <p className="min-w-0 flex-1 py-0.5"><b className="text-brand-deep">Needs human review:</b> {MEMORY_NOTE}</p>
             {onClearDoubts && unsure.length === 1 && clear}
           </div>
         )}
