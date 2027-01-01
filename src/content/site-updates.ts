@@ -3,6 +3,23 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-189",
+    pr: 189,
+    date: "2027-01-01",
+    title: "Clearer pictures and tables in papers",
+    summary: "Hundreds of questions got the picture they were missing, and leftover scanning marks no longer appear in questions.",
+    area: "papers",
+    audience: "everyone",
+    features: [],
+    fixes: [
+      "More than 500 questions, mostly Maths for Classes III to IX, spoke of a picture that was not there. Now the printed picture is shown.",
+      "Some pictures showed only one piece of the drawing, or left out the four picture choices. Now the whole picture and its choices are shown.",
+      "A few questions gave away the printed answer letter. Now it is gone.",
+      "Questions printed inside a table used to start and end with leftover lines and numbers. Now only the question is shown, with its number and marks beside it.",
+      "The word [figure] used to appear in the middle of questions that already had their picture. Now it is left out.",
+    ],
+  },
+  {
     id: "pr-188",
     pr: 188,
     date: "2027-01-01",

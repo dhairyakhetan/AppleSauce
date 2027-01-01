@@ -193,7 +193,7 @@ describe('BankPaper keeps everything the sheet must not lose (source checks)', (
 
   it('renders every question word through MathText, never raw', () => {
     expect(page).toContain('<MathText');
-    expect(page).toContain('displayBodyWithoutDuplicateNumber(row.t, shownNumber)');
+    expect(page).toContain('displayBodyWithoutDuplicateNumber(displayQuestionText(row.t, show), shownNumber)');
     expect(page).not.toMatch(/dangerouslySetInnerHTML/);
   });
 

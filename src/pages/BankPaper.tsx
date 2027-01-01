@@ -21,6 +21,7 @@ import { paperTeacherPath } from '@/lib/paper-teacher-path';
 import { countNoun } from '@/lib/count-noun';
 import { readPaperBackFrom } from '@/lib/paper-back';
 import { figureBox } from '@/lib/figure-box';
+import { displayOptions, displayQuestionText } from '@/lib/question-display';
 import { bankSubjectToSite } from '@/lib/subject-vocabulary';
 import { paperSourceName } from '@/lib/school-display';
 import { NOT_FOUND_TITLE, NOT_FOUND_DESCRIPTION } from '@/lib/not-found-copy';
@@ -266,6 +267,10 @@ const QuestionCard = memo(function QuestionCard({
      repeat of the same number (owner: "the number lives in the number
      box only") without a second, possibly different, resolution. */
   const qLabel = label;
+  /* The scanner's "[figure]" notes and leftover table bars are not the paper's
+     words: not drawn here, kept in storage (src/lib/question-display.ts). */
+  const show = { hasPicture: Boolean(row.f), number: row.n, shown: shownNumber, marks: row.m };
+  const options = displayOptions(row.o, row.t, show);
   const reportName = reportOpen
     ? `Close report for question ${qLabel}`.trim()
     : `Report a problem with question ${qLabel}`.trim();
@@ -362,7 +367,7 @@ const QuestionCard = memo(function QuestionCard({
       )}
 
       <MathText
-        text={displayBodyWithoutDuplicateNumber(row.t, shownNumber)}
+        text={displayBodyWithoutDuplicateNumber(displayQuestionText(row.t, show), shownNumber)}
         className="text-[15px] leading-[1.6] text-foreground"
       />
 
@@ -377,7 +382,7 @@ const QuestionCard = memo(function QuestionCard({
           dot only to an option with no label of its own: presentation, not
           a claim about how the paper numbered its choices. Text renders
           verbatim through MathText, same as the question stem. */}
-      {row.o && row.o.length > 0 && <OptionList keyPrefix={row.i} options={row.o} />}
+      {options.length > 0 && <OptionList keyPrefix={row.i} options={options} />}
 
       {row.f && (
         <figure className="mt-2.5">

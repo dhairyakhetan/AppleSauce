@@ -9,6 +9,7 @@ import { deskLink, quietButton } from '@/components/hod/HodShared';
 import { actionToneClass } from '@/lib/checker-button-styles';
 import { alternativeRuns, formatPaperTime, marksShownInText, paperHeaderLines, partIndent, sectionHeadings, showIncompleteNote } from '@/lib/bank-paper-display';
 import { displayBodyWithoutDuplicateNumber } from '@/lib/checker-body';
+import { displayOptions, displayQuestionText } from '@/lib/question-display';
 import { paperSourceName } from '@/lib/school-display';
 import type { HodApi } from '@/lib/hod-api';
 import {
@@ -277,7 +278,9 @@ function SheetQuestion({
   }
 
   const unstaged = q.has_picture && !q.picture_staged && !q.figure_path;
-  const options = liveOptionTexts(q.options_raw);
+  // As the live page draws it: without the scanner's own notes and table bars (the edit box keeps the stored words).
+  const show = { hasPicture: Boolean(q.figure_path), number: q.display_number, marks: q.marks };
+  const options = displayOptions(liveOptionTexts(q.options_raw), q.body, show);
   const marks = q.marks !== null && !marksShownInText(q.marks, q.body) ? q.marks : null;
   return (
     <QuestionRow
@@ -431,7 +434,7 @@ function SheetQuestion({
         <QuestionMeta parts={[q.alternative_label]} />
         {q.instructions ? <MathText text={q.instructions} className="mb-1.5 text-[14px] italic leading-[1.55] text-warm-secondary" /> : null}
         {q.body.trim() ? (
-          <MathText text={displayBodyWithoutDuplicateNumber(q.body, q.display_number)} className="text-[15px] leading-[1.6] text-foreground" />
+          <MathText text={displayBodyWithoutDuplicateNumber(displayQuestionText(q.body, show), q.display_number)} className="text-[15px] leading-[1.6] text-foreground" />
         ) : (
           <p className="font-sans text-[14px] italic text-warm-label">This question has no words.</p>
         )}
