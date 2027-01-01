@@ -3,6 +3,20 @@ import type { SiteUpdate } from '../lib/site-updates';
 /* One entry per pull request merged to main, newest first. See CLAUDE.md, "Updates page". */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    id: "pr-188",
+    pr: 188,
+    date: "2027-01-01",
+    title: "Finished papers stay in your count",
+    summary: "A checker's number of finished papers no longer falls when a paper goes back to checking, and the newest papers are in the pages search engines read.",
+    area: "checker",
+    audience: "team",
+    features: [],
+    fixes: [
+      "A checker's total of finished papers used to fall when an HOD sent a finished paper back to checking. Now a paper you finished stays in your total, and checking it again does not count it twice.",
+      "The papers that went live since 29 December were missing from the pages search engines read. Now they are included.",
+    ],
+  },
+  {
     id: "pr-187",
     pr: 187,
     date: "2026-12-29",
