@@ -31,7 +31,7 @@ import { onSignOut } from '@/lib/sign-out-cleanup';
 import { markNotSaved, mayHaveLanded, verdictWasSaved } from '@/lib/checker-advance';
 import { checkerErrorAdvice } from '@/lib/checker-errors';
 import { CHECKER_REQUEST_TIMEOUT_MS, withTimeout } from '@/lib/checker-timeout';
-import type { VerdictAndNext } from '@/lib/checker-verdict-next';
+import type { ClearableField, VerdictAndNext } from '@/lib/checker-verdict-next';
 
 /** What the HOD reads when a checker asks for help with an empty box. It used to say "Not sure how to fix this", words the checker never wrote. */
 export const ASK_HELP_NO_REASON = 'No reason given';
@@ -43,7 +43,7 @@ export interface VerdictPayload {
   /** The version of the question the checker saw (pass and fix). */
   version?: number | null;
   /** Fix: the changes. `body` is null unless the words were edited. */
-  patch?: { body?: string | null; display_number?: string | null; marks?: number | null; options?: unknown[] };
+  patch?: { body?: string | null; display_number?: string | null; marks?: number | null; options?: unknown[]; clear?: ClearableField[] };
   printedTypo?: boolean;
   typoNote?: string | null;
   /** Ask the HOD: what to look at. */
@@ -153,7 +153,7 @@ export function isDefiniteRefusal(err: unknown): boolean {
   if (e.code === '42501' && text.trim() !== '' && !/^not authorized$/i.test(text.trim())) return true;
   return (
     e.code === '22023' ||
-    /typo corrections are not switched on|printed typo fix must change the words|has no words|empty question/i.test(text)
+    /typo corrections are not switched on|emptying a box is not switched on|printed typo fix must change the words|has no words|empty question/i.test(text)
   );
 }
 

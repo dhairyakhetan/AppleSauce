@@ -6,26 +6,27 @@ import { loadPausedSlugs, withoutPaused } from '@/lib/paused-teachers';
 import { loadSubmittedPapers, type SubmittedPaper } from '@/lib/submitted-papers';
 import { loadPaperIndex, hasYear } from '@/lib/question-bank';
 import { bankSubjectToSite } from '@/lib/subject-vocabulary';
-import { parsePaperQuery, paperQueryHasFacets, paperMatchesParsedQuery } from '@/lib/paper-query';
+import { parsePaperQuery, paperQueryHasFacets, paperMatchesParsedQuery, paperTextMatches } from '@/lib/paper-query';
 import { extractFiltersFromQuery } from '@/utils/searchKeywordExtractor';
-import type { searchByName as SearchByNameFn } from '@/utils/searchByName';
+import type * as SearchByName from '@/utils/searchByName';
 import { filterShikshaqRecords, fillFilterStateDefaults, hasTeacherFacets } from '@/lib/teacher-facet-match';
 import { displaySchool, isRealSchoolLabel, schoolSearchTerms } from '@/lib/school-display';
 
-/** The Shikshaqmine columns filterShikshaqRecords actually reads for the
- *  subject/class/board/area facets the overlay's chip row (and a typed
- *  query) can produce -- see TEACHER_FACET_KEYS in searchFacets.ts. Fees,
- *  class size, mode/place of teaching and experience are deliberately left
- *  out: none of those are a typed-search facet today, and pulling all
- *  fourteen Shikshaqmine columns Browse.tsx's own fetch needs would
- *  reintroduce the exact "heaviest speculative download" problem the idle
- *  preload above was written to avoid. */
+/** The Shikshaqmine columns filterShikshaqRecords reads for everything a
+ *  typed query can say: subject, class, board, area, and "online", "home
+ *  tuition", "solo" or "10 years". Without the last four the overlay said
+ *  "nothing matches" for "online tuition" while the list found teachers.
+ *  Fees are left out: no typed word is read as a fee. */
 interface TeacherShikshaqSlice {
   Subjects: string | null;
   'Classes Taught': string | null;
   'Classes Taught for Backend': string | null;
   'School Boards Catered': string | null;
   Area: string | null;
+  'Mode of Teaching': string | null;
+  'Place of Teaching': string | null;
+  'Class Size (Group/ Solo)': string | null;
+  'Years they started teaching': string | null;
 }
 
 export interface TeacherHit {
@@ -132,7 +133,7 @@ async function loadIndex(): Promise<void> {
   if (teachersData.length > 0) {
     const { data: shikRows, error: shikError } = await supabase
       .from('Shikshaqmine')
-      .select('Slug, Subjects, "Classes Taught", "Classes Taught for Backend", "School Boards Catered", Area')
+      .select('Slug, Subjects, "Classes Taught", "Classes Taught for Backend", "School Boards Catered", Area, "Mode of Teaching", "Place of Teaching", "Class Size (Group/ Solo)", "Years they started teaching"')
       .returns<Array<{ Slug: string | null } & TeacherShikshaqSlice>>();
     if (shikError && import.meta.env.DEV) {
       console.warn('Search index: teacher facet slice skipped:', shikError.message);
@@ -146,6 +147,10 @@ async function loadIndex(): Promise<void> {
           'Classes Taught for Backend': r['Classes Taught for Backend'],
           'School Boards Catered': r['School Boards Catered'],
           Area: r.Area,
+          'Mode of Teaching': r['Mode of Teaching'],
+          'Place of Teaching': r['Place of Teaching'],
+          'Class Size (Group/ Solo)': r['Class Size (Group/ Solo)'],
+          'Years they started teaching': r['Years they started teaching'],
         }]),
     );
   }
@@ -214,9 +219,9 @@ function loadFuseCtor(): Promise<typeof Fuse> {
    have re-introduced the exact same eager fuse.js dependency the dynamic
    import above just removed, just one hop further away. Loaded the same
    way, alongside Fuse's own constructor, and cached the same way. */
-let searchByNamePromise: Promise<typeof SearchByNameFn> | null = null;
-function loadSearchByName(): Promise<typeof SearchByNameFn> {
-  if (!searchByNamePromise) searchByNamePromise = import('@/utils/searchByName').then((m) => m.searchByName);
+let searchByNamePromise: Promise<typeof SearchByName> | null = null;
+function loadSearchByName(): Promise<typeof SearchByName> {
+  if (!searchByNamePromise) searchByNamePromise = import('@/utils/searchByName');
   return searchByNamePromise;
 }
 
@@ -239,12 +244,12 @@ export function useSearchIndex() {
   const papersFuse = useRef<Fuse<PaperHit> | null>(null);
   /** The list papersFuse was built from, so a list that grew since is noticed. */
   const builtFrom = useRef<PaperHit[] | null>(null);
-  const searchByNameRef = useRef<typeof SearchByNameFn | null>(null);
+  const searchByNameRef = useRef<typeof SearchByName | null>(null);
   const building = useRef(false);
 
   const buildFuseIndexes = useCallback(async () => {
-    const [FuseCtor, searchByNameFn] = await Promise.all([loadFuseCtor(), loadSearchByName()]);
-    searchByNameRef.current = searchByNameFn;
+    const [FuseCtor, byName] = await Promise.all([loadFuseCtor(), loadSearchByName()]);
+    searchByNameRef.current = byName;
     /* board/exam_type/year were not searchable at all, so "ICSE 2024" and
        "prelim" matched nothing however many such papers existed. */
     builtFrom.current = papersCache;
@@ -353,9 +358,12 @@ export function useSearchIndex() {
           const effectiveFilters = fillFilterStateDefaults(extracted);
           const records = cache.map((t, i) => ({ ...(t.shikshaq ?? {}), __idx: i }));
           const matchedIdx = new Set(filterShikshaqRecords(records, effectiveFilters).map((r) => r.__idx as number));
-          return cache.filter((_, i) => matchedIdx.has(i));
+          const matched = cache.filter((_, i) => matchedIdx.has(i));
+          // As on the list: a teacher with exactly the name typed comes first ("Sanskriti" is not "Sanskrit").
+          const named = searchByNameRef.current?.teachersNamed(cache, q) ?? [];
+          return named.length > 0 ? [...named, ...matched.filter((t) => !named.includes(t))] : matched;
         })()
-      : (searchByNameRef.current ?? (() => []))(teachersCache ?? [], q);
+      : (searchByNameRef.current?.searchByName(teachersCache ?? [], q) ?? []);
 
     /* Papers: try facets first ("12 math cbse" -> class 12 + Maths + CBSE,
        matched as three separate columns) before falling back to Fuse's plain
@@ -365,11 +373,16 @@ export function useSearchIndex() {
        a casual multi-facet query always scored 0 papers. See
        src/lib/paper-query.ts for why. A query with no recognisable facet at
        all (a school name, a typo) still goes through Fuse exactly as before,
-       so the fallback experience is unchanged. */
+       so the fallback experience is unchanged -- but only when no paper has
+       the words as typed, which is what the results page looks for: the count
+       here and the list after Enter are the same papers. */
     const parsedPaperQuery = parsePaperQuery(q);
+    const inWords = paperQueryHasFacets(parsedPaperQuery) ? [] : (papersCache ?? []).filter((p) => paperTextMatches(q, p));
     const paperResults = paperQueryHasFacets(parsedPaperQuery)
       ? (papersCache ?? []).filter((p) => paperMatchesParsedQuery(p, parsedPaperQuery))
-      : papersFuse.current.search(q).map((r) => r.item);
+      : inWords.length > 0
+        ? inWords
+        : papersFuse.current.search(q).map((r) => r.item);
 
     return {
       teachers: teacherResults.slice(0, RESULT_LIMIT),

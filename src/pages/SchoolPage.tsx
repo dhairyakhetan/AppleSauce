@@ -12,7 +12,9 @@ import { sanitizeForIlike } from '@/lib/ilike-sanitize';
 import { loadSubmittedPapersOrNone } from '@/lib/submitted-papers';
 import { reportLoadError } from '@/lib/load-error';
 import { countNoun } from '@/lib/count-noun';
-import { bankSubjectToSite } from '@/lib/subject-vocabulary';
+import { loadPausedSlugsOrNone } from '@/lib/paused-teachers';
+import { bankSubjectFacet, bankSubjectToSite } from '@/lib/subject-vocabulary';
+import { setSchoolParams } from '@/lib/school-params';
 import { numberToRoman, romanToNumber } from '@/utils/romanNumerals';
 import { getSubjectPalette } from '@/lib/subject-palette';
 import { usePageMeta } from '@/hooks/usePageMeta';
@@ -240,7 +242,8 @@ export default function SchoolPage() {
   }, [papers, paperCounts, boards, classes, years]);
 
   const subjects = useMemo(
-    () => [...new Set(papers.map((p) => p.subject).filter(Boolean))].sort(),
+    // The names the filters use: "English Literature" is found under English, on the papers page and among teachers.
+    () => [...new Set(papers.map((p) => bankSubjectFacet(p.subject)).filter(Boolean))].sort(),
     [papers],
   );
 
@@ -262,7 +265,8 @@ export default function SchoolPage() {
     enabled: papers.length > 0 && (boards.length > 0 || subjects.length > 0),
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
-      let q = (supabase.from('Shikshaqmine').select('"Slug","School Boards Catered","Subjects"') as any).limit(60);
+      // Above the number of teachers: at 60, the other ninety who take ICSE could never be considered.
+      let q = (supabase.from('Shikshaqmine').select('"Slug","School Boards Catered","Subjects"') as any).limit(1000);
       // boards/subjects come from bank_papers metadata, not request-time user
       // input, but escaped anyway for the same reason PaperResults.tsx's
       // sanitizeForIlike exists -- an unescaped value in an .or() filter
@@ -272,7 +276,7 @@ export default function SchoolPage() {
       } else {
         q = q.or(subjects.map((s) => `Subjects.ilike.%${sanitizeForIlike(s)}%`).join(','));
       }
-      const { data, error } = await q;
+      const [{ data, error }, paused] = await Promise.all([q, loadPausedSlugsOrNone()]);
       if (error || !data) {
         /* A failed read is not "no teachers": say so once, then draw no rail. */
         if (error) reportLoadError('school-teachers', error, { what: 'teachers for this school' });
@@ -280,7 +284,7 @@ export default function SchoolPage() {
       }
 
       const ranked = (data as any[])
-        .filter((row) => row.Slug)
+        .filter((row) => row.Slug && !paused.has(row.Slug))
         .map((row) => {
           const rowSubjects = String(row.Subjects || '').toLowerCase();
           const overlap = subjects.filter((s) => rowSubjects.includes(s.toLowerCase())).length;
@@ -337,6 +341,13 @@ export default function SchoolPage() {
   const crossSellHref = boards.length > 0
     ? `${BROWSE_PATH}?filter_boards=${encodeURIComponent(boards.join(','))}`
     : `${BROWSE_PATH}?filter_subjects=${encodeURIComponent(subjects.join(','))}`;
+
+  /** The papers of one subject from this school, under every spelling its papers carry. */
+  const subjectHere = (subject: string) => {
+    const params = new URLSearchParams({ filter_subjects: subject });
+    setSchoolParams(params, bankGroup?.raws.map((r) => r.raw) ?? []);
+    return `${PAST_PAPERS_PATH}/results?${params.toString()}`;
+  };
 
   /* The submitted-papers list can only come back empty, never fail, so the
      school's bank papers always render when the bank answered. A dead end only
@@ -603,7 +614,7 @@ export default function SchoolPage() {
                           return (
                             <Link
                               key={subject}
-                              to={`${PAST_PAPERS_PATH}/results?filter_subjects=${encodeURIComponent(subject)}`}
+                              to={subjectHere(subject)}
                               className="tap-44 flex h-10 flex-none items-center whitespace-nowrap rounded-full px-4 text-[14px] font-bold transition-transform duration-tap ease-tap hover:-translate-y-0.5 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                               style={{ backgroundColor: palette.tint, color: palette.text }}
                             >
@@ -674,7 +685,7 @@ export default function SchoolPage() {
                     Teachers who know this syllabus
                   </h2>
                   <p className="mt-2 max-w-prose text-[14px] leading-[1.55] text-warm-prose">
-                    Ranked by overlap with the boards and subjects on this page.
+                    {boards.length > 0 ? 'They teach the boards on this page.' : 'They teach the subjects on this page.'}
                   </p>
                   <Button asChild variant="primary" size={48} className="mt-4">
                     <Link to={crossSellHref}>

@@ -133,3 +133,37 @@ describe('paperMatchesParsedQuery', () => {
     expect(paperMatchesParsedQuery(paper, parsePaperQuery('zzqx'))).toBe(false);
   });
 });
+
+describe('papers a typed search used to miss', () => {
+  const paper = { title: 'Class X English Literature', school: 'Delhi Public School, Joka', subject: 'English Literature', class: 'X', board: 'ICSE', year: 2022 };
+  const finds = (q: string, p = paper) => paperMatchesParsedQuery(p, parsePaperQuery(q));
+
+  it('the parts of a subject are found under it, and by their own name', () => {
+    expect(finds('english')).toBe(true);
+    expect(finds('english literature')).toBe(true);
+    expect(finds('english language')).toBe(false);
+    expect(finds('history', { ...paper, title: 'Class XII History', subject: 'History' })).toBe(true);
+  });
+
+  it('a school with a comma in its name is found however it is typed', () => {
+    expect(finds('Delhi Public School, Joka')).toBe(true);
+    expect(finds('delhi public joka')).toBe(true);
+    expect(finds('delhi public school megacity')).toBe(false);
+  });
+
+  it('a school year means the year it began', () => {
+    expect(parsePaperQuery('2022-23 maths')).toMatchObject({ years: [2022], subjects: ['Maths'], freeText: '' });
+    expect(parsePaperQuery('2022-2023').years).toEqual([2022]);
+    expect(finds('2022-23')).toBe(true);
+    // Not a school year: two years, as typed.
+    expect(parsePaperQuery('2019-2022').years).toEqual([2019, 2022]);
+  });
+
+  it('ISC finds the Class 11 and 12 papers filed as ICSE, and only those', () => {
+    expect(paperBoardMatches('ISC', 'ICSE', 'XII')).toBe(true);
+    expect(paperBoardMatches('ISC', 'ICSE', 'XI')).toBe(true);
+    expect(paperBoardMatches('ISC', 'ICSE', 'X')).toBe(false);
+    expect(paperBoardMatches('CBSE', 'ICSE', 'XII')).toBe(false);
+  });
+});
+

@@ -67,7 +67,7 @@ export interface ApprovalsApi {
   list(): Promise<TeacherApplication[]>;
   /** The approve_teacher_application RPC. */
   approve(applicationId: string, adminId: string): Promise<void>;
-  /** An update to status 'rejected' with the reason the teacher can read. */
+  /** An update to status 'rejected' with the reason (shown on the staff screens only). */
   reject(applicationId: string, adminId: string, reason: string | null): Promise<void>;
   /** An explicit update of texted_status only. */
   setTexted(applicationId: string, status: TextedStatus): Promise<void>;
@@ -267,7 +267,7 @@ export async function approveWithConfirm(opts: {
   return 'approved';
 }
 
-/** Rejecting needs a reason the teacher can read. No reason, no call. */
+/** Rejecting needs a reason for the team. No reason, no call. */
 export async function rejectWithReason(opts: {
   app: Pick<TeacherApplication, 'id'>;
   adminId: string;

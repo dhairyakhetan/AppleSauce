@@ -78,20 +78,23 @@ export function changeTargets(rows: PositionHolder[], email: string, from: Posit
   return POSITIONS.filter((p) => p.key !== from && !held.has(p.key));
 }
 
-function withArticle(label: string): string {
-  const l = label.toLowerCase();
-  return `${/^[aeiou]/.test(l) ? 'an' : 'a'} ${l}`;
-}
+/** Each position inside a sentence: "is now an HOD". */
+const POSITION_IN_SENTENCE: Record<PositionKey, string> = {
+  admin: 'an admin',
+  hod: 'an HOD',
+  verifier: 'a checker',
+  reviewer: 'a teacher reviewer',
+};
 
 export function grantedWords(result: GrantResult, email: string, role: PositionKey): string {
-  const what = withArticle(POSITION_BY_KEY[role].label);
+  const what = POSITION_IN_SENTENCE[role];
   return result === 'pending'
     ? `${email} has no account yet. They will become ${what} the first time they sign in with Google.`
     : `${email} is now ${what}. Ask them to reload the site once.`;
 }
 
 export function changedWords(result: ChangeResult, email: string, to: PositionKey): string {
-  const what = withArticle(POSITION_BY_KEY[to].label);
+  const what = POSITION_IN_SENTENCE[to];
   return result === 'pending_changed'
     ? `${email} will be ${what} instead, from their first Google sign-in.`
     : `${email} is now ${what}. Ask them to reload the site once.`;

@@ -149,7 +149,7 @@ export function WriteReviewSheet({ open, onOpenChange, submitting, error, onSubm
                 app's account-tied review model doesn't have (see file header
                 comment) — the real equivalent is this anonymous toggle. */}
             <label htmlFor="write-review-anonymous" className="mb-1 block text-[12px] font-bold uppercase tracking-[0.07em] text-warm-label">
-              Your name <span className="font-medium normal-case tracking-normal text-warm-meta">(optional)</span>
+              Your name
             </label>
             <div className="flex items-center gap-2">
               <Checkbox
@@ -159,7 +159,7 @@ export function WriteReviewSheet({ open, onOpenChange, submitting, error, onSubm
                 disabled={submitting}
               />
               <label htmlFor="write-review-anonymous" className="cursor-pointer text-sm font-medium text-foreground">
-                Post as anonymous
+                Hide my name (post as anonymous)
               </label>
             </div>
           </div>

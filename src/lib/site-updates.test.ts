@@ -1,10 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 
 import { SITE_UPDATES } from '@/content/site-updates';
 import {
-  canSee, formatUpdateDate, popupUpdates, visibleUpdates, PUBLIC_VIEWER,
+  canSee, formatUpdateDate, newsText, teamNews, visibleUpdates, PUBLIC_VIEWER,
   type SiteUpdate,
 } from '@/lib/site-updates';
 
@@ -105,28 +106,47 @@ describe('who sees what', () => {
   });
 });
 
-describe('the HOD pop-up', () => {
+describe('the one line of news on a staff screen', () => {
   const hod = { isTeam: true, isHod: true };
+  const checker = { isTeam: true, isHod: false };
   const now = new Date('2026-11-30T10:00:00Z');
+  const ids = (us: { id: string }[]) => us.map((u) => u.id);
 
-  it('shows a new popup update to an HOD', () => {
-    expect(popupUpdates([make({})], hod, new Set(), now).map((u) => u.id)).toEqual(['x']);
+  it('each team reads only what changed on its own screens', () => {
+    const all = [make({ id: 'g', area: 'games', audience: 'team' }), make({ id: 'c', area: 'checker', audience: 'team' }), make({ id: 'h', area: 'hod' }), make({ id: 's', area: 'site', audience: 'everyone' })];
+    expect(ids(teamNews(all, 'checker', checker, new Set(), now))).toEqual(['c']);
+    expect(ids(teamNews(all, 'checker', hod, new Set(), now))).toEqual(['c']);
+    expect(ids(teamNews(all, 'hod', hod, new Set(), now))).toEqual(['h']);
+    expect(ids(teamNews(all, 'admin', hod, new Set(), now))).toEqual(['h']);
+    expect(ids(teamNews(all, 'games', checker, new Set(), now))).toEqual(['g']);
   });
 
-  it('never shows to someone who is not an HOD or admin', () => {
-    expect(popupUpdates([make({ audience: 'team' })], { isTeam: true, isHod: false }, new Set(), now)).toEqual([]);
+  it('a checker never reads an HOD-only entry', () => {
+    expect(teamNews([make({ area: 'checker', audience: 'hod' })], 'checker', checker, new Set(), now)).toEqual([]);
   });
 
-  it('skips what was seen, what is not marked popup, and what has no feature', () => {
-    expect(popupUpdates([make({})], hod, new Set(['x']), now)).toEqual([]);
-    expect(popupUpdates([make({ popup: false })], hod, new Set(), now)).toEqual([]);
-    expect(popupUpdates([make({ features: [] })], hod, new Set(), now)).toEqual([]);
+  it('skips what was seen, what is not marked, what has no feature, and old news', () => {
+    const one = (o: object, seen: string[] = []) => teamNews([make({ area: 'hod', ...o })], 'hod', hod, new Set(seen), now);
+    expect(one({})).toHaveLength(1);
+    expect(one({}, ['x'])).toEqual([]);
+    expect(one({ popup: false })).toEqual([]);
+    expect(one({ features: [] })).toEqual([]);
+    expect(one({ date: '2026-10-01' })).toEqual([]);
+    expect(one({ date: '2026-12-05' })).toEqual([]);
   });
 
-  it('skips old news and caps the count', () => {
-    expect(popupUpdates([make({ date: '2026-10-01' })], hod, new Set(), now)).toEqual([]);
-    const many = ['a', 'b', 'c', 'd', 'e'].map((id) => make({ id }));
-    expect(popupUpdates(many, hod, new Set(), now)).toHaveLength(3);
+  it('reads as one short sentence', () => {
+    const t = (title: string) => newsText({ features: [{ ...make({}).features[0], title }] });
+    expect(t('Skip a paper you are stuck on')).toBe('skip a paper you are stuck on');
+    expect(t('A leaderboard for the team')).toBe('a leaderboard for the team');
+    expect(t('HOD notes')).toBe('HOD notes');
+    expect(t('AI trust')).toBe('AI trust');
+  });
+
+  it('no pop-up covers a staff page any more: the line sits on the four staff screens', () => {
+    expect(readFileSync('src/App.tsx', 'utf8')).not.toContain('WhatsNew');
+    for (const [f, team] of [['src/pages/Checker.tsx', 'checker'], ['src/pages/Hod.tsx', 'hod'], ['src/pages/admin/index.tsx', 'admin'], ['src/pages/Games.tsx', 'games']])
+      expect(readFileSync(f, 'utf8'), f).toContain(`<TeamNews team="${team}" />`);
   });
 });
 

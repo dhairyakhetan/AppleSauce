@@ -193,6 +193,12 @@ describe('dummy desk: Live papers, uploads, trust, why', () => {
     const api = createFakeHodApi();
     await api.editLivePaper('live-2', 'exam', 'Final');
     expect((await api.livePapers()).find((p) => p.paper_id === 'live-2')?.exam).toBe('Final');
+    // The two long texts are read when Edit details opens; the list leaves them out, like the server's.
+    expect((await api.livePapers()).every((p) => p.general_instructions === null)).toBe(true);
+    expect((await api.livePaperTexts('live-1'))?.general_instructions).toMatch(/^Answer all questions/);
+    await api.editLivePaper('live-1', 'general_instructions', null);
+    expect(await api.livePaperTexts('live-1')).toEqual({ general_instructions: null, incomplete_note: null });
+    expect(await api.livePaperTexts('live-4')).toBeNull(); // hidden: only an admin can read it
     await expect(api.editLivePaper('live-2', 'cls', '')).rejects.toThrow('This cannot be left blank.');
     await expect(api.editLivePaper('live-2', 'is_published', 'false')).rejects.toThrow(/not editable/);
   });

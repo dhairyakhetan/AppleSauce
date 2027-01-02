@@ -180,6 +180,14 @@ export default function SubmitPaper() {
     }
   }, [ready, files, form]);
 
+  // The long form gives way to a short thank-you, which would otherwise sit far above the part of the page being looked at.
+  const doneHeadingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (stage !== 'done') return;
+    window.scrollTo(0, 0);
+    doneHeadingRef.current?.focus({ preventScroll: true });
+  }, [stage]);
+
   const missingHintId = 'submit-paper-missing-hint';
   const showMissingHint = !ready && stage === 'form';
 
@@ -197,7 +205,7 @@ export default function SubmitPaper() {
               <span className="flex h-12 w-12 animate-pop items-center justify-center rounded-full bg-brand-blue-subtle motion-reduce:animate-none">
                 <CheckCircle2 className="h-6 w-6 text-brand-blue" aria-hidden="true" />
               </span>
-              <h1 className="mt-3 animate-card-reveal font-display text-[30px] font-normal leading-[1.08] tracking-[-0.045em] text-foreground motion-reduce:animate-none">
+              <h1 ref={doneHeadingRef} tabIndex={-1} className="mt-3 animate-card-reveal font-display outline-none text-[30px] font-normal leading-[1.08] tracking-[-0.045em] text-foreground motion-reduce:animate-none">
                 Got it. <span className="font-extrabold text-brand-blue">Thank you.</span>
               </h1>
               <p className="mt-3 max-w-prose animate-card-reveal text-[15px] leading-[1.6] text-warm-prose motion-reduce:animate-none">

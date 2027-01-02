@@ -50,6 +50,7 @@ import { coverPaper, coverMeta, pickVariedRecent, type CoverSourcePaper } from '
 import { generateLocalBusinessSchema, generateServiceSchema } from '@/utils/structuredDataGenerators';
 import type { SearchMode } from '@/utils/searchFacets';
 import { reportLoadError } from '@/lib/load-error';
+import { reviewerFirstName } from '@/lib/teacher-reviews';
 
 /* P1-3/P1-7: neither of these renders anywhere near the top of the page --
    HomeActivitySection is section 13 (Favourites/Recently visited) and
@@ -471,7 +472,7 @@ const quoteRailQuery = queryOptions({
     if (!comments || comments.length === 0) return [];
 
     const userIds = [...new Set(comments.filter((c) => !c.is_anonymous).map((c) => c.user_id))];
-    const profilesMap = new Map<string, { full_name: string | null; role: string | null; school_college: string | null; grade: string | null }>();
+    const profilesMap = new Map<string, { full_name: string | null; role: string | null; grade: string | null }>();
     /* The teachers these quotes are about, in one batched read — same shape
        as the profiles lookup, no per-row query. */
     const teacherIds = [...new Set(comments.map((c) => (c as { teacher_id?: string }).teacher_id).filter(Boolean))] as string[];
@@ -481,8 +482,8 @@ const quoteRailQuery = queryOptions({
        they are asked for side by side, together with the paused listings. */
     const [profilesRes, teachersRes, pausedSlugs] = await Promise.all([
       userIds.length > 0
-        ? supabase.from('public_profiles').select('id, full_name, role, school_college, grade').in('id', userIds)
-        : Promise.resolve({ data: [] as Array<{ id: string | null; full_name: string | null; role: string | null; school_college: string | null; grade: string | null }>, error: null }),
+        ? supabase.from('public_profiles').select('id, full_name, role, grade').in('id', userIds)
+        : Promise.resolve({ data: [] as Array<{ id: string | null; full_name: string | null; role: string | null; grade: string | null }>, error: null }),
       teacherIds.length > 0
         ? supabase.from('teachers_list').select('id, name, slug, image_url').in('id', teacherIds)
         : Promise.resolve({ data: [] as Array<{ id: string | null; name: string | null; slug: string | null; image_url?: string | null }>, error: null }),
@@ -529,12 +530,12 @@ const quoteRailQuery = queryOptions({
     return picked.map((c) => {
       const profile = c.is_anonymous ? null : profilesMap.get(c.user_id);
       const teacher = teacherMap.get((c as { teacher_id?: string }).teacher_id ?? '');
-      const name = c.is_anonymous ? 'Anonymous' : profile?.full_name || 'A Shikshaq user';
+      const name = c.is_anonymous ? 'Anonymous' : reviewerFirstName(profile?.full_name) ?? 'A Shikshaq user';
       const metaParts = c.is_anonymous
         ? []
         : profile?.role === 'guardian'
           ? ['Guardian']
-          : [profile?.school_college, classLabel(profile?.grade)].filter(Boolean);
+          : [classLabel(profile?.grade)].filter(Boolean);
       return {
         id: c.id,
         comment: c.comment,
@@ -939,7 +940,7 @@ export default function Index() {
                     the same family as the facet pills directly above it. */}
                 <span className="flex h-[34px] items-center gap-[8px] whitespace-nowrap rounded-full bg-muted px-3.5 text-[13px] font-semibold text-foreground">
                   <ShieldCheck className="h-[15px] w-[15px] flex-none text-brand-deep" strokeWidth={2.25} aria-hidden="true" />
-                  {stats.teachers} verified teachers in Kolkata
+                  {stats.teachers} teachers in Kolkata
                 </span>
               </div>
             )}
@@ -1217,7 +1218,7 @@ export default function Index() {
                   message={
                     loadError
                       ? 'Check your connection and try again. The full list is still there.'
-                      : 'The full list of verified tutors is still searchable in the meantime.'
+                      : 'The full list of tutors is still searchable in the meantime.'
                   }
                   {...(loadError
                     ? {
@@ -1517,7 +1518,7 @@ export default function Index() {
                real row, not new copy, closes most of the remaining gap. */}
             <ul className="mt-8 flex flex-col gap-7">
               {[
-                { icon: <ShieldCheck />, title: 'Verified, every one', body: 'ID and degree checked by a human before a profile goes live.' },
+                { icon: <ShieldCheck />, title: 'Read by a person first', body: 'Someone on our team reads every application before a teacher goes live.' },
                 { icon: <IndianRupee />, title: 'No commission, ever', body: 'Teachers keep every rupee of their fee. We never invoice anyone.' },
                 { icon: <Users />, title: 'Reviews you can trust', body: 'Every review comes from a student who actually messaged the teacher.' },
               ].map((row) => (
@@ -1710,7 +1711,12 @@ export default function Index() {
               slots={builderSlots}
               onSlotChange={handleSlotChange}
               onSubmit={handleBuilderSubmit}
-              count={builderMode === 'teachers' ? (stats.teachers || undefined) : (stats.papers || undefined)}
+              // The whole list, so only while nothing is picked: with a choice made the button says "Find them", as on every other page.
+              count={
+                builderSlots.some((s) => s.value)
+                  ? undefined
+                  : builderMode === 'teachers' ? (stats.teachers || undefined) : (stats.papers || undefined)
+              }
             />
           </Suspense>
         </BentoStack>

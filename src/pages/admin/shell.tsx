@@ -25,7 +25,7 @@ import { useAdminEmbedded } from '@/pages/admin/embed';
      People    verifiers, HODs, teacher reviewers, how far the verifiers got
      Teachers  applications, reviews, listed teachers
      Logs      question changes, checker activity, admin actions
-     System    the pipeline page, visitor feedback
+     System    the pipeline page, messages, visitor feedback
 
    Papers are not here. Everything about getting a paper checked and live is on
    the HOD desk, which admins open too; the "HOD desk" chip carries its count.
@@ -58,6 +58,7 @@ export const isAdminPath = (path: string): boolean => path === '/admin' || path.
 /** Which shared counts add up to which tab's badge. Tabs not listed have none. */
 export const TAB_COUNT_FIELDS: Partial<Record<AdminTabKey, AdminCountField[]>> = {
   teachers: ['approvals', 'reviews'],
+  system: ['messages'],
 };
 
 /** The counts that add up to the HOD desk chip: everything about papers. */

@@ -52,7 +52,7 @@ describe('positions logic', () => {
 
   it('says plainly when a grant is waiting for a first Google sign-in', () => {
     expect(grantedWords('pending', 'x@example.com', 'admin')).toMatch(/no account yet.*an admin.*first time they sign in with Google/);
-    expect(grantedWords('granted', 'x@example.com', 'hod')).toMatch(/is now a hod/i);
+    expect(grantedWords('granted', 'x@example.com', 'hod')).toBe('x@example.com is now an HOD. Ask them to reload the site once.');
     expect(changedWords('pending_changed', 'x@example.com', 'verifier')).toMatch(/instead, from their first Google sign-in/);
   });
 

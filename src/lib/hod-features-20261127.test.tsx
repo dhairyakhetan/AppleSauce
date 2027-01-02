@@ -40,6 +40,7 @@ import {
   SEND_BACK_NOT_ON_WORDS,
   SEND_TO_AI_NOT_ON_WORDS,
   sendBackConfirm,
+  sentBackLine,
   sendFailureWords,
   sendToAiBadgeLabel,
 } from '@/lib/hod-send-to-ai';
@@ -338,7 +339,7 @@ describe('the calls', () => {
     expect(rpc).toHaveBeenLastCalledWith('hod_undo_send_paper_to_ai', { p_request_id: 'req1' });
     expect(await realHodApi.paperAiCounts('p1')).toEqual({ needs_you: 4, other: 1, skipped: 0 });
     expect(await realHodApi.aiRedoCount()).toBe(7);
-    expect(await realHodApi.sendPaperBackToChecking('p1', 'Pictures are on the wrong questions')).toBe(9);
+    expect(await realHodApi.sendPaperBackToChecking('p1', 'Pictures are on the wrong questions')).toEqual({ reopened: 9, toHod: 0 });
     expect(rpc).toHaveBeenLastCalledWith('hod_send_paper_back_to_checking', { p_audit_paper_id: 'p1', p_reason: 'Pictures are on the wrong questions' });
   });
 
@@ -450,12 +451,24 @@ describe('the demo desk follows the same rules', () => {
     expect(ready.map((p) => p.audit_paper_id)).toContain(GL.chem);
     const passed = ready.find((p) => p.audit_paper_id === GL.chem)!.passed_count;
     await expect(fake.api.sendPaperBackToChecking(GL.chem, 'no')).rejects.toThrow(/at least 5/);
-    const n = await fake.api.sendPaperBackToChecking(GL.chem, 'The pictures sit on the wrong questions');
-    expect(n).toBe(passed);
+    const out = await fake.api.sendPaperBackToChecking(GL.chem, 'The pictures sit on the wrong questions');
+    expect(out).toEqual({ reopened: passed, toHod: 0 });
     expect((await fake.api.readyPapers()).map((p) => p.audit_paper_id)).not.toContain(GL.chem);
     const trail = (await fake.api.paperTrail()).find((t) => t.audit_paper_id === GL.chem)!;
     expect(trail.stage).toBe('checking');
     await expect(fake.api.sendPaperBackToChecking(GL.chem, 'The pictures sit on the wrong questions')).rejects.toThrow(/not on the Ready list/);
+  });
+
+  it('Send back to checking: a question whose picture is missing comes to Needs you, and the message says so', async () => {
+    const fake = make();
+    const { reopened, toHod } = await fake.api.sendPaperBackToChecking(GL.econ2, 'Please read the graph again');
+    expect({ reopened, toHod }).toEqual({ reopened: 3, toHod: 1 });
+    expect((await fake.api.needsYouQuestions(GL.econ2)).map((x) => x.ord)).toEqual([3]);
+    expect(sentBackLine('Economics, 2023', reopened, toHod)).toBe(
+      'Economics, 2023 went back to checking. 2 questions are open for the student checkers. 1 came to Needs you, because its picture is missing and students cannot be shown it. Give it to a checker with Auto assign all.',
+    );
+    expect(sentBackLine('P', 1, 0)).toBe('P went back to checking. 1 question is open for the student checkers. Give it to a checker with Auto assign all.');
+    expect(sentBackLine('P', 2, 2)).toBe('P went back to checking. 2 came to Needs you, because their pictures are missing and students cannot be shown them.');
   });
 });
 

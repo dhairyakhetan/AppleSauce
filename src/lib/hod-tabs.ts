@@ -9,21 +9,21 @@ import { requestsBadgeLabel } from '@/lib/fix-requests';
 import { UNASSIGNED_SHOWN } from '@/lib/hod-desk';
 
 /**
- * The tab order (owner, 4 Dec 2026): Needs you first, then the paper route in the order a paper travels, then the
- * people tabs, then Requests, with History last. The row and the arrow keys both follow this order.
+ * The tab order (chosen by Vishal, 2 Jan 2027): the papers row in the order the work happens, then the people row.
+ * The two rows and the arrow keys both follow this order. The desk still opens on Needs you (DEFAULT_TAB).
  */
 export const TAB_KEYS = [
-  'needs-you',
+  'assignments',
   'send-to-ai',
+  'uploads',
+  'needs-you',
   'ready',
   'live',
-  'uploads',
-  'assignments',
   'verifiers',
   'ai-trust',
-  'teacher-reviewers',
   'requests',
   'history',
+  'teacher-reviewers',
 ] as const;
 
 export type TabKey = (typeof TAB_KEYS)[number];
@@ -32,19 +32,18 @@ export const DEFAULT_TAB: TabKey = 'needs-you';
 
 export interface TabGroup {
   id: string;
-  /** The small pill drawn in front of the group's tabs. */
+  /** The word drawn in front of the group's tabs. */
   label: string;
   keys: readonly TabKey[];
 }
 
 /**
- * Which department each tab belongs to (owner, 4 Dec 2026). The groups sit side by side in the same scrolling row,
- * each with a quiet pill in front of its tabs. Read in order, the keys of all groups are exactly TAB_KEYS.
+ * The two rows (chosen by Vishal, 2 Jan 2027). All eleven tabs are on the screen at once: before, they slid in one row
+ * and the last ones were off its edge. Read in order, the keys of both groups are exactly TAB_KEYS.
  */
 export const TAB_GROUPS: readonly TabGroup[] = [
-  { id: 'paper-checking', label: 'Paper checking', keys: ['needs-you', 'send-to-ai', 'ready', 'live', 'uploads', 'assignments', 'verifiers', 'ai-trust'] },
-  { id: 'teachers', label: 'Teachers', keys: ['teacher-reviewers'] },
-  { id: 'everyone', label: 'Everyone', keys: ['requests', 'history'] },
+  { id: 'papers', label: 'Papers', keys: ['assignments', 'send-to-ai', 'uploads', 'needs-you', 'ready', 'live'] },
+  { id: 'people', label: 'People', keys: ['verifiers', 'ai-trust', 'requests', 'history', 'teacher-reviewers'] },
 ];
 
 /** The group a tab belongs to, or undefined for a key that is not a tab. */
@@ -61,7 +60,7 @@ export const TAB_ALIASES: Record<string, TabKey> = {
   'live-papers': 'live',
 };
 
-/** The tab a ?tab= value means; the first tab when it is missing or unknown. */
+/** The tab a ?tab= value means; Needs you when it is missing or unknown. */
 export function resolveTabKey(requested: string | null | undefined): TabKey {
   if (!requested) return DEFAULT_TAB;
   if ((TAB_KEYS as readonly string[]).includes(requested)) return requested as TabKey;

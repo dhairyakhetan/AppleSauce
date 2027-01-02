@@ -1,11 +1,12 @@
 import { Link } from 'react-router-dom';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { ROUTE_META } from '@/content/route-meta';
-import { setAuthIntent } from '@/lib/auth-intent';
+import { REVIEW_TIME } from '@/lib/join-apply-steps';
 import { IndianRupee, MessageCircle, Heart, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { BentoStack, BentoPanel } from '@/components/layout/PageContainer';
 import { AnnotatedHighlight } from '@/components/marketing/annotated-statement';
 import { EyesPanel } from '@/components/home/EyesPanel';
+import { ReadyToBeListed } from '@/components/join/ReadyToBeListed';
 import { useSentenceBuilder } from '@/hooks/useSentenceBuilder';
 import { useChromeConfig } from '@/components/layout/AppShell';
 
@@ -97,19 +98,13 @@ export default function Join() {
             <p className="mt-4 text-[16px] leading-[1.6] text-warm-secondary">
               We list local tuition teachers, students contact you directly on WhatsApp, and we take nothing from what you charge. There is no listing fee either.
             </p>
-            {/* Handoff D-007 (JN-002): flatten at lg. D10.2: tabular-nums on
-                the "~3" so this stat never shifts width against its neighbours. */}
-            <div className="mt-3.5 inline-flex h-8 -rotate-2 items-center gap-2 rounded-full bg-card px-[13px] text-[13px] font-bold tabular-nums text-foreground shadow-border motion-reduce:rotate-0 lg:rotate-0">
+            {/* Handoff D-007 (JN-002): flatten at lg. */}
+            <div className="mt-3.5 inline-flex h-8 -rotate-2 items-center gap-2 rounded-full bg-card px-[13px] text-[13px] font-bold text-foreground shadow-border motion-reduce:rotate-0 lg:rotate-0">
               <span className="h-[7px] w-[7px] flex-none rounded-full bg-brand" />
-              Reviewed in ~3 working days
+              {REVIEW_TIME}
             </div>
             <Link
               to="/join/apply"
-              /* Handoff AU-004a: variant G. /join/apply does not ask for sign-in
-                 today (the form takes an email and sends the application). The
-                 intent is recorded as the visitor sets off, so if a sign-in is
-                 ever put in front of it the sign-in page already knows why. */
-              onClick={() => setAuthIntent({ kind: 'teacher' })}
               className="mt-[22px] flex h-[54px] items-center justify-center rounded-full bg-panel text-[15px] font-extrabold text-background transition-transform duration-tap hover:-translate-y-0.5 active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               Apply to be listed
@@ -137,6 +132,9 @@ export default function Join() {
               })}
             </div>
           </BentoPanel>
+
+          {/* The teacher's own step first; the finder stays below it for parents (2 Jan 2027). */}
+          <ReadyToBeListed />
 
           {/* Shared tail. */}
           <EyesPanel

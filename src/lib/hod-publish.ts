@@ -17,6 +17,7 @@ import { marksTextInvalid } from '@/lib/hod-desk';
 import { optionsChange, type EditableOption } from '@/lib/option-editing';
 import { isSlowError, SLOW_WORDS } from '@/lib/checker-timeout';
 import { isNotSwitchedOn } from '@/lib/paper-asks';
+import { classGrade, ROMAN_CLASSES } from '@/lib/class-label';
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v : null);
 const num = (v: unknown): number => {
@@ -218,6 +219,12 @@ export function normaliseChecks(raw: unknown): HodCheck[] {
     if (c.key === 'questions_checked' && Array.isArray(r.computer_cleared_ids)) out.computer_cleared_ids = strList(r.computer_cleared_ids);
     return out;
   });
+}
+
+/** What the paper details still miss, in the check's own words ("year, time allowed"), or null when nothing is missing. */
+export function missingDetails(checks: Pick<HodCheck, 'key' | 'ok' | 'detail'>[]): string | null {
+  const c = checks.find((x) => x.key === 'header_complete');
+  return (c && !c.ok && /^Missing: (.+?)\.?$/.exec(c.detail)?.[1]) || null;
 }
 
 /** The sentence under the questions check when some questions were passed by the AI only. When the database says which
@@ -1080,11 +1087,48 @@ export function leftOutText(count: number): string | null {
   return count === 1 ? '1 question left out' : `${count} questions left out`;
 }
 
-/** The marks on the header against the marks of the passed questions, as a plain warning, or null when they agree or one is missing. */
-export function marksMismatch(header: Pick<PreviewHeader, 'marks'>, fromQuestions: number | null): string | null {
-  if (header.marks === null || fromQuestions === null) return null;
-  if (Math.abs(header.marks - fromQuestions) < 0.0001) return null;
-  return `The header says ${header.marks} marks, but the questions add up to ${fromQuestions}. Check which is right.`;
+type MarkedRow = Pick<PreviewQuestion, 'id' | 'kind' | 'parent_id' | 'state' | 'marks' | 'section_label' | 'instructions' | 'body' | 'alternative_group'>;
+
+/**
+ * The marks on the header against the marks of the passed questions, as a plain warning, or null when they agree or cannot
+ * be compared. An OR counts once, by its biggest side. Quiet when the paper lets students choose ("attempt any four"), and
+ * when some questions have no marks or are not passed, because then the sum is short (a sum that is too big still warns).
+ */
+export function marksMismatch(header: Pick<PreviewHeader, 'marks' | 'general_instructions'>, rows: MarkedRow[]): string | null {
+  if (header.marks === null) return null;
+  const real = rows.filter(isRealQuestion);
+  if (!real.some((q) => q.state === 'passed' && q.marks !== null)) return null;
+  const offersChoice = (words: string | null) => /\bany\b/i.test(words ?? '');
+  if (
+    offersChoice(header.general_instructions) ||
+    rows.some((q) => offersChoice(q.section_label) || offersChoice(q.instructions) || (!isRealQuestion(q) && offersChoice(q.body)))
+  )
+    return null;
+  const byId = new Map(real.map((q) => [q.id, q]));
+  const partsHaveMarks = new Set(real.filter((q) => q.marks !== null).map((q) => q.parent_id));
+  let sum = 0;
+  let short = false;
+  const orSides = new Map<string, Map<string, number>>();
+  for (const q of real) {
+    if (partsHaveMarks.has(q.id)) continue; // its parts carry the marks
+    if (q.state !== 'passed' || q.marks === null) {
+      short = true;
+      continue;
+    }
+    // The question itself, or the one it is a part of, may be one side of an OR.
+    let side: MarkedRow | undefined = q;
+    for (let i = 0; i < 6 && side && !side.alternative_group; i++) side = side.parent_id ? byId.get(side.parent_id) : undefined;
+    if (!side?.alternative_group) {
+      sum += q.marks;
+      continue;
+    }
+    const sides = orSides.get(side.alternative_group) ?? new Map<string, number>();
+    sides.set(side.id, (sides.get(side.id) ?? 0) + q.marks);
+    orSides.set(side.alternative_group, sides);
+  }
+  for (const sides of orSides.values()) sum += Math.max(...sides.values());
+  if (Math.abs(header.marks - sum) < 0.0001 || (short && sum < header.marks)) return null;
+  return `The header says ${header.marks} marks, but the questions add up to ${sum}${orSides.size > 0 ? ' (each OR counted once)' : ''}. Check which is right.`;
 }
 
 /** Depth of each row below its parent, for indenting sub-questions. */
@@ -1191,17 +1235,31 @@ export function fieldProblem(def: FieldDef, value: string): string | null {
     const n = Number(v);
     if (!Number.isInteger(n) || n < 1 || n > 600) return 'Time allowed must be a whole number of minutes, from 1 to 600.';
   }
+  if (def.key === 'cls' && classGrade(v) === null) return 'Class must be I to XII, for example X. You can also type 10.';
   return null;
 }
 
-/** What to send for a typed value. General instructions and notes go as typed; short fields are trimmed. */
+const BOARDS = ['ICSE', 'ISC', 'CBSE'];
+
+/**
+ * What to send for a typed value. General instructions and notes go as typed; short fields are trimmed. A class goes in
+ * the site's own form ("10" and "Class 10" are X) and a known board in capitals, so neither becomes a second filter choice.
+ */
 export function fieldPayload(def: FieldDef, value: string): string {
-  return def.kind === 'longtext' ? value : value.trim();
+  if (def.kind === 'longtext') return value;
+  const v = value.trim();
+  if (def.key === 'cls') {
+    const grade = classGrade(v);
+    return grade === null ? v : ROMAN_CLASSES[grade - 1];
+  }
+  if (def.key === 'board' && BOARDS.includes(v.toUpperCase())) return v.toUpperCase();
+  return v;
 }
 
 /** True when the typed value differs from what is saved. */
 export function fieldDirty(def: FieldDef, typed: string, saved: string): boolean {
-  return fieldPayload(def, typed) !== fieldPayload(def, saved);
+  if (def.kind === 'longtext') return typed !== saved;
+  return typed.trim() !== saved.trim() && fieldPayload(def, typed) !== saved.trim();
 }
 
 // ----------------------------------------------------------------- Live papers
@@ -1229,6 +1287,9 @@ export interface HodLivePaper {
   general_instructions: string | null;
   incomplete_note: string | null;
 }
+
+/** What Edit details needs and hod_live_papers does not send. */
+export type LivePaperTexts = Pick<HodLivePaper, 'general_instructions' | 'incomplete_note'>;
 
 export function normaliseLivePapers(raw: unknown): HodLivePaper[] {
   const out: HodLivePaper[] = [];
@@ -1602,8 +1663,11 @@ export function publishClearedWords(count: number): string {
 }
 
 /** What the HOD sees after sending a cleared question back. */
-export function sentBackClearedWords(label: string, offReady: boolean): string {
+export function sentBackClearedWords(label: string, offReady: boolean, toHod = false): string {
   const n = label && label !== '?' ? `Question ${label}` : 'The question';
+  if (toHod) {
+    return `${n} came to Needs you, because its picture is missing and students cannot be shown it.${offReady ? ' The paper left the Ready list until it is settled.' : ''}`;
+  }
   return offReady
     ? `${n} went back to the checkers. The paper left the Ready list until it is checked. Give it to a checker with Auto assign all.`
     : `${n} went back to the checkers. Give the paper to a checker with Auto assign all.`;
@@ -1669,10 +1733,9 @@ export function headingRun(qs: PreviewQuestion[], firstId: string): string[] {
   return out;
 }
 
-/** The next paper on the Ready list after publishing: one whose checks all pass first, else any other one. */
+/** The next paper to offer after publishing: another one on the Ready list whose checks all pass, or null when none does. */
 export function nextReadyPaper(list: HodReadyPaper[], currentId: string): HodReadyPaper | null {
-  const others = list.filter((p) => p.audit_paper_id !== currentId);
-  return others.find((p) => allChecksPass(p.checks)) ?? others[0] ?? null;
+  return list.find((p) => p.audit_paper_id !== currentId && allChecksPass(p.checks)) ?? null;
 }
 
 // ------------------------------------------------------------------ unsaved work
@@ -1713,8 +1776,8 @@ export type QuestionChangesResult = { error: string } | { changes: Record<string
 /**
  * What a Fix sends (hod_edit_question's p_changes): only the keys that really changed, and
  * the words exactly as typed. Nothing here trims, cleans or re-cases question text. A number
- * or marks box emptied over a stored value is refused in words, because the server reads a
- * missing key as "keep".
+ * or marks box emptied over a stored value is sent as null, which the server stores as "none"
+ * (a missing key means "keep").
  */
 export function buildQuestionChanges(
   orig: { body: string; display_number: string | null; marks: number | null; options?: unknown },
@@ -1723,16 +1786,10 @@ export function buildQuestionChanges(
   if (marksTextInvalid(draft.marks)) return { error: 'Marks must be a number, like 2 or 0.5.' };
   const number = draft.number.trim();
   const marks = draft.marks.trim();
-  if (number === '' && (orig.display_number ?? '').trim() !== '') {
-    return { error: 'The question number cannot be left empty. Type the number, or press Cancel to keep it as it was.' };
-  }
-  if (marks === '' && orig.marks != null) {
-    return { error: 'Marks cannot be left empty. Type the marks, or press Cancel to keep them as they were.' };
-  }
   if (draft.body !== orig.body && draft.body.trim() === '') return { error: 'The question needs its words. Type them, or press Cancel.' };
   const changes: Record<string, unknown> = {};
   if (draft.body !== orig.body) changes.body = draft.body;
-  if (number !== (orig.display_number ?? '').trim()) changes.display_number = number;
+  if (number !== (orig.display_number ?? '').trim()) changes.display_number = number || null;
   const newMarks = marks === '' ? null : Number(marks);
   if (newMarks !== orig.marks) changes.marks = newMarks;
   if (draft.options) {

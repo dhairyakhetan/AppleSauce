@@ -1,4 +1,5 @@
 import { queryOptions } from '@tanstack/react-query';
+import { deriveExperienceYears } from '@/lib/experience-years';
 import { getTeacherBySlug } from '@/lib/teachers';
 
 export interface Teacher {
@@ -49,6 +50,7 @@ export const teacherProfileQuery = (slug: string) =>
       if (!teacherData) return null;
       return {
         ...teacherData,
+        experience_years: deriveExperienceYears(shikshaqmine?.teachingSinceRaw),
         sir_maam: shikshaqmine?.sirMaam ?? null,
         subjects_from_shikshaq: shikshaqmine?.subjectsFromShikshaq ?? null,
         classes_taught: shikshaqmine?.classesTaught ?? null,

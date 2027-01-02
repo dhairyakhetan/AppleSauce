@@ -46,6 +46,7 @@ export function RegionNotice({
 }) {
   const [status, setStatus] = useState<RegionStatus>(() => cachedRegion());
   const [asked, setAsked] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [dismissed, setDismissed] = useState(() => {
     try {
       return localStorage.getItem(DISMISS_KEY) === '1';
@@ -62,8 +63,10 @@ export function RegionNotice({
 
   const check = useCallback(async () => {
     setAsked(true);
+    setChecking(true);
     const s = await requestRegion();
     setStatus(s);
+    setChecking(false);
   }, []);
 
   const dismiss = useCallback(() => {
@@ -75,22 +78,29 @@ export function RegionNotice({
 
   /* Unknown and not yet asked: offer the check, never force it. Only on the
      roomier panel variant — a permission prompt has no business interrupting
-     someone who has just run a search. */
-  if (status === 'unknown') {
-    if (variant !== 'panel' || asked) return null;
+     someone who has just run a search. Once asked, the same line gives the
+     answer: a box that vanished on a tap looked broken. */
+  if (status === 'unknown' || (status === 'inside' && asked)) {
+    if (variant !== 'panel') return null;
     return (
       <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[16px] bg-muted px-4 py-3 ${className}`}>
         <MapPin className="h-4 w-4 flex-none text-warm-label" aria-hidden="true" />
-        <p className="min-w-0 flex-1 text-[14px] leading-[1.5] text-warm-secondary">
-          These teachers all teach in and around Kolkata.
+        <p role="status" className="min-w-0 flex-1 text-[14px] leading-[1.5] text-warm-secondary">
+          {checking
+            ? 'Checking your area…'
+            : status === 'inside'
+              ? 'You are in West Bengal. These teachers all teach in and around Kolkata.'
+              : asked
+                ? 'We could not check your area. These teachers all teach in and around Kolkata.'
+                : 'These teachers all teach in and around Kolkata.'}
         </p>
-        <button
+        {!asked && <button
           type="button"
           onClick={check}
           className="flex min-h-11 items-center rounded-full px-1 text-[13px] font-semibold text-brand-deep underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Check my area
-        </button>
+        </button>}
       </div>
     );
   }

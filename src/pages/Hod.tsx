@@ -1,9 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth-context';
 import { BentoPanel, BentoStack } from '@/components/layout/PageContainer';
+import { TeamNews } from '@/components/updates/TeamNews';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { useIsAdminBadge } from '@/hooks/useIsAdminBadge';
 import { useIsCheckerBadge } from '@/hooks/useIsCheckerBadge';
@@ -87,17 +87,17 @@ export interface HodTabDef {
 }
 
 export const TABS: HodTabDef[] = [
-  { key: 'needs-you', label: 'Needs you', hint: 'Questions only you can settle: pass, fix, send back to students or set aside.', Component: NeedsYouTab },
+  { key: 'assignments', label: 'Assignments', hint: 'Who holds which paper, and papers nobody holds.', Component: AssignmentsTab },
   { key: 'send-to-ai', label: 'Send to AI', hint: 'Questions waiting for the AI to read them again, with the reason a student or an HOD gave.', Component: SendToAiTab },
+  { key: 'uploads', label: 'Uploads', hint: 'Papers students sent in. Approve or reject them.', Component: UploadsTab },
+  { key: 'needs-you', label: 'Needs you', hint: 'Questions only you can settle: pass, fix, send back to students or set aside.', Component: NeedsYouTab },
   { key: 'ready', label: 'Ready to go live', hint: 'Papers with every question settled. Read one, run the four checks and publish it.', Component: ReadyTab },
   { key: 'live', label: 'Live papers', hint: 'Every paper in the library. Hide, restore or change its details.', Component: LiveTab },
-  { key: 'uploads', label: 'Uploads', hint: 'Papers students sent in. Approve or reject them.', Component: UploadsTab },
-  { key: 'assignments', label: 'Assignments', hint: 'Who holds which paper, and papers nobody holds.', Component: AssignmentsTab },
   { key: 'verifiers', label: 'Checkers', hint: 'How each checker is doing, their details and preferred subjects.', Component: VerifiersTab },
   { key: 'ai-trust', label: 'AI trust', hint: 'How many checks it takes before the AI is trusted, and how often people agree with it.', Component: AiTrustTab },
-  { key: 'teacher-reviewers', label: 'Reviewers', hint: 'Who is on the teachers team: add or remove people who approve and edit teachers.', Component: TeacherReviewersTab },
   { key: 'requests', label: 'Requests', hint: 'Problems and changes people have asked for. Say yes or no to what checkers send in, or send your own.', Component: RequestsTab },
   { key: 'history', label: 'History', hint: 'What HODs, admins and checkers did.', Component: HistoryTab },
+  { key: 'teacher-reviewers', label: 'Reviewers', hint: 'Who is on the teachers team: add or remove people who approve and edit teachers.', Component: TeacherReviewersTab },
 ];
 
 export function HodPage({
@@ -156,7 +156,7 @@ export function HodPage({
 
   const [params, setParams] = useSearchParams();
   const requested = params.get('tab');
-  const active = TABS.find((t) => t.key === resolveTabKey(requested)) ?? TABS[0];
+  const active = TABS.find((t) => t.key === resolveTabKey(requested)) as HodTabDef;
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const selectTab = (key: string) => {
     const next = new URLSearchParams(params);
@@ -209,49 +209,6 @@ export function HodPage({
   });
   const aiWaiting = aiCountQ.data ?? 0;
 
-  // On a narrow screen the tabs scroll as one row. If the selected tab is cut off, bring it
-  // into view (horizontally only, so the page does not jump). It re-runs when the badge
-  // counts arrive, because they widen the row. A tab already in view is left where it is.
-  const tabRowRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    const row = tabRowRef.current;
-    const el = tabRefs.current[active.key];
-    if (!row || !el) return;
-    const left = el.offsetLeft;
-    const right = left + el.offsetWidth;
-    const view = row.clientWidth;
-    // A row that is not laid out yet (a pop-up holds the page, or it is hidden) is narrower than one tab: leave it be.
-    if (view <= el.offsetWidth) return;
-    if (left >= row.scrollLeft && right <= row.scrollLeft + view) return;
-    const target = left - (view - el.offsetWidth) / 2;
-    row.scrollTo({ left: Math.max(0, Math.min(target, row.scrollWidth - view)), behavior: 'auto' });
-  }, [active.key, allowed, countsQ.data, requestsWaiting, freePapers, aiWaiting]);
-
-  // Eleven tabs do not fit on a phone or a 1366 px laptop. The row still scrolls, but it now says so: a fade and an
-  // arrow button at each edge that has tabs beyond it (owner, 26 Nov 2026: the last tabs were hidden with no sign).
-  const [edges, setEdges] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
-  const measureTabs = useCallback(() => {
-    const row = tabRowRef.current;
-    if (!row) return;
-    const next = { left: row.scrollLeft > 2, right: row.scrollLeft + row.clientWidth < row.scrollWidth - 2 };
-    setEdges((cur) => (cur.left === next.left && cur.right === next.right ? cur : next));
-  }, []);
-  useEffect(() => {
-    measureTabs();
-    const row = tabRowRef.current;
-    row?.addEventListener('scroll', measureTabs, { passive: true });
-    window.addEventListener('resize', measureTabs);
-    return () => {
-      row?.removeEventListener('scroll', measureTabs);
-      window.removeEventListener('resize', measureTabs);
-    };
-  }, [measureTabs, allowed, countsQ.data, requestsWaiting, freePapers, aiWaiting, active.key]);
-  const scrollTabs = (dir: -1 | 1) => {
-    const row = tabRowRef.current;
-    if (!row) return;
-    row.scrollBy({ left: dir * Math.max(160, row.clientWidth * 0.6), behavior: 'smooth' });
-  };
-
   if (checkFailed && allowed === null) {
     return (
       <BentoStack className="min-h-screen bg-muted">
@@ -301,6 +258,7 @@ export function HodPage({
     <BentoStack className="min-h-screen bg-muted">
       <BentoPanel fill="card" edge="top" className="mx-auto w-full max-w-5xl px-4 sm:px-5">
         {banner}
+        <TeamNews team="hod" />
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h1 className="text-lg font-bold text-foreground">HOD desk</h1>
           <div className="flex flex-wrap items-center gap-2">
@@ -323,22 +281,19 @@ export function HodPage({
         {/* How many papers are at each stage; tapping one opens the list that holds them. */}
         <HodStageStrip api={api} scope={scope} />
 
-        {/* One row, never a wrap: when the tabs are wider than the card the row scrolls, and each edge with tabs beyond
-            it shows a fade and an arrow, so the last tabs (AI trust, Reviewers) are never hidden without a sign. */}
-        <div className="relative mb-5 w-max max-w-full" data-testid="hod-tab-row">
-        <div
-          ref={tabRowRef}
-          role="tablist"
-          aria-label="HOD desk"
-          className="relative flex w-max max-w-full items-center gap-1 overflow-x-auto rounded-full bg-muted p-1 scrollbar-hide"
-        >
+        {/* Two rows, each with its name in front, and every tab on the screen (2 Jan 2027). On a phone a row's tabs wrap
+            under its name; nothing slides sideways. */}
+        <div role="tablist" aria-label="HOD desk" className="mb-5 rounded-[24px] bg-muted p-1.5 sm:p-2" data-testid="hod-tab-rows">
           {TAB_GROUPS.map((g) => (
-            <div key={g.id} role="group" aria-label={g.label} data-testid={`hod-tab-group-${g.id}`} className="flex shrink-0 items-center gap-1 ml-2 first:ml-0">
-              {/* A quiet pill that names the department. It is a label, not a tab: no click, not in the Tab order. */}
-              <span
-                aria-hidden
-                className="shrink-0 select-none whitespace-nowrap rounded-full border border-border px-2.5 py-0.5 text-[11px] font-bold text-warm-meta"
-              >
+            <div
+              key={g.id}
+              role="group"
+              aria-label={g.label}
+              data-testid={`hod-tab-group-${g.id}`}
+              className="flex flex-wrap items-center gap-x-0.5 md:flex-nowrap md:gap-x-1 [&+&]:mt-1"
+            >
+              {/* The row's name. It is a label, not a tab: no click, not in the Tab order. */}
+              <span aria-hidden className="w-full select-none whitespace-nowrap px-3 pt-1 text-[12px] font-bold text-warm-meta md:w-[72px] md:shrink-0 md:pt-0 md:text-[13px]">
                 {g.label}
               </span>
               {g.keys.map((key) => {
@@ -363,8 +318,8 @@ export function HodPage({
                     onClick={() => selectTab(t.key)}
                     onKeyDown={onTabKeyDown}
                     className={cn(
-                      'flex h-11 md:h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-bold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
-                      active.key === t.key ? 'bg-card text-foreground' : 'text-warm-secondary hover:text-foreground',
+                      'flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-bold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus md:h-10 lg:px-3.5 lg:text-[14px]',
+                      active.key === t.key ? 'bg-card text-foreground shadow-button' : 'text-warm-secondary hover:text-foreground',
                     )}
                   >
                     {t.label}
@@ -379,47 +334,6 @@ export function HodPage({
               })}
             </div>
           ))}
-        </div>
-          {/* The arrows only scroll the row; the keyboard already moves between tabs with the arrow keys, so they are
-              left out of the Tab order and hidden from screen readers. */}
-          <span
-            aria-hidden
-            className={cn(
-              'pointer-events-none absolute inset-y-0 left-0 w-16 rounded-l-full bg-gradient-to-r from-muted to-transparent transition-opacity duration-150',
-              edges.left ? 'opacity-100' : 'opacity-0',
-            )}
-          />
-          <span
-            aria-hidden
-            className={cn(
-              'pointer-events-none absolute inset-y-0 right-0 w-16 rounded-r-full bg-gradient-to-l from-muted to-transparent transition-opacity duration-150',
-              edges.right ? 'opacity-100' : 'opacity-0',
-            )}
-          />
-          {edges.left ? (
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-hidden
-              onClick={() => scrollTabs(-1)}
-              className="absolute left-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-card text-foreground shadow-button transition-transform duration-150 active:scale-press-small md:h-10 md:w-10"
-              data-testid="tabs-left"
-            >
-              <ChevronLeft className="h-5 w-5" />
-            </button>
-          ) : null}
-          {edges.right ? (
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-hidden
-              onClick={() => scrollTabs(1)}
-              className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-card text-foreground shadow-button transition-transform duration-150 active:scale-press-small md:h-10 md:w-10"
-              data-testid="tabs-right"
-            >
-              <ChevronRight className="h-5 w-5" />
-            </button>
-          ) : null}
         </div>
         {countsQ.isError ? (
           <p role="status" className="mt-1 text-[12px] text-warm-meta">

@@ -6,6 +6,7 @@ import { SUBJECTS, CLASSES, AREAS, BOARDS, type SearchMode } from '@/utils/searc
 import type { SentenceSlot } from '@/components/home/SentenceBuilder';
 import { recordSignal } from '@/lib/intent/signals';
 import { displaySchool, rawSchoolsFor } from '@/lib/school-display';
+import { setSchoolParams } from '@/lib/school-params';
 
 /* Handoff H-023/S-015 — the sentence-builder state EyesPanel needs
    (mode, slot values, submit routing), extracted so every page that
@@ -102,7 +103,7 @@ export function useSentenceBuilder() {
       if (paperSlotValues.board) params.set('filter_boards', paperSlotValues.board);
       if (paperSlotValues.cls) params.set('filter_classes', paperSlotValues.cls.replace(/^Class /, ''));
       if (paperSlotValues.subject) params.set('filter_subjects', paperSlotValues.subject);
-      if (paperSlotValues.school) params.set('filter_schools', rawSchoolsFor(paperSlotValues.school).join(','));
+      if (paperSlotValues.school) setSchoolParams(params, rawSchoolsFor(paperSlotValues.school));
       const qs = params.toString();
       navigate(`/past-papers/results${qs ? `?${qs}` : ''}`);
     }

@@ -297,7 +297,7 @@ describe('A2 and A3: Needs you is honest about live papers and Undo', () => {
   });
 
   it('on a live paper there is no Set aside and no Undo (the server refuses both)', () => {
-    expect(src).toMatch(/\{paperLive \? null : \(\s*<button type="button" className=\{quietButton\} disabled=\{busy\} onClick=\{\(\) => setPanel\('aside'\)\}>/);
+    expect(src).toMatch(/\{paperLive \? null : \(\s*<button type="button" className=\{quietButton\} disabled=\{busy\} onClick=\{\(\) => setPanel\('aside'\)\} data-opens="aside">/);
     const out = renderToStaticMarkup(<SettledLine s={{ what: 'Question 3 passed.', undo: 'none-live' }} busy={false} onUndo={noop} />);
     expect(out).not.toContain('Undo</button>');
     expect(out).toContain('It is on the site now.');

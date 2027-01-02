@@ -55,6 +55,13 @@ export function isValidDateFormat(dateStr: string): boolean {
   );
 }
 
+/** Is this dd-mm-yyyy date later than today? Nobody is born in the future. */
+export function isFutureDate(dateStr: string, today = new Date()): boolean {
+  if (!isValidDateFormat(dateStr)) return false;
+  const [day, month, year] = dateStr.split('-').map(Number);
+  return new Date(year, month - 1, day) > today;
+}
+
 /** Format raw keystrokes into a dd-mm-yyyy mask as the user types. */
 export function formatDateInput(value: string): string {
   // Remove all non-digit characters

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { GraduationCap, FileText, Users, ShieldAlert, ArrowRight, Copy, Check } from 'lucide-react';
+import { GraduationCap, FileText, Users, ShieldAlert, Copy, Check } from 'lucide-react';
 import { useChromeConfig } from '@/components/layout/AppShell';
 import { BentoStack, BentoPanel } from '@/components/layout/PageContainer';
 import { AnnotatedStatement, AnnotatedHighlight } from '@/components/marketing/annotated-statement';
@@ -10,9 +10,9 @@ import { WhatsAppIcon } from '@/components/BrandIcons';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { ROUTE_META } from '@/content/route-meta';
 import { getWhatsAppLink } from '@/utils/whatsapp';
-import { toast } from 'sonner';
 import { EyesPanel } from '@/components/home/EyesPanel';
 import { useSentenceBuilder } from '@/hooks/useSentenceBuilder';
+import { CONTACT_REASON_LABEL, contactProblem, replyBy, sendContactMessage, type ContactReason } from '@/lib/contact-messages-api';
 import {
   CONTACT_EMAIL,
   clearContactDraft,
@@ -26,12 +26,10 @@ import {
 // read as a pair (changelog C-059): a statement + rising dome, tilted pills,
 // an orange band with the direct contact details, then a reason-first form.
 //
-// There is no backend "contact" table in this codebase (checked: only
-// teacher_recommendations exists), so "send it" composes a mailto: to
-// ngo.aquaterra@gmail.com with the reason pre-filled in the subject line, per the
-// changelog note ("reason chip pre-fills the subject line") — it does not
-// silently do nothing, and it does not invent a fake success state that isn't
-// backed by a real send.
+// The form sends (2 Jan 2027): the message goes to contact_messages and waits on
+// Admin, System, Messages until someone has answered it. "Sent" shows only after
+// the database has said yes. If it cannot be sent, the message stays on the page
+// and can go by email (the address below) or WhatsApp instead.
 //
 // DO NOT change this address to hello@shikshaq.in, hello@shikshaq.com,
 // join.shikshaq@gmail.com, or support@shikshaq.com. Every one of those
@@ -42,13 +40,11 @@ import {
 // predates the correction and is wrong for this one specific fact. A design
 // export is not authoritative over the person who owns the inbox.
 const REASONS = [
-  { id: 'teacher', label: 'Finding a teacher', icon: GraduationCap },
-  { id: 'paper', label: 'A paper', icon: FileText },
-  { id: 'list', label: 'I teach, list me', icon: Users },
-  { id: 'wrong', label: 'Something is wrong', icon: ShieldAlert },
-] as const;
-
-type ReasonId = (typeof REASONS)[number]['id'];
+  { id: 'teacher', icon: GraduationCap },
+  { id: 'paper', icon: FileText },
+  { id: 'list', icon: Users },
+  { id: 'wrong', icon: ShieldAlert },
+] as const satisfies readonly { id: ContactReason; icon: unknown }[];
 
 export default function Contact() {
   // Handoff CT-001: this route renders its own eyes panel, replacing
@@ -62,15 +58,18 @@ export default function Contact() {
 
   // Handoff CT-003: one topic is always selected (defaults to the first) —
   // the form used to stay hidden until a reason was picked.
-  // What was typed is kept in this tab, so a reload or a trip to the mail app and back never loses it.
+  // What was typed is kept in this tab until it is sent, so a reload or a lost connection never loses it.
   const [saved] = useState(() => readContactDraft());
-  const [reason, setReason] = useState<ReasonId>(
+  const [reason, setReason] = useState<ContactReason>(
     () => REASONS.find((r) => r.id === saved?.reason)?.id ?? REASONS[0].id,
   );
   const [name, setName] = useState(saved?.name ?? '');
   const [contact, setContact] = useState(saved?.contact ?? '');
   const [message, setMessage] = useState(saved?.message ?? '');
-  const [sent, setSent] = useState(false);
+  const [sending, setSending] = useState(false);
+  /** The number or email we will reply to, once the message has arrived. */
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ why: string | null } | null>(null);
   const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
 
   useEffect(() => {
@@ -78,42 +77,41 @@ export default function Contact() {
   }, [reason, name, contact, message]);
 
   const nameField = useBlurValidation(name, (v) => (v.trim() ? undefined : 'Tell us your name'));
-  const contactField = useBlurValidation(contact, (v) =>
-    v.trim() ? undefined : 'A WhatsApp number or email so we can reply'
-  );
+  const contactField = useBlurValidation(contact, contactProblem);
   const messageField = useBlurValidation(message, (v) => (v.trim() ? undefined : 'What do you need?'));
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (sending) return;
     nameField.onBlur();
     contactField.onBlur();
     messageField.onBlur();
     if (!nameField.isValid || !contactField.isValid || !messageField.isValid) return;
 
-    const reasonLabel = REASONS.find((r) => r.id === reason)?.label ?? 'General';
-    window.location.href = composeMailto(reasonLabel, { name, contact, message });
-    setSent(true);
+    setSending(true);
+    setFailed(null);
+    setSentTo(null);
     setCopied('no');
-    toast('Opening your email app');
+    const result = await sendContactMessage({ reason, name, contact, message });
+    setSending(false);
+    if (result.ok === false) {
+      setFailed({ why: result.why });
+      return;
+    }
+    // Name and number stay for a second message; the sent words go, so they are not sent twice.
+    setSentTo(contact.trim());
+    setMessage('');
+    messageField.reset();
+    clearContactDraft();
   };
 
   const copyMessage = async () => {
-    const reasonLabel = REASONS.find((r) => r.id === reason)?.label ?? 'General';
     try {
-      await navigator.clipboard.writeText(composePlainMessage(reasonLabel, { name, contact, message }));
+      await navigator.clipboard.writeText(composePlainMessage(CONTACT_REASON_LABEL[reason], { name, contact, message }));
       setCopied('yes');
     } catch {
       setCopied('failed');
     }
-  };
-
-  const startNewMessage = () => {
-    clearContactDraft();
-    setName('');
-    setContact('');
-    setMessage('');
-    setSent(false);
-    setCopied('no');
   };
 
   const statement = (
@@ -133,16 +131,17 @@ export default function Contact() {
               statement={statement}
               align="left"
               statementClassName="text-[36px] leading-[1.05] tracking-[-0.05em]"
-              className="mt-5"
+              // Side by side the two tags are wider than the smallest phones, so there they sit one above the other.
+              className="mt-5 [@media(max-width:359px)]:pb-[92px]"
               pills={[
-                { label: 'a real person replies', anchor: 'bottom-left', tone: 'brand', tilt: -9, dot: false },
+                { label: 'a real person replies', anchor: 'bottom-left', tone: 'brand', tilt: -9, dot: false, className: '[@media(max-width:359px)]:mb-11' },
                 { label: 'same day, usually', anchor: 'bottom-right', tone: 'bone', tilt: 7, dot: false },
               ]}
             />
           </BentoPanel>
 
           {/* Handoff CT-003: topic picker — the reason a message arrives now
-              travels with it (as the mailto subject line), so a takedown
+              travels with it, so a takedown
               request and a tutoring question no longer look identical. */}
           <BentoPanel fill="card" className="p-[22px]">
             <span id="contact-reason-label" className="text-[12px] font-bold uppercase tracking-[0.04em] text-warm-label">
@@ -165,7 +164,7 @@ export default function Contact() {
                     }`}
                   >
                     <r.icon className="h-[18px] w-[18px]" strokeWidth={2} aria-hidden="true" />
-                    {r.label}
+                    {CONTACT_REASON_LABEL[r.id]}
                   </button>
                 );
               })}
@@ -181,14 +180,12 @@ export default function Contact() {
               size="compact"
             />
 
-            {/* Said before anyone types: this form opens the visitor's own email app. With none set up (common on shared
-                phones and desktops) nothing would happen, so the direct address is first, not only after the press. */}
             <p className="mt-3 text-[14px] text-warm-secondary" data-testid="contact-how">
-              This form opens your email app with the message ready to send. No email app on this device? Write to{' '}
-              <a href="mailto:ngo.aquaterra@gmail.com" className="font-semibold text-brand-blue underline underline-offset-2">
-                ngo.aquaterra@gmail.com
-              </a>{' '}
-              or WhatsApp us below.
+              Tell us what you need. We reply on WhatsApp or by email, usually the same day. You can also write to{' '}
+              <a href={`mailto:${CONTACT_EMAIL}`} className="font-semibold text-brand-blue underline underline-offset-2">
+                {CONTACT_EMAIL}
+              </a>
+              .
             </p>
 
             <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-[14px]">
@@ -230,36 +227,24 @@ export default function Contact() {
                 )}
               </Field>
 
-              <Button type="submit" variant="primary" size={52}>
-                Open my email app
-                <ArrowRight className="h-[17px] w-[17px]" aria-hidden="true" />
+              <Button type="submit" variant="primary" size={52} busy={sending} disabled={sending} className="font-extrabold">
+                {sending ? 'Sending...' : 'Send'}
               </Button>
-              <span className="text-[13px] leading-[1.55] text-warm-label">
-                This opens an email to the two people who run Shikshaq. No newsletter, and we never
-                pass your number to a teacher without asking.
-              </span>
-              {sent ? (
-                <div role="status" className="rounded-[16px] bg-brand-subtle p-4 text-body-secondary text-brand-deep" data-testid="contact-sent">
-                  <p className="font-bold">Opening your email app.</p>
-                  <p className="mt-1">
-                    Nothing is sent until you press send there. Your message is still on this page. If no email app
-                    opened, copy it and send it yourself, or use WhatsApp below.
+              {sentTo ? (
+                <div role="status" className="flex items-center gap-3 rounded-[16px] bg-mint p-4 text-[15px] text-foreground" data-testid="contact-sent">
+                  <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-panel text-background">
+                    <Check className="h-4 w-4" strokeWidth={3} aria-hidden="true" />
+                  </span>
+                  <p className="min-w-0 break-words">
+                    <span className="font-bold">Sent.</span> We will reply to <span className="inline-block max-w-full break-words">{sentTo}</span> {replyBy(sentTo)}.
                   </p>
-                  <p className="mt-2">
-                    Write to{' '}
-                    <a href={`mailto:${CONTACT_EMAIL}`} className="font-semibold underline underline-offset-2">
-                      {CONTACT_EMAIL}
-                    </a>
-                  </p>
+                </div>
+              ) : null}
+              {failed ? (
+                <div role="alert" className="rounded-[16px] bg-brand-subtle p-4 text-body-secondary text-brand-deep" data-testid="contact-failed">
+                  <p className="font-bold">{failed.why ?? 'It did not send. Your message is still here.'}</p>
+                  {failed.why ? null : <p className="mt-1">Check your connection and press Send again, or send it another way:</p>}
                   <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-                    <button
-                      type="button"
-                      onClick={copyMessage}
-                      className="inline-flex min-h-11 items-center gap-1.5 font-semibold underline underline-offset-2"
-                    >
-                      {copied === 'yes' ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
-                      {copied === 'yes' ? 'Copied' : copied === 'failed' ? 'Could not copy, select the text above' : 'Copy my message'}
-                    </button>
                     <a
                       href={getWhatsAppLink('8240980312')}
                       target="_blank"
@@ -269,16 +254,22 @@ export default function Contact() {
                       <WhatsAppIcon className="h-4 w-4" />
                       WhatsApp us
                     </a>
-                    <button
-                      type="button"
-                      onClick={startNewMessage}
+                    <a
+                      href={composeMailto(CONTACT_REASON_LABEL[reason], { name, contact, message })}
                       className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2"
                     >
-                      Start a new message
+                      Email it
+                    </a>
+                    <button type="button" onClick={copyMessage} className="inline-flex min-h-11 items-center gap-1.5 font-semibold underline underline-offset-2">
+                      {copied === 'yes' ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+                      {copied === 'yes' ? 'Copied' : copied === 'failed' ? 'Could not copy, select the text above' : 'Copy my message'}
                     </button>
                   </div>
                 </div>
               ) : null}
+              <span className="text-[13px] leading-[1.55] text-warm-label">
+                This goes to the people who run Shikshaq. No newsletter, and we never pass your number to a teacher without asking.
+              </span>
             </form>
           </BentoPanel>
 

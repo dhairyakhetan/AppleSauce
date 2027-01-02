@@ -1,11 +1,11 @@
 // Map of subject path slugs to subject filter values
 // Special cases:
-// - Science maps to Physics, Chemistry, Biology (comma-separated = OR logic)
+// - Science maps to Science, Physics, Chemistry, Biology (comma-separated = OR logic)
 // - Commercial Studies maps to Commerce
 export const SUBJECT_PATH_TO_FILTER: Record<string, string> = {
   '/maths-tuition-teachers-in-kolkata': 'Maths',
   '/english-tuition-teachers-in-kolkata': 'English',
-  '/science-tuition-teachers-in-kolkata': 'Physics,Chemistry,Biology', // Science = Physics OR Chemistry OR Biology
+  '/science-tuition-teachers-in-kolkata': 'Science,Physics,Chemistry,Biology', // Science = the subject Science OR Physics OR Chemistry OR Biology
   '/commercial-studies-tuition-teachers-in-kolkata': 'Commerce', // Commercial Studies = Commerce
   '/physics-tuition-teachers-in-kolkata': 'Physics',
   '/chemistry-tuition-teachers-in-kolkata': 'Chemistry',
@@ -14,7 +14,7 @@ export const SUBJECT_PATH_TO_FILTER: Record<string, string> = {
   '/hindi-tuition-teachers-in-kolkata': 'Hindi',
   '/history-tuition-teachers-in-kolkata': 'History & Civics', // Note: FilterPanel uses 'History & Civics'
   '/geography-tuition-teachers-in-kolkata': 'Geography',
-  '/social-studies-tuition-teachers-in-kolkata': 'History & Civics,Geography', // Social Studies = History & Civics OR Geography
+  '/social-studies-tuition-teachers-in-kolkata': 'Social Studies,History & Civics,Geography', // the subject Social Studies OR History & Civics OR Geography
   '/economics-tuition-teachers-in-kolkata': 'Economics',
   '/accounts-tuition-teachers-in-kolkata': 'Accounts',
   '/business-studies-tuition-teachers-in-kolkata': 'Business Studies',

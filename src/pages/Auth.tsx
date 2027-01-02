@@ -507,7 +507,8 @@ export default function Auth() {
     if (isLogin === loginMode) return;
     setIsLogin(loginMode);
     setErrors({});
-    setFormData({ fullName: '', email: '', password: '', confirmPassword: '', newPassword: '', confirmNewPassword: '' });
+    // The email is the same either way, so it stays; the passwords do not.
+    setFormData((f) => ({ fullName: '', email: f.email, password: '', confirmPassword: '', newPassword: '', confirmNewPassword: '' }));
     setMagicLinkMode(false);
     setMagicSent(false);
   };

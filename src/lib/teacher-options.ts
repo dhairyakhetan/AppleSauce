@@ -16,6 +16,13 @@ export const CLASSES = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11',
 
 export const BOARDS = ['ICSE/ISC', 'CBSE', 'IGCSE', 'IB', 'State', 'N/A'];
 
+/** A listing's boards spelled as the choices above, each once: older rows say "ICSE", and two say "ICSE/ISC, ICSE". */
+export function tidyBoards(boards: string | null | undefined): string | null {
+  const list = (boards ?? '').split(',').map((b) => b.trim()).filter(Boolean)
+    .map((b) => (/^(icse|isc)$/i.test(b) ? 'ICSE/ISC' : b));
+  return [...new Set(list)].join(', ') || null;
+}
+
 export const AREAS = [
   'Alipore', 'Ballygunge', 'Behala', 'Bhowanipore', 'Gariahat', 'Garia', 'Jadavpur', 'Kasba',
   'New Alipore', 'Southern Avenue', 'Tollygunge', 'Hazra',

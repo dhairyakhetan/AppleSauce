@@ -3,12 +3,15 @@ import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { MathText } from '@/components/papers/math-text';
 import { OptionList, OrDivider, PaperHeader, QuestionMeta, QuestionRow, SectionTitle } from '@/components/papers/printed-paper';
+import { marksFact } from '@/lib/printed-max-marks';
 import { PaperRowEditor, rowKindWords } from '@/components/hod/PaperRowEditor';
 import { useDiscardGuard } from '@/components/hod/HodConfirm';
 import { deskLink, quietButton } from '@/components/hod/HodShared';
 import { actionToneClass } from '@/lib/checker-button-styles';
 import { alternativeRuns, formatPaperTime, marksShownInText, paperHeaderLines, partIndent, sectionHeadings, showIncompleteNote } from '@/lib/bank-paper-display';
 import { displayBodyWithoutDuplicateNumber } from '@/lib/checker-body';
+import { displayOptions, displayQuestionText } from '@/lib/question-display';
+import { countNoun } from '@/lib/count-noun';
 import { paperSourceName } from '@/lib/school-display';
 import type { HodApi } from '@/lib/hod-api';
 import {
@@ -22,6 +25,7 @@ import {
   leftOutText,
   liveOptionTexts,
   marksMismatch,
+  missingDetails,
   planLine,
   questionDepths,
   savedWords,
@@ -197,7 +201,7 @@ function SheetQuestion({
       const out = await api.sendBackCleared(q.id, note.trim());
       setMode(null);
       setNote('');
-      toast.success(sentBackClearedWords(label, out.offReady));
+      toast.success(sentBackClearedWords(label, out.offReady, out.toHod));
       onChanged();
     } catch (err) {
       setError(errorWords(err));
@@ -277,7 +281,9 @@ function SheetQuestion({
   }
 
   const unstaged = q.has_picture && !q.picture_staged && !q.figure_path;
-  const options = liveOptionTexts(q.options_raw);
+  // As the live page draws it: without the scanner's own notes and table bars (the edit box keeps the stored words).
+  const show = { hasPicture: Boolean(q.figure_path), number: q.display_number, marks: q.marks };
+  const options = displayOptions(liveOptionTexts(q.options_raw), q.body, show);
   const marks = q.marks !== null && !marksShownInText(q.marks, q.body) ? q.marks : null;
   return (
     <QuestionRow
@@ -431,7 +437,7 @@ function SheetQuestion({
         <QuestionMeta parts={[q.alternative_label]} />
         {q.instructions ? <MathText text={q.instructions} className="mb-1.5 text-[14px] italic leading-[1.55] text-warm-secondary" /> : null}
         {q.body.trim() ? (
-          <MathText text={displayBodyWithoutDuplicateNumber(q.body, q.display_number)} className="text-[15px] leading-[1.6] text-foreground" />
+          <MathText text={displayBodyWithoutDuplicateNumber(displayQuestionText(q.body, show), q.display_number)} className="text-[15px] leading-[1.6] text-foreground" />
         ) : (
           <p className="font-sans text-[14px] italic text-warm-label">This question has no words.</p>
         )}
@@ -902,7 +908,7 @@ export function PaperSheet({
   const byId = useMemo(() => new Map(questions.map((q) => [q.id, q])), [questions]);
   const real = useMemo(() => questions.filter(isRealQuestion), [questions]);
   const leftOut = leftOutText(counts.set_aside);
-  const mismatch = marksMismatch(h, paper.marks_from_questions);
+  const mismatch = marksMismatch(h, questions);
   // Some papers keep their general instructions as the first lines of the list, with nothing in the box.
   const topLines = useMemo(() => leadingInstructionRows(questions), [questions]);
   const topLinesSaved = instructionsAreSaved(h.general_instructions, topLines);
@@ -947,17 +953,13 @@ export function PaperSheet({
   }
   const { headline, sub } = paperHeaderLines({ exam: h.exam, year: h.year, cls: h.cls, subject: h.subject ?? '', board: h.board });
   const time = formatPaperTime(h.allowed_time_minutes);
-  const missing = [
-    h.school ? null : 'school',
-    h.allowed_time_minutes || h.time_not_printed ? null : 'time allowed',
-    h.marks ? null : 'maximum marks',
-  ].filter((x): x is string => Boolean(x));
+  const missing = missingDetails(preview.checks);
   const instructionsEditable = editable && editInstructions;
 
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2" aria-label="Paper summary" data-testid="sheet-summary">
-        <span className="rounded-full bg-muted px-3 py-1 text-[12px] font-semibold tabular-nums text-foreground">{counts.total} questions</span>
+        <span className="rounded-full bg-muted px-3 py-1 text-[12px] font-semibold tabular-nums text-foreground">{countNoun(counts.total, 'question')}</span>
         <span className="rounded-full bg-muted px-3 py-1 text-[12px] font-semibold tabular-nums text-foreground">{counts.passed} passed</span>
         {counts.open > 0 ? <span className="rounded-full bg-brand px-3 py-1 text-[12px] font-bold tabular-nums text-brand-foreground">{counts.open} still open</span> : null}
         {leftOut ? (
@@ -965,16 +967,16 @@ export function PaperSheet({
             {leftOut}
           </span>
         ) : null}
-        {paper.page_count > 0 ? <span className="text-[12px] text-warm-meta">{paper.page_count} printed pages</span> : null}
+        {paper.page_count > 0 ? <span className="text-[12px] text-warm-meta">{countNoun(paper.page_count, 'printed page')}</span> : null}
       </div>
       {mismatch ? (
         <p role="note" className="mb-3 rounded-2xl bg-brand-subtle px-4 py-3 text-[14px] text-foreground" data-testid="marks-mismatch">
           {mismatch}
         </p>
       ) : null}
-      {missing.length > 0 ? (
+      {missing ? (
         <p role="note" className="mb-3 rounded-2xl bg-muted px-4 py-3 text-[14px] text-foreground" data-testid="header-missing">
-          The live page leaves out what the paper has no value for. Not filled in yet: {missing.join(', ')}. Add {missing.length === 1 ? 'it' : 'them'} on the
+          The live page leaves out what the paper has no value for. Not filled in yet: {missing}. Add what is missing on the
           Details step.
         </p>
       ) : null}
@@ -989,7 +991,7 @@ export function PaperSheet({
           headline={headline}
           sub={sub}
           time={time}
-          marks={h.marks && h.marks > 0 ? h.marks : null}
+          marks={marksFact(null, h.marks ?? 0)}
           generalInstructions={null}
           incompleteNote={null}
         />

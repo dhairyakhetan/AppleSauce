@@ -3,7 +3,7 @@ import { MathText, OPTION_MATHS } from '@/components/papers/math-text';
 import { optionHasOwnLabel, partIndent, showIncompleteNote } from '@/lib/bank-paper-display';
 
 /* The public paper page, drawn the way the paper is printed: a centred header
-   (school, exam, class and subject, time allowed and maximum marks), the
+   (school, exam, class and subject, time allowed and the marks), the
    general instructions, centred section titles, and numbered questions with
    the number hanging in the left margin and the marks in brackets on the
    right, like the examiner's own sheet. The HOD publish preview
@@ -39,6 +39,7 @@ export function PaperHeader({
   sub,
   time,
   marks,
+  marksLoading = false,
   generalInstructions,
   incompleteNote,
 }: {
@@ -50,8 +51,12 @@ export function PaperHeader({
   sub: string;
   /** "2 hours 30 minutes", or null. */
   time: string | null;
-  /** Maximum marks, or null when the paper recorded none. */
-  marks: number | null;
+  /** `marksFact()` (lib/printed-max-marks.ts): "Maximum marks" with the figure printed on the paper, or, where none was
+   *  read, "Marks across all questions" with the sum. The sum is not a maximum ("attempt any four of seven" counts all
+   *  seven), so it is never called one. Null when there is neither. */
+  marks: { label: string; value: number } | null;
+  /** The printed figure is still being read: the line's height is held, so the sheet does not move when it comes. */
+  marksLoading?: boolean;
   generalInstructions: string | null;
   incompleteNote: string | null;
 }) {
@@ -67,7 +72,7 @@ export function PaperHeader({
         {source ? <p className="text-[13px] font-bold uppercase tracking-[0.12em]">{source}</p> : null}
         {title ? <h2 className="mt-1 text-balance text-[22px] font-bold leading-tight sm:text-[26px]">{title}</h2> : null}
         {subline ? <p className="mt-1 text-[15px]">{subline}</p> : null}
-        {time || marks ? (
+        {time || marks || marksLoading ? (
           <div className="mt-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-left text-[14px]">
             {time ? (
               <p data-testid="paper-time">
@@ -77,9 +82,11 @@ export function PaperHeader({
               <span />
             )}
             {marks ? (
-              <p className="tabular-nums" data-testid="paper-max-marks">
-                <span className="font-bold">Maximum marks:</span> {marks}
+              <p className="tabular-nums" data-testid="paper-marks">
+                <span className="font-bold">{marks.label}:</span> {marks.value}
               </p>
+            ) : marksLoading ? (
+              <p aria-hidden="true">&nbsp;</p>
             ) : null}
           </div>
         ) : null}

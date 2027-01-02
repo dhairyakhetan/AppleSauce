@@ -411,6 +411,7 @@ export const ACTION_LABELS: Record<string, (c: Ctx) => string> = {
   hod_send_paper_to_ai: () => 'sent a whole paper to the AI to be read again',
   hod_undo_send_paper_to_ai: () => 'took back sending a whole paper to the AI',
   hod_reopen_for_checking: (c) => `sent ${c.q} back to the student checkers with its paper`,
+  repair_to_hod: (c) => `moved ${c.q} to the HOD, because the picture of its page is missing`,
   hod_send_paper_back_to_checking: () => 'sent a paper back from Ready to the student checkers',
   hod_set_aside: (c) => `set ${c.q} aside`,
   hod_publish_override: () => 'published a paper even though a check had failed, and said why',

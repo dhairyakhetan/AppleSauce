@@ -1,4 +1,5 @@
 import type { SubmittedPaper } from '@/lib/submitted-papers';
+import { examMatches } from '@/lib/exam-groups';
 import { bankSubjectMatches } from '@/lib/subject-vocabulary';
 
 /* The submitted-paper half of Browse's papers view and its subject promo.
@@ -41,7 +42,7 @@ export function filterSubmittedPapers(rows: readonly SubmittedPaper[], f: Submit
         oneOf(f.classes, p.class) &&
         oneOf(f.boards, p.board) &&
         oneOf(f.schools, p.school) &&
-        oneOf(f.examTypes, p.exam_type),
+        examMatches(f.examTypes, p.exam_type ?? ''),
     )
     .sort((a, b) => b.year - a.year || a.school.localeCompare(b.school))
     .map((p) => ({

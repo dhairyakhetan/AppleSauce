@@ -119,6 +119,17 @@ describe('a marks-only or number-only fix never touches the words', () => {
     expect((plan(q, { ...draftsFromQuestion(q), marks: '' }) as { patch: { marks: number | null } }).patch.marks).toBeNull();
     expect((plan(q, { ...draftsFromQuestion(q), marks: '0.5' }) as { patch: { marks: number | null } }).patch.marks).toBe(0.5);
   });
+
+  it('a box emptied over a stored value is named, so the server stores none instead of keeping the old value', () => {
+    const q = Q({ id: 'q-m', display_number: '4', marks: 2 });
+    const clear = (d: Partial<ReturnType<typeof draftsFromQuestion>>, of = q) =>
+      (plan(of, { ...draftsFromQuestion(of), ...d }) as { patch: { clear?: string[] } }).patch.clear;
+    expect(clear({ marks: '' })).toEqual(['marks']);
+    expect(clear({ marks: '', number: ' ' })).toEqual(['marks', 'display_number']);
+    expect(clear({ marks: '3' })).toBeUndefined();
+    // Boxes that were empty all along are not "emptied".
+    expect(clear({ body: 'New words' }, Q({ id: 'q-n', display_number: null, marks: null }))).toBeUndefined();
+  });
 });
 
 describe('Enter on question after question answers THAT question (the stale-keys bug)', () => {

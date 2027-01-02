@@ -102,6 +102,7 @@ export function verdictWasSaved(entry: { kind: VerdictKind; payload: VerdictPayl
       if (patch.body != null && row.body !== patch.body) return false;
       if (patch.display_number != null && row.display_number !== patch.display_number) return false;
       if (patch.marks != null && row.marks !== patch.marks) return false;
+      if (patch.clear?.some((field) => row[field] != null)) return false;
       return true;
     }
     case 'ask_help':

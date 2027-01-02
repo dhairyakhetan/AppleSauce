@@ -1,5 +1,5 @@
 import { refreshHod } from '@/lib/hod-refresh';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -8,13 +8,14 @@ import { OptionList } from '@/components/checker/OptionList';
 import { BackLink, EmptyNote, ListSearch, ListSkeleton, LoadError, Notice, QuestionPicture, ago, deskLink, quietButton } from '@/components/hod/HodShared';
 import { HodQuestionDiagrams, useHodDiagrams } from '@/components/hod/HodQuestionDiagrams';
 import { QuestionFixForm } from '@/components/hod/QuestionFixForm';
-import { RouteTrail } from '@/components/hod/RouteTrail';
+import { ListStep, OwnStep, RouteTrail } from '@/components/hod/RouteTrail';
 import { ReasonBox, UndoStrip, useUndoWindow } from '@/components/hod/HodReason';
 import { SendPaperToAi } from '@/components/hod/SendPaperToAi';
 import { actionToneClass } from '@/lib/checker-button-styles';
 import { withoutShownFigureFlag } from '@/lib/checker-diagrams';
 import { adminFlagLines } from '@/lib/paper-edit';
 import type { RawOption } from '@/lib/checker-options';
+import { countNoun } from '@/lib/count-noun';
 import type { HodApi } from '@/lib/hod-api';
 import {
   canSendBack,
@@ -112,6 +113,25 @@ function QuestionCard({
   const [aiReason, setAiReason] = useState('');
   const [undoingSend, setUndoingSend] = useState(false);
   const sendUndo = useUndoWindow();
+  // The button that was pressed leaves the screen when a panel opens or closes. Put the keyboard where the work goes on
+  // (the first box of the panel, or the button that opened it), not at the top of the page.
+  const cardRef = useRef<HTMLLIElement | null>(null);
+  const seen = useRef<{ panel: Panel; busy: boolean }>({ panel: null, busy: false });
+  useEffect(() => {
+    const was = seen.current;
+    const card = cardRef.current;
+    if (busy) {
+      seen.current = { ...was, busy };
+      return;
+    }
+    seen.current = { panel, busy };
+    if (panel !== was.panel) {
+      const next = panel === null ? `[data-opens="${was.panel}"]` : panel === 'golive' ? '[data-cancel]' : 'textarea, input';
+      (card?.querySelector<HTMLElement>(next) ?? card)?.focus();
+    } else if (was.busy && document.activeElement === document.body) {
+      card?.focus({ preventScroll: true });
+    }
+  }, [panel, busy]);
   const label = labelOf(q);
   // The stored diagram of this question (owner, 13 Nov 2026: "diagram still missing"). Once one is on screen the
   // "figure missing" tip is no longer true, so it is left out, as on the checker's screen.
@@ -215,7 +235,13 @@ function QuestionCard({
   ].filter((x): x is string => Boolean(x));
 
   return (
-    <li className="rounded-[18px] bg-muted shadow-card p-4" data-testid="needs-question" id={`q-${q.id}`}>
+    <li
+      ref={cardRef}
+      tabIndex={-1}
+      className="rounded-[18px] bg-muted shadow-card p-4 outline-none focus-visible:ring-2 focus-visible:ring-focus"
+      data-testid="needs-question"
+      id={`q-${q.id}`}
+    >
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <p className="text-[15px] font-bold text-foreground">Question {label}</p>
         {q.escalated_at ? <p className="text-[12px] text-warm-meta">Sent {ago(q.escalated_at)}</p> : null}
@@ -295,7 +321,7 @@ function QuestionCard({
       {panel === 'back' || panel === 'aside' ? (
         <div className="mt-3">
           <label className="flex flex-col gap-1 text-[13px] font-semibold text-foreground">
-            {panel === 'back' ? 'A note for the students (optional)' : 'Why is it being left out? (required)'}
+            {panel === 'back' ? 'A note for the history (optional). The students do not see it.' : 'Why is it being left out? (required)'}
             <textarea
               value={note}
               onChange={(ev) => setNote(ev.target.value)}
@@ -363,28 +389,29 @@ function QuestionCard({
               type="button"
               className={cn(actionToneClass('brand'), 'h-[46.5px]')}
               disabled={busy || !questionHasContent(q)}
+              data-opens="golive"
               onClick={() => (goesLiveOnPass ? setPanel('golive') : void run(() => api.setQuestionState(q.id, 'pass'), `Question ${label} passed.`, passUndo))}
             >
               {busy ? 'Saving...' : 'Pass'}
             </button>
             {q.live_bank_question_id ? null : (
-              <button type="button" className={actionToneClass('dark')} disabled={busy} onClick={() => { setSaved(null); setPanel('fix'); }}>
+              <button type="button" className={actionToneClass('dark')} disabled={busy} onClick={() => { setSaved(null); setPanel('fix'); }} data-opens="fix">
                 Fix
               </button>
             )}
             {canSendBack(q) ? (
               // Quieter than Pass on purpose (owner, 26 Nov 2026): only the main answer is orange.
-              <button type="button" className={quietButton} disabled={busy} onClick={() => setPanel('back')}>
+              <button type="button" className={quietButton} disabled={busy} onClick={() => setPanel('back')} data-opens="back">
                 Send back to students
               </button>
             ) : null}
             {paperLive ? null : (
-              <button type="button" className={quietButton} disabled={busy} onClick={() => setPanel('aside')}>
+              <button type="button" className={quietButton} disabled={busy} onClick={() => setPanel('aside')} data-opens="aside">
                 Leave out
               </button>
             )}
             {canSendToAi(q) ? (
-              <button type="button" className={quietButton} disabled={busy} onClick={() => { setSaved(null); setPanel('toai'); }} data-testid="send-to-ai-open">
+              <button type="button" className={quietButton} disabled={busy} onClick={() => { setSaved(null); setPanel('toai'); }} data-testid="send-to-ai-open" data-opens="toai">
                 Send to AI
               </button>
             ) : null}
@@ -399,7 +426,7 @@ function QuestionCard({
             >
               {busy ? 'Saving...' : 'Pass, put it on the site'}
             </button>
-            <button type="button" className={quietButton} disabled={busy} onClick={cancel}>
+            <button type="button" className={quietButton} disabled={busy} onClick={cancel} data-cancel>
               Cancel
             </button>
           </>
@@ -477,8 +504,18 @@ function QuestionCard({
 export function SettledLine({ s, busy, onUndo }: { s: Pick<Settled, 'what' | 'undo'>; busy: boolean; onUndo: () => void }) {
   const canUndo = s.undo === 'reopen' || s.undo === 'reopen-words-stay';
   const note = undoNote(s.undo);
+  // The question's card was here and had the keyboard. It is gone, so this line takes it.
+  const lineRef = useRef<HTMLLIElement | null>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) lineRef.current?.focus({ preventScroll: true });
+  }, []);
   return (
-    <li className="flex flex-wrap items-center justify-between gap-2 rounded-[18px] bg-mint px-4 py-3" data-testid="settled-line">
+    <li
+      ref={lineRef}
+      tabIndex={-1}
+      className="flex flex-wrap items-center justify-between gap-2 rounded-[18px] bg-mint px-4 py-3 outline-none focus-visible:ring-2 focus-visible:ring-focus"
+      data-testid="settled-line"
+    >
       <div className="min-w-0">
         <p className="text-[14px] font-semibold text-foreground">{s.what}</p>
         {note ? (
@@ -691,7 +728,7 @@ function PaperList({ api, scope, sort, onSort }: { api: HodApi; scope: string; s
         </label>
       </div>
       {everyPaper.length > 4 ? <ListSearch value={search} onChange={setSearch} /> : null}
-      {list.length === 0 ? <EmptyNote>No paper matches. Clear the search.</EmptyNote> : null}
+      {list.length === 0 ? <EmptyNote>No paper matches. Clear the search.</EmptyNote> : <ListStep stage="needs_you" />}
       <ul className="space-y-3">
         {list.map((p) => (
           <li key={p.audit_paper_id} className="rounded-[18px] bg-muted shadow-card p-4" data-testid="needs-paper">
@@ -712,14 +749,14 @@ function PaperList({ api, scope, sort, onSort }: { api: HodApi; scope: string; s
                       {p.admin_bucket} the computer could not settle
                     </li>
                   ) : null}
-                  <li className="rounded-full bg-card px-3 py-1 text-[12px] tabular-nums text-warm-secondary">of {p.total} questions</li>
+                  <li className="rounded-full bg-card px-3 py-1 text-[12px] tabular-nums text-warm-secondary">of {countNoun(p.total, 'question')}</li>
                 </ul>
               </div>
               <Link to={deskLink('needs-you', p.audit_paper_id)} className={cn(actionToneClass('brand'), 'h-[46.5px] shrink-0')} aria-label={`Open ${p.title}`}>
                 Open
               </Link>
             </div>
-            <RouteTrail stage={trail.get(p.audit_paper_id)?.stage ?? 'needs_you'} className="mt-3" />
+            <OwnStep stage={trail.get(p.audit_paper_id)?.stage} listStage="needs_you" />
           </li>
         ))}
       </ul>

@@ -543,6 +543,13 @@ verified: real HTTP calls with a student JWT (the proofs are SQL-level role simu
 - [ ] **`P2` Signed-in checks.** F2 and the student screens need one pass with a real student account (the audit used role
       simulation only).
 
+**Messages from the Contact page (2 January 2027).** `contact_messages` holds names, numbers and emails, so nobody reads or writes
+the table directly: row security is on with no policy, and every grant is revoked from `anon`, `authenticated` and `public`.
+Visitors can only call `contact_submit` (checks the length of each box, a 10-digit number or an email, 5 a day per number, email or
+account, 200 a day in all, and keeps a repeat within 10 minutes once); only an admin can read or tick off messages
+(`admin_contact_messages`, `admin_contact_done`, `admin_contact_waiting`, each refusing with `42501`). Tested on a real in-memory
+database in `src/lib/contact-messages.test.ts`.
+
 ## 3. Reliability and observability
 
 This is the weakest area and the one with the least attention on it.

@@ -52,3 +52,15 @@ export function searchByName<T extends TeacherRecord>(records: T[], query: strin
   return results.map(result => result.item);
 }
 
+/** The teachers whose name holds every word typed, at least one of them in full.
+ *
+ *  Asked before the filters read out of the same words are trusted: "Sanskriti" is one letter from Sanskrit and "Garima"
+ *  one letter from Garia, so a search for a person used to come back with a subject or an area instead. */
+export function teachersNamed<T extends { name: string }>(records: T[], query: string): T[] {
+  const words = query.toLowerCase().match(/\p{L}[\p{L}\p{M}]*/gu) ?? [];
+  if (words.length === 0 || !words.some((w) => w.length >= 3)) return [];
+  return records.filter((record) => {
+    const parts: string[] = record.name.toLowerCase().match(/\p{L}[\p{L}\p{M}]*/gu) ?? [];
+    return words.every((w) => parts.some((p) => p.startsWith(w))) && words.some((w) => w.length >= 3 && parts.includes(w));
+  });
+}

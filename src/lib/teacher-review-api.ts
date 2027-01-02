@@ -249,6 +249,9 @@ export function detailsProblem(d: {
   if (!d.subjects?.trim()) return 'Pick at least one subject.';
   if (!d.classes_taught_for_backend?.trim()) return 'Pick at least one class.';
   if ((d.min_fees !== null && d.min_fees < 0) || (d.max_fees !== null && d.max_fees < 0)) return 'Fees cannot be negative.';
+  if ([d.min_fees, d.max_fees].some((f) => f !== null && (f === 0 || !Number.isInteger(f)))) {
+    return 'A fee must be a whole number of rupees above 0. Leave the box empty if there is no fee yet.';
+  }
   if (d.min_fees !== null && d.max_fees !== null && d.min_fees > d.max_fees) return 'The lowest fee is above the highest fee.';
   if (d.phone_number !== undefined && d.phone_number !== null && d.phone_number.replace(/\D/g, '').length !== 10) {
     return 'The phone number must be 10 digits.';
@@ -294,7 +297,7 @@ export interface TeacherReviewApi {
   teachers(): Promise<ReviewTeacher[]>;
   /** Approves a pending application and lists the teacher; returns the new teacher's id. */
   approve(applicationId: string): Promise<number>;
-  /** A reason is required; the teacher can read it. */
+  /** A reason is required. Only the staff screens show it; nothing tells the teacher. */
   reject(applicationId: string, reason: string): Promise<void>;
   updateApplication(applicationId: string, patch: ApplicationPatch): Promise<void>;
   updateTeacher(teacherId: number, patch: TeacherPatch): Promise<void>;

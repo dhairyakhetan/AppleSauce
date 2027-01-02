@@ -52,7 +52,8 @@ export function hodRefreshPlan(scope: string, change: HodChange): HodRefreshPlan
       };
     case 'needs-you':
       return {
-        now: [k('needs-you'), k('ready'), k('trail'), k('counts'), k('timeline')],
+        // A settled question also stops waiting for the AI, so the number on Send to AI moves.
+        now: [k('needs-you'), k('ai-redo-count'), k('ready'), k('trail'), k('counts'), k('timeline')],
         later: [k('assignments'), k('unassigned'), k('preview'), k('live'), k('ai-redo')],
       };
     case 'ai-redo':

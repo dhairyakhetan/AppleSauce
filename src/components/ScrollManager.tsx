@@ -44,8 +44,10 @@ export function ScrollManager() {
 
   // Continuously persist THIS location's scroll position, keyed by history
   // entry (location.key is unique per entry, unlike pathname+search which
-  // repeats across visits to the same URL). Read back on a future POP to
-  // that exact entry.
+  // repeats across visits to the same URL) AND address: the first page of
+  // every full load has the same key, "default", so the key alone opened a
+  // teacher's page at the spot where some earlier page had been left. Read
+  // back on a future POP to that exact entry.
   //
   // useLayoutEffect, and no save in the cleanup: by the time a passive
   // cleanup ran, the NEXT page had already committed, the document had shrunk
@@ -56,7 +58,7 @@ export function ScrollManager() {
   // phase detaches the old key before that clamp can be recorded against it;
   // the scroll events already recorded the real position.
   useLayoutEffect(() => {
-    const key = location.key;
+    const key = entryKey(location);
     const onScroll = () => saveScroll(key, window.scrollY);
     /* Leaving the page: record the exact spot and write the store out now. */
     const onLeave = () => {
@@ -82,7 +84,8 @@ export function ScrollManager() {
       document.removeEventListener('visibilitychange', onVisibility);
       document.removeEventListener('click', onScroll, true);
     };
-  }, [location.key]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the entry, not the location object, decides
+  }, [entryKey(location)]);
 
   useEffect(() => {
     const prev = prevLocationRef.current;
@@ -113,7 +116,7 @@ export function ScrollManager() {
     }
 
     if (navigationType === 'POP') {
-      const target = readScroll(location.key);
+      const target = readScroll(entryKey(location));
       if (!target) {
         window.scrollTo(0, 0);
         return;
@@ -129,6 +132,11 @@ export function ScrollManager() {
   }, [location, navigationType]);
 
   return null;
+}
+
+/** One history entry at one address. */
+function entryKey(location: { key: string; pathname: string; search: string }): string {
+  return `${location.key} ${location.pathname}${location.search}`;
 }
 
 const STORAGE_KEY = 'shikshaq_scroll_positions';
@@ -268,6 +276,7 @@ function restoreTo(target: number): { cancelled: boolean } {
 /* Exported for the pure-logic tests -- the storage/timeout maths deserves to
    be pinned independently of mounting a real router and a real DOM. */
 export {
+  entryKey as __entryKey,
   readStore as __readStore,
   saveScroll as __saveScroll,
   flushScroll as __flushScroll,

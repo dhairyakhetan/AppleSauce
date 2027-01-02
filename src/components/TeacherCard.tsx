@@ -219,7 +219,7 @@ function TeacherCardComponent({
   // experience/fee facts moved into rowBadgeRow as separate pills/text
   // below. grid/grid-compact keep the joined-text line exactly as before.
   const factsParts = [
-    !isCompact && !isRow && experienceYears != null ? `${experienceYears} yrs` : null,
+    !isCompact && !isRow && experienceYears != null ? `${experienceYears} ${experienceYears === 1 ? 'yr' : 'yrs'}` : null,
     // Plain `grid` already shows area in metaRow ("Class range · Area") —
     // repeating it here read as the same fact printed twice on one card.
     !isCompact && !isPlainGrid && !isRow ? area || null : null,
@@ -446,7 +446,7 @@ function TeacherCardComponent({
   // for this variant only.
   const experienceBadge = isRow && experienceYears != null ? (
     <span className="inline-flex h-[26px] items-center rounded-full bg-card px-[10px] text-[12px] font-semibold tabular-nums text-warm-secondary">
-      {experienceYears} yrs
+      {experienceYears} {experienceYears === 1 ? 'yr' : 'yrs'}
     </span>
   ) : null;
   const feeBadgeText = isRow && feeLabel ? (

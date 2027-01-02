@@ -168,7 +168,7 @@ export default function SchoolsPage() {
               line1="Papers from"
               ordinal="01"
               line2="every school"
-              support="Free to read, with marking schemes where the boards publish them."
+              support="Free to read."
             />
           </BentoPanel>
 

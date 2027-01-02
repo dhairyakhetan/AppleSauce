@@ -13,6 +13,9 @@ import type { ContextRow } from '@/lib/checker-context';
 import type { CheckerQuestion, QuestionDiagram } from '@/lib/checker-api';
 import { checkerSaveRoute, TYPO_NEEDS_VERSION } from '@/lib/checker-save';
 
+/** A box the checker may empty on purpose: the server then stores "none" instead of keeping the old value. */
+export type ClearableField = 'marks' | 'display_number';
+
 export type VerdictAction = 'pass' | 'fix' | 'skip' | 'ask_help' | 'ask_ai_redo';
 
 export interface VerdictAndNextInput {
@@ -24,7 +27,7 @@ export interface VerdictAndNextInput {
   /** The version the checker saw (CheckerQuestion.version). Required for pass and fix. */
   version?: number | null;
   /** fix: what to change. */
-  patch?: { body?: string | null; display_number?: string | null; marks?: number | null; options?: unknown[] };
+  patch?: { body?: string | null; display_number?: string | null; marks?: number | null; options?: unknown[]; clear?: ClearableField[] };
   /** fix: the printed paper itself has a typo and the checker corrected it. */
   printedTypo?: boolean;
   typoNote?: string | null;
@@ -80,6 +83,8 @@ export function verdictAndNextArgs(input: VerdictAndNextInput): Record<string, u
     p_typo_note: input.typoNote?.trim() || null,
     p_reason: input.reason ?? null,
     p_include_skipped: Boolean(input.includeSkipped),
+    // Sent only when a box was emptied, so every other answer works with the older function too.
+    ...(input.action === 'fix' && input.patch?.clear?.length ? { p_clear: input.patch.clear } : {}),
   };
 }
 

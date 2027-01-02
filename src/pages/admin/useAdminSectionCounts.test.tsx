@@ -52,6 +52,8 @@ const NAV_OK = { applications: 4, reviews: 2, ready: 99, admin_queue: 99 };
 const DESK_OK = { ready: 9, ready_ok: 6, needs_you_questions: 41, student_uploads_pending: 3 };
 function setRpc(nav: { data: unknown; error: unknown } | 'throw', desk: { data: unknown; error: unknown } | 'throw') {
   rpc.mockImplementation((fn: string) => {
+    // The messages count is its own call; here the database file for it is not in yet, which is not a failure.
+    if (fn === 'admin_contact_waiting') return Promise.resolve({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
     const answer = fn === 'hod_desk_counts' ? desk : nav;
     if (answer === 'throw') return Promise.reject(new Error('network down'));
     return Promise.resolve(answer);

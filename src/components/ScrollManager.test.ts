@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  __entryKey,
   __MAX_ENTRIES,
   __FLUSH_MS,
   __RESTORE_TIMEOUT_MS,
@@ -45,6 +46,13 @@ describe('saveScroll / readScroll', () => {
   it('round-trips a saved position', () => {
     __saveScroll('a', 400);
     expect(__readScroll('a')).toBe(400);
+  });
+
+  it('a page opened fresh never gets the spot another page was left at', () => {
+    // Every full page load starts on the key "default".
+    __saveScroll(__entryKey({ key: 'default', pathname: '/faq', search: '' }), 1800);
+    expect(__readScroll(__entryKey({ key: 'default', pathname: '/past-papers', search: '' }))).toBeUndefined();
+    expect(__readScroll(__entryKey({ key: 'default', pathname: '/faq', search: '' }))).toBe(1800);
   });
 
   it('treats an unsaved key as no previous position', () => {

@@ -741,6 +741,10 @@ export function createFakeCheckerApi(): FakeCheckerApi {
         printedTypo: input.printedTypo,
         typoNote: input.typoNote,
       });
+      // Like p_clear (20261231150000): a box the checker emptied is stored as none.
+      const saved = allQuestions.find((x) => x.id === input.questionId);
+      if (saved && input.patch?.clear?.includes('marks')) saved.marks = null;
+      if (saved && input.patch?.clear?.includes('display_number')) saved.display_number = null;
       if (replacedOptions) {
         const last = [...actions].reverse().find((a) => a.id === input.questionId && a.kind === 'fix');
         if (last?.prev) {

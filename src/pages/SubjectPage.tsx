@@ -65,6 +65,14 @@ export default function SubjectPage() {
     return <Navigate to={address} replace />;
   }
 
+  /* The subject was changed in Filters: this page is headed "Maths tuition teachers", so a list of Physics teachers
+     belongs on the general list, with every other filter kept. */
+  const own = [...filterValue.split(','), subjectLabel ?? ''].map((s) => s.trim().toLowerCase());
+  const asked = (searchParams.get('filter_subjects') ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  if (asked.length > 0 && !asked.some((s) => own.includes(s))) {
+    return <Navigate to={`/all-tuition-teachers-in-kolkata${location.search}`} replace />;
+  }
+
   if (!hasSetInitialFilterRef.current) {
     hasSetInitialFilterRef.current = true;
   }

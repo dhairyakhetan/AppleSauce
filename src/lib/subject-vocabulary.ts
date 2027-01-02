@@ -37,6 +37,21 @@ export function bankSubjectToSite(subject: string | null | undefined): string {
   return BANK_TO_SITE[s.toLowerCase()] ?? s;
 }
 
+/* The names a cover page gives to parts of one subject. A paper keeps the name it carries ("Class X English Literature"),
+   but it is found under the subject: English, History & Civics, Maths. Without this the 6 of 27 papers named "English
+   Language" or "English 1" were missing from English, and "History" from History & Civics. */
+const SUBJECT_FAMILIES: ReadonlyArray<[RegExp, string]> = [
+  [/^english\b/i, 'English'],
+  [/^history\b/i, 'History & Civics'],
+  [/^(?:applied\s+)?math(?:s|ematics)\b/i, 'Maths'],
+];
+
+/** The subject a filter, a tile or a teacher link files this bank subject under. Unknown subjects pass through. */
+export function bankSubjectFacet(subject: string | null | undefined): string {
+  const site = bankSubjectToSite(subject);
+  return SUBJECT_FAMILIES.find(([name]) => name.test(site))?.[1] ?? site;
+}
+
 /**
  * True when a site-side subject filter should match a bank paper.
  *
@@ -48,7 +63,7 @@ export function bankSubjectMatches(siteLabel: string, bankSubject: string): bool
   const want = siteLabel.trim().toLowerCase();
   if (!want) return true;
   const have = bankSubjectToSite(bankSubject).toLowerCase();
-  if (want === have) return true;
+  if (want === have || want === bankSubjectFacet(bankSubject).toLowerCase()) return true;
   // Also accept the raw bank spelling, so an existing link that already says
   // ?filter_subjects=Mathematics keeps working rather than silently breaking.
   return want === (bankSubject ?? '').trim().toLowerCase()

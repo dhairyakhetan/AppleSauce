@@ -32,6 +32,17 @@ describe('Assignments: bulk views', () => {
     expect(out).toMatch(/<button[^>]*disabled=""[^>]*aria-busy="true"|<button[^>]*aria-busy="true"[^>]*disabled=""/);
   });
 
+  it('says before Assign is pressed how many ticked papers this person cannot get', () => {
+    const bar = (cannotTake: number) => renderToStaticMarkup(
+      <BulkBar count={17} cannotTake={cannotTake} options={[{ value: 'u1', label: 'Checker (Class 9)' }]} value="u1" onValue={() => {}} onAssign={() => {}} onClear={() => {}} progress={null} />,
+    );
+    expect(bar(5)).toContain('5 of the 17 will stay here');
+    expect(bar(5)).toContain('The other 12 will be given');
+    expect(bar(17)).toContain('cannot get any of these');
+    expect(bar(17)).toMatch(/<button[^>]*disabled=""[^>]*>Assign</);
+    expect(bar(0)).not.toContain('bulk-cannot-take');
+  });
+
   it('select all shows the count and the number ticked', () => {
     const out = renderToStaticMarkup(<SelectAllRow listLength={12} selectedCount={3} onChange={() => {}} />);
     expect(out).toContain('Select all 12');
@@ -102,7 +113,9 @@ describe('Assignments: the tab wiring', () => {
 
   it('a bulk give counts what really landed and keeps the rest ticked', () => {
     expect(src).toContain('checkBulk(results, list, toId, targetName)');
-    expect(src).toMatch(/setSelected\(new Set\(checked\.results\.filter\(\(r\) => !r\.ok\)/);
+    // Only the papers that landed lose their tick: refused ones, and ones this person could not be given, stay ticked.
+    expect(src).toContain('checked.results.filter((r) => r.ok)');
+    expect(src).toContain('filter((id) => !landed.has(id))');
     expect(src).toContain('setRefusal(checked.alert)');
   });
 

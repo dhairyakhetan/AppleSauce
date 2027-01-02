@@ -13,7 +13,7 @@ import { filterSubmittedPapers } from '@/lib/submitted-paper-filter';
 import { readShown, writeShown } from '@/lib/results-shown';
 import { bankSubjectToSite, bankSubjectMatches } from '@/lib/subject-vocabulary';
 import { bankClassMatches } from '@/utils/romanNumerals';
-import { parsePaperQuery, paperQueryHasFacets } from '@/lib/paper-query';
+import { paperBoardMatches, paperTextMatches, parsePaperQuery, paperQueryHasFacets } from '@/lib/paper-query';
 import { filterToKnownVocabulary } from '@/lib/paper-filter-validation';
 import { SUBJECTS, CLASSES, BOARDS } from '@/utils/searchFacets';
 import { FilterChips, type FilterChipItem } from '@/components/FilterChips';
@@ -26,7 +26,8 @@ import { useSentenceBuilder } from '@/hooks/useSentenceBuilder';
 import { useChromeConfig } from '@/components/layout/AppShell';
 import { ArrowLeft } from 'lucide-react';
 import { getSubjectPalette } from '@/lib/subject-palette';
-import { displaySchool, schoolSearchTerms } from '@/lib/school-display';
+import { displaySchool } from '@/lib/school-display';
+import { readSchoolParams, setSchoolParams } from '@/lib/school-params';
 
 interface Paper {
   id: string;
@@ -109,8 +110,8 @@ export default function PaperResults() {
   const rawSubjectFilters = parseArrayParam(searchParams.get('filter_subjects'));
   const rawClassFilters = parseArrayParam(searchParams.get('filter_classes'));
   const rawBoardFilters = parseArrayParam(searchParams.get('filter_boards'));
-  const rawSchoolFilters = parseArrayParam(searchParams.get('filter_schools'));
-  const yearFilters = parseArrayParam(searchParams.get('filter_years'));
+  // Four digits and nothing else: these reach the heading too (see below).
+  const yearFilters = parseArrayParam(searchParams.get('filter_years')).filter((v) => /^(?:19|20)\d{2}$/.test(v));
 
   /* R4G6: a filter_* value from the URL used to reach the heading, <title>
      and the Supabase query unchecked -- ?filter_classes=%25%25%25 rendered
@@ -128,11 +129,13 @@ export default function PaperResults() {
      through unchecked rather than being wrongly dropped while still loading. */
   const subjectFilters = filterToKnownVocabulary(
     rawSubjectFilters.map((v) => bankSubjectToSite(v) || v),
-    SUBJECTS,
+    // The bank's own names count too ("English Literature"): dropped, that link opened every paper on the site.
+    [...SUBJECTS, ...(bankQuery.data ?? []).map((p) => p.subject)],
   );
   const classFilters = filterToKnownVocabulary(rawClassFilters, CLASSES);
   const boardFilters = filterToKnownVocabulary(rawBoardFilters, BOARDS);
   const knownSchoolNames = bankQuery.data?.length ? bankQuery.data.map((p) => p.school) : null;
+  const rawSchoolFilters = readSchoolParams(searchParams, knownSchoolNames);
   const schoolFilters = knownSchoolNames
     ? filterToKnownVocabulary(rawSchoolFilters, knownSchoolNames)
     : rawSchoolFilters;
@@ -226,7 +229,6 @@ export default function PaperResults() {
      filter parsing that now depends on it -- see R4G6's comment there.) */
   const bankMatches = useMemo(() => {
     const rows = bankQuery.data ?? [];
-    const needle = freeText.toLowerCase();
     const eq = (want: string[], value: string) =>
       want.length === 0 || want.some((w) => w.toLowerCase() === value.toLowerCase());
     return rows.filter((p) =>
@@ -241,14 +243,10 @@ export default function PaperResults() {
          The submitted `papers` list (above) is matched separately: its `class`
          column is already Arabic-numeral native. */
       (effectiveClasses.length === 0 || effectiveClasses.some((w) => bankClassMatches(w, p.class))) &&
-      eq(effectiveBoards, p.board) &&
+      (effectiveBoards.length === 0 || effectiveBoards.some((w) => paperBoardMatches(w, p.board, p.class))) &&
       eq(schoolFilters, p.school) &&
       (effectiveYears.length === 0 || effectiveYears.includes(p.year)) &&
-      (!needle ||
-        p.title.toLowerCase().includes(needle) ||
-        p.school.toLowerCase().includes(needle) ||
-        schoolSearchTerms(p.school).some((t) => t.toLowerCase().includes(needle)) ||
-        p.subject.toLowerCase().includes(needle)));
+      paperTextMatches(freeText, p));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bankQuery.data, freeText, effectiveSubjects, effectiveClasses, effectiveBoards, schoolFiltersKey, effectiveYears]);
   // Presentation-only: shows the back-to-top affordance once the student has
@@ -279,12 +277,13 @@ export default function PaperResults() {
       classFilters.length ? `Class ${classFilters.join(', ')}` : '',
       subjectFilters.length ? subjectFilters.join(', ') : '',
       schoolFilters.length ? Array.from(new Set(schoolFilters.map(displaySchool))).join(', ') : '',
+      yearFilters.join(', '),
     ].filter(Boolean);
     return parts.length ? `${parts.join(' ')} papers` : 'Past papers';
     // Depend on the raw joined params (not just the first value) so the heading
     // updates when a non-first value in the list changes, matching the fetch effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, subjectFiltersKey, classFiltersKey, boardFiltersKey, schoolFiltersKey]);
+  }, [q, subjectFiltersKey, classFiltersKey, boardFiltersKey, schoolFiltersKey, yearFiltersKey]);
 
   usePageMeta(
     `${heading} | Shikshaq`,
@@ -312,7 +311,7 @@ export default function PaperResults() {
   // intact — so a student filtering by two subjects can drop one without
   // losing the other.
   const removeFilterValue = (
-    key: 'filter_subjects' | 'filter_classes' | 'filter_boards' | 'filter_schools',
+    key: 'filter_subjects' | 'filter_classes' | 'filter_boards' | 'filter_years',
     value: string
   ) => {
     const current = parseArrayParam(searchParams.get(key));
@@ -329,15 +328,9 @@ export default function PaperResults() {
      in a loop drops all but the last removal — the second call rebuilds
      `next` from the still-unmodified `searchParams`, discarding the first
      call's edit. This removes every value named in one pass instead. */
-  const removeFilterValues = (
-    key: 'filter_subjects' | 'filter_classes' | 'filter_boards' | 'filter_schools',
-    values: string[],
-  ) => {
-    const current = parseArrayParam(searchParams.get(key));
-    const remaining = current.filter((v) => !values.includes(v));
+  const removeSchools = (values: string[]) => {
     const next = new URLSearchParams(searchParams);
-    if (remaining.length > 0) next.set(key, remaining.join(','));
-    else next.delete(key);
+    setSchoolParams(next, schoolFilters.filter((v) => !values.includes(v)));
     setSearchParams(next);
   };
 
@@ -399,11 +392,16 @@ export default function PaperResults() {
       ).map(([label, raws]) => ({
         key: `filter_schools:${label}`,
         label,
-        onRemove: () => removeFilterValues('filter_schools', raws),
+        onRemove: () => removeSchools(raws),
+      })),
+      ...yearFilters.map((v) => ({
+        key: `filter_years:${v}`,
+        label: v,
+        onRemove: () => removeFilterValue('filter_years', v),
       })),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [subjectFiltersKey, classFiltersKey, boardFiltersKey, schoolFiltersKey],
+    [subjectFiltersKey, classFiltersKey, boardFiltersKey, schoolFiltersKey, yearFiltersKey],
   );
 
   /* Bank matches lead, then the submitted papers (a scan, not questions).
@@ -440,21 +438,16 @@ export default function PaperResults() {
   const countBankMatches = useCallback(
     (subjects: string[], classes: string[], boards: string[], schools: string[], years: number[]) => {
       const rows = bankQuery.data ?? [];
-      const needle = freeText.toLowerCase();
       const eq = (want: string[], value: string) =>
         want.length === 0 || want.some((w) => w.toLowerCase() === value.toLowerCase());
       return rows.filter(
         (p) =>
           (subjects.length === 0 || subjects.some((w) => bankSubjectMatches(w, p.subject))) &&
           (classes.length === 0 || classes.some((w) => bankClassMatches(w, p.class))) &&
-          eq(boards, p.board) &&
+          (boards.length === 0 || boards.some((w) => paperBoardMatches(w, p.board, p.class))) &&
           eq(schools, p.school) &&
           (years.length === 0 || years.includes(p.year)) &&
-          (!needle ||
-            p.title.toLowerCase().includes(needle) ||
-            p.school.toLowerCase().includes(needle) ||
-            schoolSearchTerms(p.school).some((t) => t.toLowerCase().includes(needle)) ||
-            p.subject.toLowerCase().includes(needle)),
+          paperTextMatches(freeText, p),
       ).length;
     },
     [bankQuery.data, freeText],
@@ -484,10 +477,11 @@ export default function PaperResults() {
       const subjects = paramKey === 'filter_subjects' ? effectiveSubjects.filter((v) => v !== value) : effectiveSubjects;
       const classes = paramKey === 'filter_classes' ? effectiveClasses.filter((v) => v !== value) : effectiveClasses;
       const boards = paramKey === 'filter_boards' ? effectiveBoards.filter((v) => v !== value) : effectiveBoards;
-      const schools = paramKey === 'filter_schools' ? schoolFilters.filter((v) => v !== value) : schoolFilters;
-      const bankCount = countBankMatches(subjects, classes, boards, schools, effectiveYears);
+      const schools = paramKey === 'filter_schools' ? schoolFilters.filter((v) => displaySchool(v) !== value) : schoolFilters;
+      const years = paramKey === 'filter_years' ? effectiveYears.filter((v) => String(v) !== value) : effectiveYears;
+      const bankCount = countBankMatches(subjects, classes, boards, schools, years);
       const submittedCount = filterSubmittedPapers(submittedQuery.data ?? [], {
-        subjects, classes, boards, schools, years: effectiveYears, freeText,
+        subjects, classes, boards, schools, years, freeText,
       }).length;
       return [chip.key, bankCount + submittedCount];
     });
@@ -559,7 +553,8 @@ export default function PaperResults() {
             <h1 className="font-display text-[27px] font-normal leading-[1.05] tracking-[-0.035em] text-white lg:text-[44px] lg:leading-[1.02] lg:tracking-[-0.04em]">
               {heading}
             </h1>
-            <span
+            {/* No count until there is a list to count: "0 papers found" over "Unable to load" said there were none. */}
+            {!listFailed && <span
               /* P1-2/P2-5: a filter-driven refetch that already has a real
                  count on screen keeps showing it (and keeps its settled key)
                  instead of resetting to "Counting…" — that reset was its own
@@ -588,7 +583,7 @@ export default function PaperResults() {
                 : soonInMatches > 0
                   ? paperCountLabel(readyTotal, soonInMatches)
                   : `${shownTotal.toLocaleString('en-IN')} paper${shownTotal === 1 ? '' : 's'} found`}
-            </span>
+            </span>}
           </div>
         </BentoPanel>
 

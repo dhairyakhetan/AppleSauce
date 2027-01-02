@@ -7,6 +7,7 @@ import { AdminPillButton } from '@/components/admin/AdminPillButton';
 import { AdminStatusPill } from '@/pages/admin/AdminTable';
 import { validateImageSrc } from '@/utils/imageSanitizer';
 import { formatFeeRange } from '@/lib/fee-range';
+import { timeWords } from '@/lib/history-labels';
 import { APPLICATION_STATUS_LABEL, docsLabel, placeWords } from '@/lib/teacher-review-api';
 import { STATUS_TONE, TEXTED_OPTIONS, type TeacherApplication, type TextedStatus } from '@/lib/admin-applications';
 import { cn } from '@/lib/utils';
@@ -156,7 +157,7 @@ export function ApplicationDialog({ app, position, prevId, nextId, reviewerName,
           {pending && rejecting ? (
             <section className="rounded-[18px] bg-destructive/10 p-4 md:col-span-2">
               <label htmlFor="reject-reason" className="text-[13px] font-bold text-foreground">
-                Why is this application being rejected? The teacher can read this.
+                Why is this application being rejected? This is for the team. The teacher is not told automatically.
               </label>
               <Textarea
                 id="reject-reason"
@@ -172,7 +173,7 @@ export function ApplicationDialog({ app, position, prevId, nextId, reviewerName,
 
           <div className="flex flex-wrap items-center gap-2 md:col-span-2">
             <AdminStatusPill status={STATUS_TONE[app.status]} label={APPLICATION_STATUS_LABEL[app.status]} />
-            <span className="text-[13px] text-warm-secondary">Applied {new Date(app.created_at).toLocaleString()}</span>
+            <span className="text-[13px] text-warm-secondary">Applied {timeWords(app.created_at)}</span>
           </div>
 
           <Section title="Contact">
@@ -284,7 +285,7 @@ export function ApplicationDialog({ app, position, prevId, nextId, reviewerName,
               <div className="space-y-1 text-[14px] text-warm-prose">
                 {app.reviewed_at ? (
                   <p>
-                    {APPLICATION_STATUS_LABEL[app.status]} on {new Date(app.reviewed_at).toLocaleString()}
+                    {APPLICATION_STATUS_LABEL[app.status]} on {timeWords(app.reviewed_at)}
                     {app.reviewed_by ? ` by ${reviewerName || 'an admin'}` : ''}.
                   </p>
                 ) : null}

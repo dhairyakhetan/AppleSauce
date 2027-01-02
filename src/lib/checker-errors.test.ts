@@ -57,9 +57,18 @@ describe('checkerErrorAdvice', () => {
 
   it('moves on when someone else changed the question (40001)', () => {
     expect(checkerErrorAdvice({ code: '40001', message: 'stale question text, reload and retry' }).moveOn).toBe(true);
-    expect(
-      checkerErrorAdvice({ code: '40001', message: 'This question already has an unapplied split pending' }).moveOn,
-    ).toBe(true);
+  });
+
+  it('a question that was already split stays on screen and does not blame someone else', () => {
+    const a = checkerErrorAdvice({ code: '40001', message: 'This question already has an unapplied split pending; resolve it before splitting again' });
+    expect(a.moveOn).toBe(false);
+    expect(a.message).toMatch(/already split once/);
+  });
+
+  it('asking the HOD about an answered question says what to do, and does not blame someone else', () => {
+    const a = checkerErrorAdvice({ code: '40001', message: 'This question was already answered, so it was not sent to the HOD.' });
+    expect(a.moveOn).toBe(true);
+    expect(a.message).toMatch(/not sent to the HOD.*press Undo, then Ask the HOD/);
   });
 
   it('explains a split point the server refused', () => {

@@ -1,4 +1,4 @@
-/* The Updates page (/updates) and the "What's new" pop-up for HODs and admins.
+/* The Updates page (/updates) and the one line of news at the top of the staff screens.
 
    Owner, 30 Nov 2026: every pull request that reaches `main` adds one entry to
    src/content/site-updates.ts, so the people who are not in touch with the owner
@@ -6,7 +6,7 @@
    in CLAUDE.md ("Updates page").
 
    This file holds the shape of an entry and the pure rules: who may see an entry
-   and which entries the pop-up shows. No React, so the tests run in node.
+   and which one a staff screen names. No React, so the tests run in node.
 
    Visibility is display only, never a secret: the entries ship in the bundle like
    any other copy. An entry about a staff screen is hidden from the public because
@@ -73,8 +73,9 @@ export interface SiteUpdate {
   features: UpdateFeature[];
   /** What was broken and is now fixed, one plain sentence each ("X used to happen. Now Y."). */
   fixes: string[];
-  /** True to show this update in the "What's new" pop-up to HODs and admins. Use it for
-   *  features an HOD or admin will want to know about, not for fixes alone. */
+  /** True to name this update's first feature in the one line of news at the top of its own team's screen (`area`:
+   *  checker, hod or games). Use it for something that team will want to know about, not for fixes alone. (The name is
+   *  from the pop-up this line replaced on 2 Jan 2027.) */
   popup?: boolean;
 }
 
@@ -113,13 +114,21 @@ export function formatUpdateDate(iso: string): string {
   return `${d} ${months[m - 1]} ${y}`;
 }
 
-/* ---------- The pop-up ---------- */
+/* ---------- One line of news on the staff screens ---------- */
 
-/** The pop-up never digs further back than this, so an HOD who signs in for the first time
- *  is not walked through a month of old news. */
-export const POPUP_MAX_AGE_DAYS = 21;
-/** At most this many updates in one pop-up; the rest wait on the Updates page. */
-export const POPUP_MAX_UPDATES = 3;
+/** A staff screen, and so the team reading it. */
+export type StaffTeam = 'checker' | 'hod' | 'admin' | 'games';
+
+/** What is news for each team: what changed on its own screens. Everything else waits on the Updates page. */
+const TEAM_AREAS: Record<StaffTeam, readonly UpdateArea[]> = {
+  checker: ['checker'],
+  hod: ['hod'],
+  admin: ['hod', 'teachers'],
+  games: ['games'],
+};
+
+/** News never digs further back than this, so someone who signs in for the first time does not read old news. */
+export const NEWS_MAX_AGE_DAYS = 21;
 
 function daysBetween(fromIso: string, to: Date): number {
   const [y, m, d] = fromIso.split('-').map(Number);
@@ -128,22 +137,27 @@ function daysBetween(fromIso: string, to: Date): number {
   return Math.round((today - from) / 86_400_000);
 }
 
-/** The updates the pop-up should show this HOD or admin now: marked `popup`, visible to them,
- *  not seen before, recent; newest first. Empty means no pop-up. */
-export function popupUpdates(
+/** The updates this team has not seen: marked `popup`, about its own screens, visible to this person, recent; newest
+ *  first. The line names the first one. Empty means no line. */
+export function teamNews(
   all: readonly SiteUpdate[],
+  team: StaffTeam,
   viewer: Viewer,
   seen: ReadonlySet<string>,
   now: Date,
 ): SiteUpdate[] {
-  if (!viewer.isHod) return [];
-  return all
-    .filter((u) => u.popup && canSee(u, viewer) && !seen.has(u.id) && u.features.length > 0)
-    .filter((u) => {
-      const age = daysBetween(u.date, now);
-      return age >= 0 && age <= POPUP_MAX_AGE_DAYS;
-    })
-    .slice(0, POPUP_MAX_UPDATES);
+  return all.filter((u) => {
+    if (!u.popup || u.features.length === 0 || seen.has(u.id)) return false;
+    if (!TEAM_AREAS[team].includes(u.area) || !canSee(u, viewer)) return false;
+    const age = daysBetween(u.date, now);
+    return age >= 0 && age <= NEWS_MAX_AGE_DAYS;
+  });
+}
+
+/** The words after "New:", from the update's first feature: "Skip a paper" reads "skip a paper", "HOD notes" stays. */
+export function newsText(u: Pick<SiteUpdate, 'features'>): string {
+  const t = u.features[0].title;
+  return /^[A-Z][a-z]|^A /.test(t) ? t[0].toLowerCase() + t.slice(1) : t;
 }
 
 const SEEN_KEY = 'shikshaq.updates.seen';
@@ -165,6 +179,6 @@ export function markUpdatesSeen(ids: readonly string[]): void {
     /* Keep the list short: only the newest 200 ids matter. */
     localStorage.setItem(SEEN_KEY, JSON.stringify([...seen].slice(-200)));
   } catch {
-    /* Storage blocked: the pop-up closes for this visit and may show again next time. */
+    /* Storage blocked: the line goes for this visit and may show again next time. */
   }
 }

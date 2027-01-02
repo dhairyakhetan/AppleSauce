@@ -21,10 +21,14 @@ export interface TeacherReview {
   profiles: {
     full_name: string | null;
     role: string | null;
-    school_college: string | null;
     grade: string | null;
     avatar_url: string | null;
   } | null;
+}
+
+/** The name a review is signed with: the first name only, as the review form promises. Never the surname, never the school. */
+export function reviewerFirstName(fullName: string | null | undefined): string | null {
+  return fullName?.trim().split(/\s+/)[0] || null;
 }
 
 /** The signed-in person's id is part of the key: their own waiting reviews are in the answer. */
@@ -64,7 +68,7 @@ export async function fetchTeacherReviews(teacherId: string, userId: string | nu
   // public_profiles, never the profiles table, so no contact detail is read.
   const { data: profilesData, error: profilesError } = await supabase
     .from('public_profiles')
-    .select('id, full_name, role, school_college, grade, avatar_url')
+    .select('id, full_name, role, grade, avatar_url')
     .in('id', userIds);
   if (profilesError && import.meta.env.DEV) console.error('Profiles fetch error:', profilesError);
 

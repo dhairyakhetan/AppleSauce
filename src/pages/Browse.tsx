@@ -29,16 +29,19 @@ import { ListLoading, ListEmpty, ListOverFiltered, ListError, ListEnd } from '@/
 import { useUpvotes } from '@/lib/upvotes-context';
 import { RegionNotice } from '@/components/RegionNotice';
 import { extractNameFromQuery } from '@/utils/searchKeywordExtractor';
-import { searchByName, searchByNameWithScores } from '@/utils/searchByName';
+import { searchByName, searchByNameWithScores, teachersNamed } from '@/utils/searchByName';
 import { filterShikshaqRecords } from '@/lib/teacher-facet-match';
 import { firstMatchingToken, tokenizeFacetField, subjectFilterSynonyms } from '@/lib/teacher-badge-match';
 import { BROWSE_COLUMNS, forgetBrowseList, loadBrowseList } from '@/lib/browse-list';
 import { getCache, setCache, CACHE_TTL, getShikshaqmineChunkCacheKey } from '@/utils/cache';
 import { getSubjectPalette } from '@/lib/subject-palette';
-import { deriveExperienceYears, fetchShikshaqmineChunked } from '@/lib/teachers';
+import { deriveExperienceYears } from '@/lib/experience-years';
+import { fetchShikshaqmineChunked } from '@/lib/teachers';
 import { PaperSheetCard, type PaperSheetCardPaper } from '@/components/papers/paper-sheet-card';
 import { loadPaperIndex, hasYear } from '@/lib/question-bank';
-import { bankClassMatches } from '@/utils/romanNumerals';
+import { bankClassMatches, convertClassesToRoman } from '@/utils/romanNumerals';
+import { SUBJECT_PATH_TO_FILTER } from '@/utils/subjectMapping';
+import { formatFeeRange } from '@/lib/fee-range';
 import { SEOHead } from '@/components/SEOHead';
 import { FAQSchema } from '@/components/FAQSchema';
 import { SEOContentBlock } from '@/components/seo/SEOContentBlock';
@@ -52,16 +55,19 @@ import { reportLoadError } from '@/lib/load-error';
 import { applyServerPrefilters } from '@/lib/teacher-prefilter';
 import {
   EMPTY_FILTERS,
+  anyFilterOn,
   filtersEqual,
   filtersToParams,
   leftoverQueryText,
   mergeTextAndPicked,
   parseFilterParams,
+  picksBeyondText,
   resolveTeacherRequest,
   extractTextFilters,
   textHasFilters,
 } from '@/lib/browse-filters';
 import { filterSubmittedPapers, subjectPromoCounts } from '@/lib/browse-papers';
+import { examMatches } from '@/lib/exam-groups';
 import { loadSubmittedPapersOrNone } from '@/lib/submitted-papers';
 import { loadApprovedReviewCount } from '@/lib/approved-review-count';
 import { createTtlCache } from '@/lib/ttl-cache';
@@ -291,14 +297,19 @@ export function firstReads(search: string): void {
  * network round trip when only the sort — not the filters/search — changed.
  */
 function applySortOrder(list: any[], sortParam: string, upvoteMap: Map<string, number>): any[] {
+  // A teacher asked for by name comes first, whatever the order below them.
+  const sorted = sortList(list, sortParam, upvoteMap);
+  return [...sorted.filter((t) => t._named), ...sorted.filter((t) => !t._named)];
+}
+
+function sortList(list: any[], sortParam: string, upvoteMap: Map<string, number>): any[] {
   if (sortParam === 'name') {
     return [...list].sort((a, b) => a.name.localeCompare(b.name));
   }
   if (sortParam === 'experience') {
-    const currentYear = new Date().getFullYear();
     return [...list].sort((a, b) => {
-      const expA = a._yearStarted ? currentYear - a._yearStarted : -Infinity;
-      const expB = b._yearStarted ? currentYear - b._yearStarted : -Infinity;
+      const expA = deriveExperienceYears(a._yearStarted) ?? -Infinity;
+      const expB = deriveExperienceYears(b._yearStarted) ?? -Infinity;
       return expB - expA || a.name.localeCompare(b.name);
     });
   }
@@ -450,7 +461,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
         const rawSchoolFilters = filters.schools.flatMap((label) => rawSchoolsFor(label));
         const bankMatches = bank.filter((p) =>
           eqSubject(filters.subjects, p.subject) && eqClass(filters.classes, p.class) && eq(filters.boards, p.board)
-          && eq(rawSchoolFilters, p.school) && eq(filters.examTypes, p.exam_type));
+          && eq(rawSchoolFilters, p.school) && examMatches(filters.examTypes, p.exam_type));
 
         /* The submitted-paper list is one shared read, filtered here with the same meaning the
            database query had (equals, any of the picked values). A failed read leaves it empty
@@ -1040,6 +1051,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
           isNameSearch,
           text: extractedFilters,
           effective: effectiveFilters,
+          picked: pickedFilters,
           hasPicked: hasActiveFilters,
           hasEffective: hasActiveFiltersAfterExtraction,
         } = req;
@@ -1054,6 +1066,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
         let teachersData: any[] = [];
         let allShikshaqData: any[] | null = null;
         let filteredTeachers: any[] = [];
+        let namedSlugs = new Set<string>();
         let somePartial = false;
 
         if (hasActiveFiltersAfterExtraction && !isNameSearch) {
@@ -1164,6 +1177,18 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
           } else if (searchQuery && !hasActiveFiltersAfterExtraction && nameSearchResults.length === 0) {
             filteredTeachers = [];
           }
+
+          // The words were read as filters, but a teacher has exactly that name: that teacher is who was asked for.
+          if (isNameSearch && hasActiveFiltersAfterExtraction) {
+            let named = teachersNamed(teachersData as Teacher[], searchQuery!);
+            const ownPicks = picksBeyondText(extractedFilters, pickedFilters);
+            if (named.length > 0 && anyFilterOn(ownPicks, false)) {
+              const fits = new Set(filterShikshaqRecords(allShikshaqData ?? [], ownPicks).map((r: any) => r.Slug));
+              named = named.filter((t) => fits.has(t.slug));
+            }
+            namedSlugs = new Set(named.map((t) => t.slug));
+            filteredTeachers = [...named, ...filteredTeachers.filter((t) => !namedSlugs.has(t.slug))];
+          }
         }
 
         setResultsTruncated(truncated);
@@ -1174,7 +1199,8 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
           allShikshaqData.forEach((record: any) => {
             shikshaqMap.set(record.Slug, {
               subjects: record.Subjects,
-              classes: record['Classes Taught'],
+              // A newly approved teacher has only the filter column filled in.
+              classes: record['Classes Taught'] || convertClassesToRoman(record['Classes Taught for Backend']),
               modeOfTeaching: record['Mode of Teaching'],
               sirMaam: record["Sir/Ma'am?"],
               area: record.Area || null,
@@ -1197,6 +1223,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
             _minFees: info?.minFees ?? null,
             _maxFees: info?.maxFees ?? null,
             _yearStarted: info?.yearStarted ?? null,
+            _named: namedSlugs.has(teacher.slug),
           };
         });
 
@@ -1392,6 +1419,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
   // Chip per selected value from BOTH the quick-pick dropdowns and the advanced filter
   // panel (URL params filter_*). The free-text q is deliberately not represented here —
   // the spec scopes FilterChips to filter_* (plus the quick-pick subject/class) only.
+  const hasFeeFilter = filters.minFees != null || filters.maxFees != null;
   const filterChips: FilterChipItem[] = [
     ...(quickPickSubjectName && !filters.subjects.includes(quickPickSubjectName)
       ? [{ key: `subjects:${quickPickSubjectName}`, label: quickPickSubjectName, onRemove: () => handleSubjectChange('all') }]
@@ -1408,6 +1436,10 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
     ...filters.placeOfTeaching.map((v) => ({ key: `placeOfTeaching:${v}`, label: v, onRemove: () => removeArrayFilterValue('placeOfTeaching', v) })),
     ...(filters.minExperience
       ? [{ key: 'minExperience', label: `${filters.minExperience}+ years`, onRemove: () => setFilters({ ...filters, minExperience: null }) }]
+      : []),
+    // One chip for the pair: the range is one choice, made on one slider.
+    ...(hasFeeFilter
+      ? [{ key: 'fees', label: `Fee ${formatFeeRange(filters.minFees, filters.maxFees).replace(/^Up/, 'up')}`, onRemove: () => setFilters({ ...filters, minFees: null, maxFees: null }) }]
       : []),
   ];
 
@@ -1671,6 +1703,11 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
      than fighting it with a header that still flickers. */
   const resultCountLabel = loading && teachers.length === 0 ? '…' : teachers.length;
   const hasZeroResults = !loading && teachers.length === 0;
+  /* A subject page with nobody on it yet, and nothing else narrowing it: there are no filters to blame, no areas to pick
+     and no "teachers above". */
+  const nobodyYet =
+    isSubjectPage && !locality && hasZeroResults && !fetchError && !searchParams.get('q') && !quickPickClassValue &&
+    activeFilterCount({ ...filters, subjects: [] }) === 0;
   const sortPills: { value: string; label: string }[] = [
     { value: 'upvotes', label: 'Most upvoted' },
     { value: 'experience', label: 'Experience' },
@@ -1720,7 +1757,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
     return areas.map((area) => ({
       area,
       to: own.get(area)
-        ?? `${subjectBasePath}?filter_subjects=${encodeURIComponent(pageContext!.label)}&filter_areas=${encodeURIComponent(area)}`,
+        ?? `${subjectBasePath}?filter_subjects=${encodeURIComponent(SUBJECT_PATH_TO_FILTER[subjectBasePath] ?? pageContext!.label)}&filter_areas=${encodeURIComponent(area)}`,
     }));
   })();
 
@@ -1827,8 +1864,10 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
           <p className="mt-1 text-[15px] text-warm-meta">
             {loading
               ? 'Loading teachers…'
+              : fetchError && hasZeroResults
+                ? 'Teachers could not be loaded'
               : hasZeroResults
-                ? 'No teachers match these filters yet'
+                ? (nobodyYet ? `No ${pageContext.label} teacher is listed yet` : 'No teachers match these filters yet')
                 : `${resultCountLabel} teacher${teachers.length === 1 ? '' : 's'} in Kolkata`}
           </p>
         ) : subLineParts.length > 0 && (
@@ -1838,6 +1877,10 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
           >
             {subLineParts.join(' · ')}
           </p>
+        )}
+
+        {!loading && viewMode === 'teachers' && hasFeeFilter && (
+          <p className="mt-2 text-[13px] text-warm-meta">Teachers who have not listed a fee are left out.</p>
         )}
 
         {!loading && resultsTruncated && (
@@ -2195,7 +2238,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
             // "teachers", not "tutors": the product standardises on teacher
             // everywhere that matters -- the nav label, the h1, the mode
             // toggle, every SEO route slug.
-            <ListEmpty line="Kolkata's verified teachers, across every subject and board." />
+            <ListEmpty line="Kolkata's teachers, across every subject and board." />
           ) : (
             // emptyStateOptions was computed here and rendered nowhere --
             // the measured "Without {filter} - {n}" relax options existed as
@@ -2220,7 +2263,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
               {/* 2026-09-26: dropped the "from N Kolkata schools" clause --
                   not defensible as genuinely Kolkata, see the coordinator's
                   audit (~38 of 190 raw values). */}
-              {subjectPapers.count} past {pageContext!.label.toLowerCase()} paper{subjectPapers.count === 1 ? '' : 's'}, free to read.
+              {subjectPapers.count} past {pageContext!.label} paper{subjectPapers.count === 1 ? '' : 's'}, free to read.
             </p>
             <div className="mt-6">
               {/* h-auto min-h-11 whitespace-normal: a long subject name ("environmental science") wraps
@@ -2232,7 +2275,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
                 className="h-auto min-h-11 max-w-full whitespace-normal py-2 text-center"
               >
                 <Link to={`${PAST_PAPERS_PATH}/results?filter_subjects=${encodeURIComponent(pageContext!.label)}`}>
-                  Open {pageContext!.label.toLowerCase()} papers
+                  Open {pageContext!.label} papers
                 </Link>
               </Button>
             </div>
@@ -2244,7 +2287,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
           (the same list the filter panel's Area facet uses), routed through
           the existing filter_areas query param so the URL contract is
           untouched. */}
-      {isSubjectPage && (
+      {isSubjectPage && !nobodyYet && (
         <BentoPanel fill="card" className="p-[22px]">
           <h2 className="font-display text-[21px] font-extrabold tracking-[-0.03em] lg:text-[26px] text-foreground">
             {pageContext!.label} tuition, by area
@@ -2271,7 +2314,7 @@ export default function Browse({ manageSeo = true, pageContext, seo, locality }:
           area grid above -- moved here so it sits last, immediately before
           the B2 strip, matching the spec. Not itself a stack panel — not in
           03's geometry appendix / COVERAGE. */}
-      {seo?.content && pageContext && <SEOContentBlock content={seo.content} label={pageContext.label} gharPe={pageContext.kind === 'subject'} />}
+      {seo?.content && pageContext && <SEOContentBlock content={seo.content} label={pageContext.label} gharPe={pageContext.kind === 'subject' && !nobodyYet} />}
 
       </main>
       </PullToRefresh>

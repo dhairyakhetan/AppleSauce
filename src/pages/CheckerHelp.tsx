@@ -46,7 +46,7 @@ export default function CheckerHelp() {
           The tools under the typed words
         </h2>
         <p className="mb-2 text-[13px] text-warm-secondary">
-          They are always on the screen, in words. Point at one, or tab to it, and a line says what it does.
+          They are always on the screen, in words. On a computer, point at one, or tab to it, and a line says what it does.
         </p>
         <ul className="flex flex-col gap-2" data-testid="checker-tools-help">
           {CHECKER_TOOL_RULES.map((r) => (

@@ -26,6 +26,7 @@
 
 import { DRAFT_PREFIX, clearAllDrafts, legacyStore, store } from '@/lib/checker-draft-store';
 import { stripLeadingNumberPrefix } from '@/lib/checker-body';
+import type { ClearableField } from '@/lib/checker-verdict-next';
 import { fromEditable, optionsChange, toEditable, type EditableOption } from '@/lib/option-editing';
 
 export interface DraftQuestion {
@@ -111,7 +112,7 @@ export type AnswerPlan =
   | { kind: 'pass' }
   | {
       kind: 'fix';
-      patch: { body: string | null; display_number: string | null; marks: number | null; options?: unknown[] };
+      patch: { body: string | null; display_number: string | null; marks: number | null; options?: unknown[]; clear?: ClearableField[] };
       printedTypo: boolean;
       /** Whether the words themselves are part of this save. */
       bodyChanged: boolean;
@@ -162,6 +163,11 @@ export function planAnswer(input: PlanInput, ownerNow: string): AnswerPlan {
     strippedPrefix = removed;
     body = stripped !== stored ? stripped : null;
   }
+  const marks = drafts.marks.trim() === '' ? null : Number(drafts.marks);
+  // The server reads a null number or marks as "not changed", so a box the checker emptied is named here (p_clear).
+  const clear: ClearableField[] = [];
+  if (marks === null && question.marks != null) clear.push('marks');
+  if (savedNumber === null && (question.display_number ?? '').trim() !== '') clear.push('display_number');
   // The options go along only when the checker really changed them, so a fix of the words never touches them.
   const options = drafts.options ? optionsChange(question.options, drafts.options) : null;
   return {
@@ -169,8 +175,9 @@ export function planAnswer(input: PlanInput, ownerNow: string): AnswerPlan {
     patch: {
       body,
       display_number: savedNumber,
-      marks: drafts.marks.trim() === '' ? null : Number(drafts.marks),
+      marks,
       ...(options ? { options } : {}),
+      ...(clear.length ? { clear } : {}),
     },
     printedTypo: mode === 'fix' && drafts.printedTypo,
     bodyChanged: body !== null,

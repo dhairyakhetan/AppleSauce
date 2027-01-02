@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { FilterState } from '@/components/FilterPanel';
 import {
+  anyFilterOn,
   EMPTY_FILTERS,
   extractTextFilters,
   filtersEqual,
@@ -9,6 +10,7 @@ import {
   leftoverQueryText,
   mergeTextAndPicked,
   parseFilterParams,
+  picksBeyondText,
   resolveTeacherRequest,
   textHasFilters,
 } from '@/lib/browse-filters';
@@ -116,6 +118,15 @@ describe('resolveTeacherRequest', () => {
     expect(resolveTeacherRequest(sp('q=ab'), subjects).hasQuery).toBe(true);
     expect(resolveTeacherRequest(sp('q=a'), subjects).hasQuery).toBe(false);
     expect(textHasFilters(extractTextFilters('a', subjects))).toBe(false);
+  });
+});
+
+describe('picksBeyondText', () => {
+  it('leaves out a filter the page read in the typed words, and keeps a real choice', () => {
+    const text = { subjects: ['Sanskrit'] };
+    expect(anyFilterOn(picksBeyondText(text, parseFilterParams(sp('filter_subjects=Sanskrit'))))).toBe(false);
+    expect(picksBeyondText(text, parseFilterParams(sp('filter_subjects=Sanskrit&filter_classes=9'))).classes).toEqual(['9']);
+    expect(picksBeyondText(text, parseFilterParams(sp('filter_subjects=English'))).subjects).toEqual(['English']);
   });
 });
 

@@ -263,7 +263,7 @@ export default function SelectRole() {
                 </span>
                 <span className="mt-3.5 block font-display text-[21px] font-extrabold tracking-[-0.04em] text-brand-deep">Guardian</span>
                 <span className="mt-1 block text-[14px] leading-[1.5] text-warm-prose">
-                  Your relationship to the student, plus their details.
+                  For a parent, or anyone choosing a teacher for a student.
                 </span>
               </button>
 
@@ -280,7 +280,7 @@ export default function SelectRole() {
                 </span>
                 <span className="mt-3.5 block font-display text-[21px] font-extrabold tracking-[-0.04em] text-brand-blue-deep">Student</span>
                 <span className="mt-1 block text-[14px] leading-[1.5] text-warm-prose">
-                  School, board, class and the subjects you need help with.
+                  We ask for your school and class. Both are optional.
                 </span>
               </button>
 

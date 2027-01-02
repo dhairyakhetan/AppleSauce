@@ -73,21 +73,21 @@ function B1() {
         A directory of Kolkata tuition teachers, and the papers their students sit.
       </h2>
       <p className="mt-4 max-w-prose text-body-secondary text-warm-prose">
-        We verify each teacher, publish what they teach and charge, and hand you their
-        WhatsApp. No fees, no commission, no middleman.
+        We read every teacher's application, publish what they teach and charge, and hand you
+        their WhatsApp. No fees, no commission, no middleman.
       </p>
       <ul className="mt-6 grid gap-4 sm:grid-cols-3">
         {[
           {
             /* S-004: ShieldCheck, not BadgeCheck. BadgeCheck belongs to the
                product tour (OB-002) and nowhere else — this is a verification
-               claim ("Verified before listing"), so it takes the same mark the
+               claim ("Read before listing"), so it takes the same mark the
                teacher cards and the profile use. Two verification glyphs in
                one product is a bug, in that entry's own words. */
             icon: <ShieldCheck />,
             tone: "brand" as const,
-            head: "Verified before listing",
-            text: "Identity and teaching history checked by hand.",
+            head: "Read before listing",
+            text: "A person reads every application by hand.",
           },
           {
             icon: <MessageCircle />,
@@ -145,7 +145,7 @@ function B2({ counts }: { counts?: B2Counts }) {
      The commission line is a fact, not a query, so it always shows. */
   const items = [
     (counts?.teachers ?? 0) > 0
-      ? { value: String(counts!.teachers), label: "verified teachers" }
+      ? { value: String(counts!.teachers), label: "teachers" }
       : null,
     (counts?.reviews ?? 0) > 0
       ? { value: String(counts!.reviews), label: "student reviews" }
@@ -182,7 +182,7 @@ function B2({ counts }: { counts?: B2Counts }) {
           straight on top of three bare numbers with nothing saying what the
           panel claims. */}
       <h2 className="mt-3 max-w-[22ch] font-display text-section-head font-extrabold leading-[1.05] tracking-[-0.03em] text-brand-deep">
-        Verified teachers, real reviews, zero commission.
+        Local teachers, real reviews, zero commission.
       </h2>
       {/* Counts become tiles, the shape stats already take on About and the
           teacher profile — three bare numbers with gap-6 stacked full-width on
@@ -316,7 +316,7 @@ function B4() {
           block's whole job is to pull someone from a form or a dashboard back
           into the directory. */}
       <span className="flex-1 text-body-secondary text-foreground">
-        Verified tuition teachers in Kolkata, free to contact.{" "}
+        Tuition teachers in Kolkata, free to contact.{" "}
         <span className="text-warm-prose">No commission, ever.</span>
       </span>
       <ChevronRight aria-hidden className="size-5 shrink-0 text-warm-label" />

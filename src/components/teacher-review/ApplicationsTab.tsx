@@ -7,20 +7,22 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { useConfirm } from '@/components/ui/use-confirm';
+import { useDiscardGuard } from '@/components/hod/HodConfirm';
 import { AdminPanelHeader, AdminStatusPill, AdminTable, AdminTableSkeleton, type AdminTableColumn, type AdminTableRow } from '@/pages/admin/AdminTable';
 import { AdminEmpty, AdminError } from '@/components/admin/AdminState';
 import { AdminFilterChips } from '@/components/admin/AdminFilterChips';
 import { DetailsForm } from '@/components/teacher-review/DetailsForm';
-import { applicationToDetails, detailsToApplication, type DetailsValue } from '@/components/teacher-review/details-value';
+import { applicationToDetails, detailsToApplication, sameDetails, type DetailsValue } from '@/components/teacher-review/details-value';
 import { validateImageSrc } from '@/utils/imageSanitizer';
-import { APPLICATIONS_KEY, APPLICATION_STATUS_LABEL, TEACHERS_KEY, applicationPatch, detailsProblem, docsLabel, type ReviewApplication, type TeacherReviewApi } from '@/lib/teacher-review-api';
+import { APPLICATIONS_KEY, APPLICATION_STATUS_LABEL, TEACHERS_KEY, applicationPatch, detailsProblem, docsLabel, placeWords, type ReviewApplication, type TeacherReviewApi } from '@/lib/teacher-review-api';
+import { timeWords } from '@/lib/history-labels';
 import { formatFeeRange } from '@/lib/fee-range';
 import { STATUS_VIEWS, approveCopy, countsByView, defaultOrder, emptyCopy, filterApplications, sortApplications, viewFromParam, type StatusView } from '@/lib/admin-applications';
 
 /* Applications: teachers who asked to join. A reviewer reads the details
    (contacts included), can fix them, then approves or rejects. Approving lists
-   the teacher on the site, so it asks first; rejecting needs a reason the
-   teacher can read.
+   the teacher on the site, so it asks first; rejecting needs a reason, which
+   only the team can read.
 
    The views (Waiting, Approved, Rejected, All), their order, the wording of the
    statuses, the fee range and the loading, error and empty states are shared
@@ -69,6 +71,9 @@ export function ApplicationsTab({ api, scope }: { api: TeacherReviewApi; scope: 
     setReason('');
     setImageFailed(false);
   };
+  // Escape, the X and a tap beside the box ask first when something typed would be lost.
+  const unsaved = (editing !== null && open !== null && !sameDetails(editing, applicationToDetails(open))) || (rejecting && reason.trim() !== '');
+  const { cancel: leave, discardDialog } = useDiscardGuard(unsaved, close);
 
   const approve = useMutation({
     mutationFn: (id: string) => api.approve(id),
@@ -195,7 +200,7 @@ export function ApplicationsTab({ api, scope }: { api: TeacherReviewApi; scope: 
         <AdminTable columns={columns} rows={rows} />
       )}
 
-      <Dialog open={open !== null} onOpenChange={(o) => (!o ? close() : undefined)}>
+      <Dialog open={open !== null} onOpenChange={(o) => (!o ? leave() : undefined)}>
         <DialogContent aria-describedby={undefined} className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-[20px] p-6">
           {open ? (
             <>
@@ -232,7 +237,7 @@ export function ApplicationsTab({ api, scope }: { api: TeacherReviewApi; scope: 
                       <Row label="Subjects">{open.subjects || 'Not said'}</Row>
                       <Row label="Classes">{open.classes_taught_for_backend || 'Not said'}</Row>
                       <Row label="Boards">{open.school_boards_catered || 'Not said'}</Row>
-                      <Row label="Where">{open.location_v2 || 'Not said'}</Row>
+                      <Row label="Where">{placeWords(open.location_v2)}</Row>
                       <Row label="Mode">{open.mode_of_teaching || 'Not said'}</Row>
                       <Row label="Fees per month">{formatFeeRange(open.min_fees, open.max_fees)}</Row>
                     </div>
@@ -265,7 +270,7 @@ export function ApplicationsTab({ api, scope }: { api: TeacherReviewApi; scope: 
                   <div className="md:col-span-2 space-y-1 text-[14px] text-warm-prose">
                     <Row label="Status">{APPLICATION_STATUS_LABEL[open.status]}</Row>
                     <Row label="Sent with it">{docsLabel(open)}</Row>
-                    <Row label="Sent">{new Date(open.created_at).toLocaleString()}</Row>
+                    <Row label="Sent">{timeWords(open.created_at)}</Row>
                     {open.rejection_reason ? <Row label="Reason given">{open.rejection_reason}</Row> : null}
                   </div>
 
@@ -274,7 +279,7 @@ export function ApplicationsTab({ api, scope }: { api: TeacherReviewApi; scope: 
                       {rejecting ? (
                         <div className="flex flex-col gap-2">
                           <label htmlFor="reject-reason" className="text-[13px] font-semibold text-foreground">
-                            Reason (required, the teacher can read this)
+                            Reason (required, for the team). The teacher is not told automatically.
                           </label>
                           <Textarea id="reject-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Say why this application is being rejected" className="min-h-[80px]" />
                           <div className="flex gap-2">
@@ -312,6 +317,7 @@ export function ApplicationsTab({ api, scope }: { api: TeacherReviewApi; scope: 
         </DialogContent>
       </Dialog>
       {confirmDialog}
+      {discardDialog}
     </section>
   );
 }

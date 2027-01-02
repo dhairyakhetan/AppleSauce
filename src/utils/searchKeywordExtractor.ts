@@ -11,6 +11,8 @@ export const BASE_SUBJECT_NORMALIZATION: Record<string, string> = {
   'phy': 'Physics', 'physics': 'Physics',
   'eng': 'English', 'english': 'English',
   'comp': 'Computers', 'computer': 'Computers', 'computers': 'Computers', 'cs': 'Computers', 'it': 'Computers', 'coding': 'Computers',
+  // In full, so the word "science" in them does not switch on Physics, Chemistry and Biology.
+  'computer science': 'Computers', 'computer sci': 'Computers', 'social science': 'Social Studies', 'social sciences': 'Social Studies',
   'hist': 'History & Civics', 'history': 'History & Civics', 'civics': 'History & Civics', 'history civics': 'History & Civics',
   'geo': 'Geography', 'geography': 'Geography',
   'eco': 'Economics', 'economics': 'Economics', 'econ': 'Economics',
@@ -27,7 +29,7 @@ export const BASE_SUBJECT_NORMALIZATION: Record<string, string> = {
   'hindi': 'Hindi',
   'sanskrit': 'Sanskrit', 'sansk': 'Sanskrit',
   'legal': 'Legal Studies', 'legal studies': 'Legal Studies', 'law': 'Legal Studies',
-  'home': 'Home Science', 'home science': 'Home Science', 'home sci': 'Home Science',
+  'home science': 'Home Science', 'home sci': 'Home Science',
   'act': 'ACT',
   'ap': 'AP', 'advanced placement': 'AP',
   'ca': 'CA', 'chartered accountant': 'CA', 'chartered accountancy': 'CA',
@@ -64,7 +66,8 @@ function buildSubjectNormalization(subjects: { name: string; slug: string }[]): 
     // Add first word as abbreviation if it's a multi-word subject
     if (words.length > 1) {
       const firstWord = words[0];
-      if (firstWord.length >= 3) {
+      // Not "home": on its own it means home tuition, not Home Science.
+      if (firstWord.length >= 3 && firstWord !== 'home') {
         normalization[firstWord] = name;
       }
     }
@@ -94,7 +97,7 @@ function buildSubjectNormalization(subjects: { name: string; slug: string }[]): 
 }
 
 const CLASSES = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
-const BOARDS = ['ICSE', 'CBSE', 'IGCSE', 'IB', 'State'];
+const BOARDS = ['ICSE', 'ISC', 'CBSE', 'IGCSE', 'IB', 'State'];
 const MODE_OF_TEACHING = ['Online', 'Offline'];
 
 // --- NORMALIZATION MAPS ---
@@ -167,7 +170,7 @@ const SUBJECT_NORMALIZATION: Record<string, string> = {
   'legal': 'Legal Studies', 'legal studies': 'Legal Studies', 'law': 'Legal Studies',
   
   // Home Science variations
-  'home': 'Home Science', 'home science': 'Home Science', 'home sci': 'Home Science',
+  'home science': 'Home Science', 'home sci': 'Home Science',
   
   // Competitive exams - ACT
   'act': 'ACT',
@@ -201,7 +204,7 @@ const STOP_WORDS = new Set([
   'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from', 'has', 'he', 'in', 'is', 'it', 'its', 'of', 'on', 'that', 'the', 'to', 'was', 'will', 'with', 'teacher', 'teachers', 'tutor', 'tutors', 'tuition', 'need', 'want', 'looking', 'find',
   // Conversational filler. Without these, "best physics teacher" leaves "best"
   // as the name query and fuzzy-matches it against real teacher names.
-  // NOTE: do not add 'home' (subject key for Home Science) or 'class'/'classes'
+  // NOTE: do not add 'home' (read as home tuition) or 'class'/'classes'
   // (drive class-number extraction) — STOP_WORDS is checked before matching.
   'i', 'me', 'my', 'we', 'you', 'best', 'good', 'top', 'great', 'near', 'nearby', 'around', 'please', 'any', 'some', 'someone', 'who', 'can', 'get', 'give', 'show', 'search', 'help'
 ]);
@@ -222,7 +225,55 @@ const SUBJECT_GROUP_WORDS =
 
 /* Words around a class or a lesson that are never part of a teacher's name. Not in STOP_WORDS: "class" and
    "grade" are what class-number extraction looks for. */
-const LESSON_WORDS = new Set(['class', 'classes', 'grade', 'std', 'standard', 'coaching', 'lesson', 'lessons']);
+const LESSON_WORDS = new Set(['class', 'classes', 'grade', 'std', 'standard', 'coaching', 'lesson', 'lessons', 'board', 'boards']);
+
+/* The class as people type it after "class": 9, 9th, IX, 9-10, IX to XII, 9 and 10. Every card writes it as IX. */
+const ROMAN_CLASSES = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x', 'xi', 'xii'];
+const CLASS_TOKEN = '(?:\\d{1,2}(?:st|nd|rd|th)?|[ivx]{1,4})';
+const CLASS_PHRASE = new RegExp(
+  `\\b(?:class|classes|grade|std|standard)\\s+(${CLASS_TOKEN}(?:\\s*(?:-|&|\\bto\\b|\\band\\b)\\s*${CLASS_TOKEN})*)(?![\\p{L}\\p{N}])`,
+  'gu',
+);
+
+/** "9", "ix", "9-10", "ix to xii", "9 and 10" as class numbers. Empty when any part of it is not a class. */
+function readClasses(list: string): string[] {
+  const found = new Set<number>();
+  let last = 0;
+  let joinedByRange = false;
+  for (const part of list.match(/-|&|[a-z\d]+/g) ?? []) {
+    if (part === '&' || part === 'and') continue;
+    if (part === '-' || part === 'to') {
+      joinedByRange = true;
+      continue;
+    }
+    const n = /^\d/.test(part) ? parseInt(part, 10) : ROMAN_CLASSES.indexOf(part) + 1;
+    if (n < 1 || n > 12) return [];
+    for (let c = joinedByRange && last < n ? last + 1 : n; c <= n; c++) found.add(c);
+    last = n;
+    joinedByRange = false;
+  }
+  return [...found].map(String);
+}
+
+/** Takes "class IX" and "9-10" out of the text and says which classes they were. */
+function takeClasses(text: string): { rest: string; classes: string[] } {
+  const classes: string[] = [];
+  const take = (whole: string, list: string) => {
+    const read = readClasses(list.trim());
+    classes.push(...read);
+    return read.length > 0 ? ' ' : whole;
+  };
+  const rest = text.replace(CLASS_PHRASE, take).replace(/((?:^|\s)\d{1,2}-\d{1,2})(?=\s|$)/g, take);
+  return { rest, classes };
+}
+
+/* The West Bengal board as people write it. "West Bengal" on its own is where every teacher is, so it is only taken
+   out: left in, "bengal" was read as a misspelt Bengali. */
+const STATE_BOARD_WORDS = /\b(?:(?:west\s+bengal|wb|state)\s+board|wbbse|wbchse)\b/g;
+const WEST_BENGAL = /\bwest\s+bengal\b/g;
+
+/* "home tuition", "at home": lessons at the student's home. */
+const HOME_WORD = /\b(?:at\s+)?home\b/g;
 
 const ADDRESS_INDICATORS = new Set([
   'sector', 'sec', 'ward', 'block', 'phase', 'lane', 'road', 'st', 'street', 'no', 'flat', 'apt', 'plot', 'number', 'pin'
@@ -335,11 +386,19 @@ export function extractFiltersFromQuery(query: string, subjects?: { name: string
   const SUBJECT_NORMALIZATION = subjects ? buildSubjectNormalization(subjects) : BASE_SUBJECT_NORMALIZATION;
   
   const extractedFilters: Partial<FilterState> = {
-    subjects: [], classes: [], boards: [], classSize: [], areas: [], modeOfTeaching: [], minExperience: null,
+    subjects: [], classes: [], boards: [], classSize: [], areas: [], modeOfTeaching: [], placeOfTeaching: [], minExperience: null,
   };
 
   // --- STEP 1: Handle Multi-Word Areas & Subjects First (Priority) ---
   let remainingQuery = normalizedQuery;
+
+  const { rest: withoutClasses, classes: typedClasses } = takeClasses(remainingQuery);
+  extractedFilters.classes!.push(...typedClasses);
+  remainingQuery = withoutClasses;
+
+  const withoutStateBoard = remainingQuery.replace(STATE_BOARD_WORDS, ' ');
+  if (withoutStateBoard !== remainingQuery) extractedFilters.boards!.push('State');
+  remainingQuery = withoutStateBoard.replace(WEST_BENGAL, ' ');
 
   // 1A. Check Area Normalization Map (Multi-word matches)
   Object.keys(AREA_NORMALIZATION).forEach(key => {
@@ -364,6 +423,11 @@ export function extractFiltersFromQuery(query: string, subjects?: { name: string
     }
   });
   
+  // "home" that is still here is not part of "home science": it means lessons at the student's home.
+  const withoutHome = remainingQuery.replace(HOME_WORD, ' ');
+  if (withoutHome !== remainingQuery) extractedFilters.placeOfTeaching!.push("Student's Home");
+  remainingQuery = withoutHome;
+
   // Handle composite subjects as standalone words (after multi-word matches to avoid conflicts)
   // This ensures "environmental science" is handled first, then standalone "science"
   
@@ -666,6 +730,7 @@ export function extractFiltersFromQuery(query: string, subjects?: { name: string
   if (extractedFilters.areas!.length) result.areas = [...new Set(extractedFilters.areas)];
   if (extractedFilters.classSize!.length) result.classSize = [...new Set(extractedFilters.classSize)];
   if (extractedFilters.modeOfTeaching!.length) result.modeOfTeaching = [...new Set(extractedFilters.modeOfTeaching)];
+  if (extractedFilters.placeOfTeaching!.length) result.placeOfTeaching = extractedFilters.placeOfTeaching;
   if (extractedFilters.minExperience != null) result.minExperience = extractedFilters.minExperience;
 
   return result;
@@ -687,6 +752,11 @@ export function extractNameFromQuery(query: string, extractedFilters: Partial<Fi
   const SUBJECT_NORMALIZATION = subjects ? buildSubjectNormalization(subjects) : BASE_SUBJECT_NORMALIZATION;
 
   let remainingQuery = normalizeText(query);
+
+  // The same phrases the filters were read from, taken out the same way.
+  if (extractedFilters.classes?.length) remainingQuery = takeClasses(remainingQuery).rest;
+  if (extractedFilters.boards?.includes('State')) remainingQuery = remainingQuery.replace(STATE_BOARD_WORDS, ' ');
+  remainingQuery = remainingQuery.replace(WEST_BENGAL, ' ');
 
   // Remove extracted subjects from query
   if (extractedFilters.subjects && extractedFilters.subjects.length > 0) {
@@ -735,6 +805,8 @@ export function extractNameFromQuery(query: string, extractedFilters: Partial<Fi
       remainingQuery = stripTerm(remainingQuery, board.toLowerCase());
     });
   }
+
+  if (extractedFilters.placeOfTeaching?.length) remainingQuery = remainingQuery.replace(HOME_WORD, ' ');
 
   // Remove "online", "offline", "group" and "solo"
   [...(extractedFilters.modeOfTeaching ?? []), ...(extractedFilters.classSize ?? [])].forEach(word => {

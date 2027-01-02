@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/lib/auth-context';
@@ -14,8 +14,11 @@ import { BentoStack, BentoPanel } from '@/components/layout/PageContainer';
 import { Chip } from '@/components/ui/chip';
 import { SUBJECTS } from '@/utils/searchFacets';
 import { EyesPanel } from '@/components/home/EyesPanel';
+import { ReadyToBeListed } from '@/components/join/ReadyToBeListed';
 import { useSentenceBuilder } from '@/hooks/useSentenceBuilder';
 import { useChromeConfig } from '@/components/layout/AppShell';
+import { saveAuthRedirect } from '@/utils/authRedirect';
+import { clearRecommendDraft, readRecommendDraft, saveRecommendDraft } from '@/lib/recommend-draft';
 
 const recommendSchema = z.object({
   teacherName: z.string().trim().min(1, "Please enter the teacher's name").max(100, "Teacher's name is too long"),
@@ -30,17 +33,19 @@ export default function RecommendTeacher() {
 
   const navigate = useNavigate();
   const { user, profile } = useAuth();
-  const [formData, setFormData] = useState({
-    teacherName: '',
-    subject: '',
-    area: '',
-    contact: '',
-    reason: '',
-  });
+  // What was typed before being asked to sign in comes back with the person.
+  const [formData, setFormData] = useState(readRecommendDraft);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
+  // The form shrinks to one line, so on a phone the thanks would be above the part of the page being looked at.
+  const thanksRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!submitted) return;
+    thanksRef.current?.scrollIntoView({ block: 'center' });
+    thanksRef.current?.focus({ preventScroll: true });
+  }, [submitted]);
 
   // Ensure user has selected a role
   useRequireRole();
@@ -67,8 +72,10 @@ export default function RecommendTeacher() {
 
     // Check if user is signed in
     if (!user) {
-      toast.error('Please sign in to submit a recommendation');
-      navigate('/auth');
+      saveRecommendDraft(formData);
+      saveAuthRedirect('/recommend-teacher');
+      toast('Sign in to send it. What you typed is kept.');
+      navigate('/auth?redirect=%2Frecommend-teacher');
       return;
     }
 
@@ -118,6 +125,7 @@ export default function RecommendTeacher() {
         throw new Error('Could not send that. Nothing was sent. Check your connection and try again.');
       }
 
+      clearRecommendDraft();
       setSubmitted(true);
     } catch (err: any) {
       toast.error(typeof err?.message === 'string' && /daily limit|Nothing was sent/.test(err.message) ? err.message : 'Could not send that. Nothing was sent. Check your connection and try again.');
@@ -146,15 +154,18 @@ export default function RecommendTeacher() {
               Know a teacher worth listing?
             </h1>
             <p className="mt-2.5 text-[15px] leading-[1.55] text-background/70">
-              Three fields. We verify before anything goes live.
+              Only the name is needed. Nothing goes live until we have checked it.
+              {user ? null : ' We ask you to sign in, free, before it is sent.'}
             </p>
           </BentoPanel>
 
           <BentoPanel fill="card" className="p-[22px]">
           {submitted ? (
-            <div role="status" className="animate-fade-slide-up rounded-bento bg-brand p-6 text-center sm:p-8">
+            <div ref={thanksRef} tabIndex={-1} role="status" className="outline-none animate-fade-slide-up rounded-bento bg-brand p-6 text-center sm:p-8">
               <p className="text-body font-semibold text-brand-foreground">
-                Thanks. We will reach out to them this week.
+                {formData.contact.trim()
+                  ? 'Thanks. We will reach out to them this week.'
+                  : 'Thanks. We do not have a number for them yet. If you find it, send it to us so we can reach them.'}
               </p>
             </div>
           ) : (
@@ -219,7 +230,7 @@ export default function RecommendTeacher() {
                 )}
               </Field>
 
-              <Field label="Their contact, if you have it" hint="Phone or WhatsApp, we verify, we never publish it.">
+              <Field label="Their contact, if you have it" hint="Phone or WhatsApp, so we can reach them. We never publish it.">
                 {(controlProps) => (
                   <FieldInput
                     {...controlProps}
@@ -270,6 +281,9 @@ export default function RecommendTeacher() {
               them who recommended them unless you ask us to.
             </p>
           </BentoPanel>
+
+          {/* The teacher's own step first; the finder stays below it for parents (2 Jan 2027). */}
+          <ReadyToBeListed />
 
           {/* Shared tail. */}
           <EyesPanel

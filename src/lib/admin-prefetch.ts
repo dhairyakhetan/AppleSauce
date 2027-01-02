@@ -30,6 +30,7 @@ const SECTION_CHUNKS: Record<string, () => Promise<unknown>> = {
   'checker-activity': () => import('@/pages/admin/checker-log'),
   'admin-actions': () => import('@/pages/admin/audit'),
   pipeline: () => import('@/pages/admin/pipeline'),
+  messages: () => import('@/pages/admin/messages'),
   feedback: () => import('@/pages/admin/feedback'),
 };
 
