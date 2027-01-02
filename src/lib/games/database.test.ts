@@ -241,7 +241,7 @@ describe('installing it', () => {
     const callable = async (role: string) => (await admin(`select p.proname from pg_proc p where p.pronamespace = 'games'::regnamespace and has_function_privilege('${role}', p.oid, 'EXECUTE') order by 1`)).map((r) => r.proname);
     expect(await callable('anon')).toEqual([]);
     expect(await callable('authenticated')).toEqual(['admin_list', 'admin_people', 'admin_remove', 'admin_save_chapters', 'admin_set_role',
-      'admin_topic_questions', 'all_rejected', 'bank', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'clear_target', 'edit_question', 'hod_set_status', 'leaderboard', 'my_checked', 'my_decided', 'my_role', 'my_waiting',
+      'admin_topic_questions', 'all_rejected', 'bank', 'bank_page', 'catalog', 'claim_batches', 'claim_stats', 'claims_keepalive', 'clear_target', 'edit_question', 'hod_set_status', 'leaderboard', 'my_checked', 'my_decided', 'my_role', 'my_waiting',
       'release_batch', 'release_claims', 'reset_member', 'set_day_limit', 'set_member_target', 'set_target', 'submit_batch', 'target', 'team_activity', 'waiting_questions']);
   });
 });
@@ -577,6 +577,19 @@ describe('approving, rejecting, and the bank', () => {
     expect(bank.find((b: Json) => b.question_id === got[0])).toMatchObject({ question: 'Bulk question 0?', answer: 'Answer 0', chapter: 'Chemical Reactions', teacher: 'bulk' });
     expect((await decide('mod@x.in', got, 'approved')).rows![0].r.changed).toEqual([]); // approving again changes nothing
     refused(await as('stranger@x.in', 'select games.bank()'), /Only people on the games team/);
+    // the same questions a part at a time, each once
+    const ids = (rows: Json[]) => rows.map((b) => b.question_id).sort();
+    const parts: Json[] = [];
+    for (let after = ''; ;) {
+      const part = await value('ann@x.in', `select games.bank_page('${after}', 1)`);
+      if (!part.length) break;
+      expect(part.length).toBe(1);
+      parts.push(...part);
+      after = part[0].question_id;
+    }
+    expect(ids(parts)).toEqual(ids(bank));
+    expect(ids(await value('ann@x.in', "select games.bank_page('', 100000)"))).toEqual(ids(bank));
+    refused(await as('stranger@x.in', "select games.bank_page('', 10)"), /Only people on the games team/);
   });
 
   it('the bank keeps the other answers and the fill-in sentence', async () => {
@@ -1303,6 +1316,24 @@ describe("The team's target", () => {
     refused(await as('ann@x.in', 'select games.clear_target()'), /Only HoDs and admins/);
     expect((await as('mod@x.in', 'select games.clear_target()')).error).toBeUndefined();
     expect(await target('ann@x.in')).toBeNull();
+  });
+
+  it('counting everyone at once gives what counting one person, chapter or topic at a time gives (2 January 2027)', async () => {
+    await admin(`insert into games.target (unit, amount, period, starts_at, ends_at) values ('batches', 6, 'week', now() - interval '6 days', now() + interval '1 day') on conflict (only_row) do nothing`);
+    const people = await admin(`select n.batches, n.questions, games.target_done(n.email, t) as b, games.target_done(n.email, row(t.only_row, 'questions', t.amount, t.period, t.starts_at, t.ends_at, t.set_by, t.set_at)::games.target) as q
+      from games.target t cross join lateral games.target_counts(t) n`);
+    expect(people.length).toBe(await count('games.team'));
+    expect(people.some((p) => p.questions > 0)).toBe(true);
+    for (const p of people) expect([p.batches, p.questions]).toEqual([p.b, p.q]);
+    const one = (kept: string) => admin(`select c.chapter_id, (select count(*)::int from games.questions q where q.chapter_id = c.chapter_id ${kept}) as questions,
+      not exists (select 1 from games.topics t where t.chapter_id = c.chapter_id and t.from_list) as open,
+      (select coalesce(jsonb_agg(jsonb_build_array(t.topic_id, (select count(*) from games.questions q where q.chapter_id = c.chapter_id and q.topic_no = t.topic_no)) order by t.topic_no), '[]') from games.topics t where t.chapter_id = c.chapter_id) as topics
+      from games.chapters c order by c.board, c.class, c.subject, c.chapter_no`);
+    const short = (list: Json[]) => list.map((c) => ({ chapter_id: c.chapter_id, questions: c.questions, open: c.open, topics: c.topics.map((t: Json) => [t.topic_id, t.questions]) }));
+    expect(short(await value('ann@x.in', 'select games.catalog()'))).toEqual(await one("and q.status <> 'rejected'"));
+    expect(short((await value('mod@x.in', 'select games.admin_list()')).chapters)).toEqual(await one(''));
+    refused(await as('hod@x.in', 'select * from games.target_counts(null)'), /permission denied/);
+    await admin('delete from games.target');
   });
 
   it('a member\'s most batches a day, their own target and their own reset (owner, 28 December 2026)', async () => {

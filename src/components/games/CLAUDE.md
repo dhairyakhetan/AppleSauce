@@ -33,6 +33,12 @@ the games database it expects, gives up after 5 seconds rather than wait on a lo
 INSIDE the transaction, so a failed check keeps nothing. `database.test.ts` installs `live.sql`, runs the file twice and
 requires every games function (comments aside), column, constraint and grant to equal a fresh `install.sql`, the rows to be
 untouched and nothing outside `games` to change. Older SQL files were deleted on 28 December 2026 (owner); git history has them.
+**Counting once (2 January 2027):** `catalog()` and `admin_list()` count every question in one read (they counted again for each
+chapter and topic: 4 seconds), and `target()` and `leaderboard()` use `games.target_counts(t)`, everyone's batches and questions
+at once by the rules of `target_done` (up to 15 seconds before). Two small indexes hold just what they count (`questions_topics`,
+`questions_decided`). Change a counting rule in BOTH `target_done` and `target_counts`; a test compares them. This one change was
+also given to the owner as a file of its own, because the rest of `games_pending.sql` was not chosen; running both, in either
+order, is safe.
 
 ## The games team (`/games`)
 
