@@ -84,23 +84,23 @@ export function Team({ api, me, canManage = true, active = true }: { api: GamesA
   const [target, setTarget] = useState<Target | null | undefined>(undefined);
   const [targetKnown, setTargetKnown] = useState(false);
 
+
+  const load = useCallback(() => Promise.all([
+    canManage ? api.loadPeople().then(setPeople) : Promise.resolve(),
+    api.loadTeamActivity().then(setActivity),
+  ]).then(() => setError(''), (e: Error) => setError(e.message)), [api, canManage]);
   // read each time Team comes on screen and every 30 seconds while it shows (it used to be read once, so approvals made
   // after the page first loaded never showed: "0/6" until a reload, 2 January 2027). A new target also reloads the table below.
   useEffect(() => {
     if (!active) return;
     let live = true;
     const read = () => api.loadTarget().then((t) => { if (live) { setTarget(t); setTargetKnown(t !== undefined); } }, () => { if (live) setTargetKnown(false); });
-    void read();
-    const every = setInterval(read, 30_000);
+    // "What each person has decided" too: it used to be read only when the target changed, so it stood still as well
+    const both = () => { void read(); void load(); };
+    both();
+    const every = setInterval(both, 30_000);
     return () => { live = false; clearInterval(every); };
-  }, [api, active]);
-
-  const load = useCallback(() => Promise.all([
-    canManage ? api.loadPeople().then(setPeople) : Promise.resolve(),
-    api.loadTeamActivity().then(setActivity),
-  ]).then(() => setError(''), (e: Error) => setError(e.message)), [api, canManage]);
-  // read again when the target changes: a reset or a new start moves what "Since reset" counts
-  useEffect(() => { void load(); }, [load, target]);
+  }, [api, active, load]);
 
   /** Runs a change, then shows the list as the database now has it. */
   const change = async (run: () => Promise<unknown>, done: string) => {
@@ -143,7 +143,7 @@ export function Team({ api, me, canManage = true, active = true }: { api: GamesA
       {!canManage && error && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-[14px] text-foreground" role="alert">{error}</p>}
     </section>
   );
-  const goal = targetKnown && <TeamTarget api={api} target={target ?? null} onChange={setTarget} />;
+  const goal = targetKnown && <TeamTarget api={api} target={target ?? null} onChange={(t) => { setTarget(t); void load(); }} />;
   if (!canManage) return <div className="flex flex-col gap-4">{goal}{stats}</div>;
 
   return (
