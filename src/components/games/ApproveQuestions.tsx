@@ -244,13 +244,15 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
   }, [bank, editing, back, reason]);
   // the target's count, a moment after anything is decided (or undone, or given back)
   const decidedNow = bank ? bank.questions.filter((q) => q.status !== 'pending').length + bank.batches.length : -1;
+  // and again once a decision is saved: a slow save could land after the read above, leaving the count one batch behind
+  const [savedTick, setSavedTick] = useState(0);
   useEffect(() => {
     if (!active) return;
     let live = true;
     const t = setTimeout(() => { api.loadTarget().then((x) => { if (live) { setTarget(x); keep(TARGET_KEY, x); } }, () => { /* no line: the rest of the page still works */ });
       api.loadChecked().then((x) => { if (live) { setChecked(x); keep(CHECKED_KEY, x); } }, () => { /* the same */ }); }, decidedNow < 1 ? 0 : 900);
     return () => { live = false; clearTimeout(t); };
-  }, [api, decidedNow, active]);
+  }, [api, decidedNow, savedTick, active]);
 
   // Renew the person's hold while the page is open; 5 minutes with nothing touched gives the batches back at once, and the person is
   // told to fetch again. A closed page stops renewing, so the database lets them go 2 minutes later (a reload in between keeps them).
@@ -439,6 +441,7 @@ export function ApproveQuestions({ api, canDownload, canSeeAll = false, catalog,
     // after the row has left: questions that stayed rejected (the same question was sent again) come back
     const left = new Promise((done) => setTimeout(done, 240));
     Promise.all([api.saveStatus(ids, status, note), left]).then(([r]) => {
+      setSavedTick((n) => n + 1);
       const kept = old.filter((q) => r.skipped.includes(q.id));
       if (kept.length) {
         setBank((b) => b && restore(b, kept));

@@ -401,7 +401,9 @@ ones on the device, with no AI. Brought in from the games site (`main` of
   it (owner, 20 December 2026: "HoDs are excluded, and admins also"):** every member gets the same target; under it each member's bar
   (`TargetBar`, no HoD, admin or moderator; `games.target()` lists `role = 'member'` only and gives an HoD or admin `mine` null). On
   Approve each member sees their own "2/6 batches completed" beside Details, read again a moment after each
-  decision and each time Approve comes back on screen (`active`). A question counts once approved or rejected after the start
+  decision, again once that decision is saved, and each time Approve comes back on screen (`active`). **Team reads the target
+  each time it comes on screen and every 30 seconds while it shows** (2 January 2027: it used to be read once per page load, and
+  as the games pages stay mounted, approvals made later never showed there, "0/6" until a reload). A question counts once approved or rejected after the start
   and before the end; a batch once a question in it was decided then and nothing of it is left waiting, or it went back (Skip
   batch, Return all, the 5 minute hold). One row, `games.target`; `games.target()` (anyone on the team: their own count, and
   everyone's for HoDs and admins), `games.set_target(unit, amount, period, ends_at, reset)` (keeps the start unless `reset`) and

@@ -258,7 +258,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
     write: () => <WriteQuestions api={api} canAttach={moderator} active={here === 'write'} onFilesChange={setFileCount} discard={discard} onSent={sent} catalog={catalog} onRetryCatalog={() => setCatalogTry((n) => n + 1)} />,
     approve: () => <ApproveQuestions api={api} canDownload={r === 'admin'} canSeeAll={r === 'admin'} catalog={catalog.list} active={here === 'approve'} />,
     play: () => <TryGames api={api} active={here === 'play'} />,
-    team: () => <Team api={api} me={email} canManage={r === 'admin'} />,
+    team: () => <Team api={api} me={email} canManage={r === 'admin'} active={here === 'team'} />,
     chapters: () => <Chapters api={api} onChanged={() => setCatalogTry((n) => n + 1)} />,
   };
 

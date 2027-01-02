@@ -69,7 +69,8 @@ function ActivityTable({ rows }: { rows: TeamActivity[] }) {
   );
 }
 
-export function Team({ api, me, canManage = true }: { api: GamesApi; me: string; /** Admins: add, change and remove people. HoDs see only what each person has decided. */ canManage?: boolean }) {
+export function Team({ api, me, canManage = true, active = true }: { api: GamesApi; me: string; /** Admins: add, change and remove people. HoDs see only what each person has decided. */ canManage?: boolean;
+  /** On screen: the games pages stay mounted, so the counts are read again each time Team comes back and every 30 seconds while it shows. */ active?: boolean }) {
   const [activity, setActivity] = useState<TeamActivity[] | null>(null);
   const [people, setPeople] = useState<Person[] | null>(null);
   const [error, setError] = useState('');
@@ -83,11 +84,16 @@ export function Team({ api, me, canManage = true }: { api: GamesApi; me: string;
   const [target, setTarget] = useState<Target | null | undefined>(undefined);
   const [targetKnown, setTargetKnown] = useState(false);
 
+  // read each time Team comes on screen and every 30 seconds while it shows (it used to be read once, so approvals made
+  // after the page first loaded never showed: "0/6" until a reload, 2 January 2027). A new target also reloads the table below.
   useEffect(() => {
+    if (!active) return;
     let live = true;
-    api.loadTarget().then((t) => { if (live) { setTarget(t); setTargetKnown(t !== undefined); } }, () => { if (live) setTargetKnown(false); });
-    return () => { live = false; };
-  }, [api]);
+    const read = () => api.loadTarget().then((t) => { if (live) { setTarget(t); setTargetKnown(t !== undefined); } }, () => { if (live) setTargetKnown(false); });
+    void read();
+    const every = setInterval(read, 30_000);
+    return () => { live = false; clearInterval(every); };
+  }, [api, active]);
 
   const load = useCallback(() => Promise.all([
     canManage ? api.loadPeople().then(setPeople) : Promise.resolve(),
