@@ -15,7 +15,7 @@ import { usePageMeta } from '@/hooks/usePageMeta';
 import { supabase } from '@/integrations/supabase/client';
 import { SUBJECTS, CLASSES, BOARDS } from '@/utils/searchFacets';
 import { facetView, orderFacets } from '@/lib/facet-list';
-import { bankSubjectToSite } from '@/lib/subject-vocabulary';
+import { bankSubjectFacet, bankSubjectToSite } from '@/lib/subject-vocabulary';
 import { getSubjectPalette } from '@/lib/subject-palette';
 import { getWhatsAppLink } from '@/utils/whatsapp';
 import { useAuth } from '@/lib/auth-context';
@@ -402,7 +402,7 @@ export default function PastPapers() {
       /* Readable papers only: a Coming soon paper stays in the library but is
          not a count, the same rule as the headline total. */
       if (p._needsReview) return;
-      const site = bankSubjectToSite(p.subject) || p.subject;
+      const site = bankSubjectFacet(p.subject) || p.subject;
       out[site] = (out[site] ?? 0) + 1;
     });
     return out;
@@ -536,9 +536,14 @@ export default function PastPapers() {
             hero is a saturated colour (indigo) and Index's is plain card —
             floating a bg-card box on top of it is this page's own
             "colours-on-blue" version of that same pairing. */}
-        <BentoPanel fill="papers" edge="top" className="relative overflow-hidden px-4 pt-[14px] pb-6 sm:px-6 sm:pb-8 lg:px-8 lg:pb-10">
-          <span aria-hidden className="pointer-events-none absolute -left-10 top-5 h-[180px] w-[180px] rounded-full bg-white/[.06] sm:h-[240px] sm:w-[240px]" />
-          <span aria-hidden className="pointer-events-none absolute -right-10 top-16 h-[210px] w-[210px] rounded-full bg-white/[.06] sm:h-[280px] sm:w-[280px]" />
+        {/* The panel itself must not clip: the Subject, Class, Board and School menus open past its bottom edge. Only the
+            two decorative circles are clipped, in a layer of their own. No z-index here either, or the pinned search
+            (z-70) would be trapped under the header. */}
+        <BentoPanel fill="papers" edge="top" className="relative px-4 pt-[14px] pb-6 sm:px-6 sm:pb-8 lg:px-8 lg:pb-10">
+          <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
+            <span className="absolute -left-10 top-5 h-[180px] w-[180px] rounded-full bg-white/[.06] sm:h-[240px] sm:w-[240px]" />
+            <span className="absolute -right-10 top-16 h-[210px] w-[210px] rounded-full bg-white/[.06] sm:h-[280px] sm:w-[280px]" />
+          </span>
 
           <div className="relative mx-auto flex max-w-3xl flex-col items-center text-center">
             {/* "N of 5 this week" streak pill removed — per owner review it
@@ -579,7 +584,7 @@ export default function PastPapers() {
                   (La Martiniere, Bhavan's, DPS Joka, Don Bosco Park Circus)
                   most are from schools elsewhere in India. Saying Kolkata
                   would be plainly untrue on the same screen that lists them. */}
-              Real ICSE, CBSE and ISC papers, shared by students. Free to read, with marking schemes where the boards publish them.
+              Real ICSE, CBSE and ISC papers, shared by students. Free to read.
             </p>
             {/* Owner mobile QA: "Sign in free to read" here was a second,
                 premature sign-in CTA above the fold — the gate a reader

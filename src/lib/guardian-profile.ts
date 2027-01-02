@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { diffSubjects } from '@/lib/subject-diff';
+import { mobileProblem } from '@/lib/phone';
 
 /* A guardian (parent) edits their profile (site-wide audit B7, 27 Nov 2026). The student form writes STUDENT columns:
    `grade` for the class and `student_subjects` for the subjects. A guardian's account keeps the child's class in
@@ -51,7 +52,8 @@ export function guardianProblems(f: GuardianForm): GuardianProblems {
   if (!name) out.full_name = 'Enter your name';
   else if (name.length > GUARDIAN_NAME_MAX) out.full_name = `Your name can be ${GUARDIAN_NAME_MAX} characters at most`;
   const phone = f.phone.trim();
-  if (phone && !/^\d{10}$/.test(phone)) out.phone = 'Phone number must be exactly 10 digits';
+  const phoneProblem = phone ? mobileProblem(phone) : null;
+  if (phoneProblem) out.phone = `Phone number ${phoneProblem}`;
   if (!f.student_grade.trim()) out.student_grade = "Select your child's class";
   return out;
 }

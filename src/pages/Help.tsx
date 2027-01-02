@@ -19,7 +19,7 @@ const HELP_FAQS: HelpFaqQuestion[] = [
   {
     question: 'How do I find a tutor on Shikshaq?',
     answer:
-      'Simply visit shikshaq.in and use our search filters to find tutors by subject, board, class, location, and teaching mode. Browse verified tutor profiles and contact them directly.',
+      'Simply visit shikshaq.in and use our search filters to find tutors by subject, board, class, location, and teaching mode. Browse tutor profiles and contact them directly.',
     category: 'finding',
   },
   {
@@ -29,9 +29,9 @@ const HELP_FAQS: HelpFaqQuestion[] = [
     category: 'general',
   },
   {
-    question: 'How are tutors verified on Shikshaq?',
+    question: 'How are tutors checked on Shikshaq?',
     answer:
-      'All tutors undergo a verification process that includes educational qualification verification and identity verification.',
+      'A person on our team reads every application before a tutor is listed, and each applicant gives us a student who can confirm that they teach. We do not collect ID or degree certificates, so please ask the tutor about these before the first class.',
     category: 'teachers',
   },
   {

@@ -38,6 +38,14 @@ describe('verdictAndNextArgs', () => {
     expect(args.p_typo_note).toBe('wrote 5 for 6');
   });
 
+  it('names the emptied boxes only when there are any, so other answers also work with the older function', () => {
+    const fix = (clear?: ('marks' | 'display_number')[]) =>
+      verdictAndNextArgs({ action: 'fix', questionId: 'q1', paperId: 'p1', version: 2, patch: { marks: null, clear } });
+    expect(fix(['marks']).p_clear).toEqual(['marks']);
+    expect('p_clear' in fix([])).toBe(false);
+    expect('p_clear' in fix()).toBe(false);
+  });
+
   it('carries the reason for ask_help and the skipped mode', () => {
     const args = verdictAndNextArgs({ action: 'ask_help', questionId: 'q1', paperId: 'p1', reason: 'cut off', includeSkipped: true });
     expect(args.p_reason).toBe('cut off');

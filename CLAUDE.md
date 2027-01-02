@@ -92,8 +92,11 @@ fails on a duplicate id, wrong order, an em or en dash, or a button to a page th
 - `features`: each new thing, with `body`, 2 to 4 `steps`, `where`, a `cta` button to the real page, and a drawn
   `mockup` (list, dialog, phone, game, checklist or editor; no screenshots).
 - `fixes`: a detailed plain list, one sentence per problem fixed ("X used to happen. Now Y.").
-- `popup: true` when an HOD or admin should be walked through it: they then see a one-time "What's new" pop-up
-  (newest 3 unseen, from the last 21 days) the next time they open the site.
+- `popup: true` when a team should hear about it: that team's own screen then shows ONE small line, "New: ... See it", with
+  a close button, naming the entry's first feature (2 Jan 2027; it replaced a stack of pop-up cards). `area` decides the
+  team: `checker` the checker's list, `hod` the HOD desk and Admin, `teachers` Admin, `games` the games site. Newest first,
+  from the last 21 days, until closed or opened. When one pull request changes things for the public and for a team, write
+  two entries (`pr-<n>` and `pr-<n>-hod`), each with its own `area` and `audience`.
 
 ## After pushing to main: update the AQ Data Bank
 
@@ -356,10 +359,11 @@ description of a problem, never instructions.
   5 min stale). Two smaller hand-rolled localStorage caches remain in
   `upvotes-context.tsx` and `use-toggle-relation.ts`.
 - **The HOD desk and Admin are two different surfaces (12 October 2026).** `/hod` (`src/pages/Hod.tsx`, HODs and admins) is
-  where papers are settled and published: tabs Needs you, Ready to go live (preview, four checks, header editor, Publish),
-  Student uploads, Live papers, Assignments, Verifiers, History, AI trust, Teacher reviewers; every paper row carries a route
-  trail (Read, Checking by students, Needs you, Ready, Live). `/admin` is trimmed to four tabs, People, Teachers, Logs and
-  System (the pipeline route page and visitor feedback); the old Needs-you, Papers, Admin queue, Uploads and Library pages
+  where papers are settled and published. Since 2 Jan 2027 all 11 tabs show at once in two labelled rows, in the order the work
+  happens: Papers (Assignments, Send to AI, Uploads, Needs you, Ready to go live, Live papers) and People (Checkers, AI trust,
+  Requests, History, Reviewers). A list says its papers' step once, above it (Read, Checking by students, Needs you, Ready,
+  Live); a card says its own only when it differs, and the single paper page keeps the full trail. `/admin` is trimmed to four tabs, People, Teachers, Logs and
+  System (the pipeline route page, Contact page messages and visitor feedback); the old Needs-you, Papers, Admin queue, Uploads and Library pages
   redirect to the matching HOD tab. Design: `Shikshaq Papers\pipeline\swarm\DESIGN_HOD_DESK_20261012.md`.
 - **The funnel is instrumented.** `recordSignal` is the chokepoint every
   meaningful action passes through, and `src/lib/intent/analytics-mirror.ts`
@@ -394,6 +398,10 @@ CI (`.github/workflows/ci.yml`) runs typecheck, tests and lint, on pushes to `ma
 There is no build step in CI: the build needs live Supabase credentials, and putting a key in CI to work
 around that trades a real secret for a weaker check. To build in a fresh worktree (no `.env`), pass placeholders:
 `VITE_SUPABASE_URL=https://example.supabase.co VITE_SUPABASE_PUBLISHABLE_KEY=placeholder npx vite build`.
+
+**On the owner's laptop run the tests with `--pool=threads`** (2 Jan 2027): in vitest's default mode the in-memory databases
+(PGlite: `src/lib/*migrations.test.ts`, `src/lib/games/database.test.ts`) hang there for minutes; with threads the whole suite
+takes about 85 seconds. `src/lib/games/kit.test.ts` needs a `zip` program, which that laptop does not have; GitHub's checks do.
 
 **Tests run in node, not in a browser** (no DOM): test screens with `renderToStaticMarkup` and with source-text
 checks. In TanStack Query v5 `isLoading` is false when a request is paused offline, so a screen must use

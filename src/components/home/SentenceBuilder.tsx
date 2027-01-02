@@ -68,11 +68,12 @@ function SlotChip({
      both change with the theme and measured about 2.5:1 on one dome or the other. */
   const onBlue = mode === "papers";
   const filled = Boolean(slot.value);
+  const [open, setOpen] = React.useState(false);
   /* Alternating tilt — decorative only. */
   const tilt = index % 2 === 0 ? "-rotate-[1.5deg]" : "rotate-[1.5deg]";
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -127,7 +128,8 @@ function SlotChip({
             <li key={opt}>
               <button
                 type="button"
-                onClick={() => onPick(opt)}
+                // One answer per blank, so the menu is done as soon as it is given.
+                onClick={() => { onPick(opt); setOpen(false); }}
                 className={cn(
                   "flex min-h-[48px] w-full items-center rounded-[12px] px-3 text-left text-[15px] font-semibold text-foreground transition-colors duration-150 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   slot.value === opt && "bg-brand-subtle text-brand-deep",

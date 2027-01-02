@@ -1,6 +1,6 @@
-/* The contact form only opens the visitor's email app; it has no inbox of its
-   own. So the message is never lost: it stays on the page, is kept in this tab
-   (sessionStorage), and can be copied as plain text if no email app opened. */
+/* What is typed on the contact form is never lost before it has been sent: it
+   stays on the page and in this tab (sessionStorage). If it cannot be sent, it
+   can go by email instead, or be copied as plain text. */
 
 export const CONTACT_EMAIL = 'ngo.aquaterra@gmail.com';
 export const CONTACT_DRAFT_KEY = 'shikshaq_contact_draft';

@@ -208,7 +208,7 @@ describe('a page drawn inside a section', () => {
 
 describe('every section page is built to sit inside a tab', () => {
   const pagesDir = 'src/pages/admin/';
-  const files = ['approvals', 'reviews', 'teachers', 'activity', 'checker-log', 'audit', 'pipeline', 'feedback', 'team', 'checkers'];
+  const files = ['approvals', 'reviews', 'teachers', 'activity', 'checker-log', 'audit', 'pipeline', 'messages', 'feedback', 'team', 'checkers'];
 
   it('wraps itself in AdminStack, not a full-height stack of its own', () => {
     for (const f of files) {

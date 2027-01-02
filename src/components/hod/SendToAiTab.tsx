@@ -7,6 +7,7 @@ import { MathText } from '@/components/papers/math-text';
 import { EmptyNote, ListSkeleton, LoadError, ago, deskLink, quietButton } from '@/components/hod/HodShared';
 import { actionToneClass } from '@/lib/checker-button-styles';
 import type { HodApi } from '@/lib/hod-api';
+import { timeWords } from '@/lib/history-labels';
 import { refreshHod } from '@/lib/hod-refresh';
 import { aiRedoStepWords, errorWords, type HodAiRedoItem, type HodAiRedoStep } from '@/lib/hod-publish';
 import { cn } from '@/lib/utils';
@@ -64,7 +65,7 @@ function Stages({ state, byHod }: { state: HodAiRedoItem['state']; byHod: boolea
 
 function Step({ s }: { s: HodAiRedoStep }) {
   const when = new Date(s.at);
-  const full = Number.isNaN(when.getTime()) ? undefined : when.toLocaleString();
+  const full = Number.isNaN(when.getTime()) ? undefined : timeWords(when);
   return (
     <li className="rounded-xl bg-card px-3 py-2" data-testid="ai-redo-step">
       <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-[13px]">
@@ -245,7 +246,7 @@ export function SendToAiTab({ api, scope }: { api: HodApi; scope: string }) {
       </p>
       <p className="mb-3 text-[14px] text-warm-secondary">
         {parts.length === 0 ? 'Nothing is waiting.' : parts.join(' ')} A student can ask to send a question back and you say yes or no here. You can also use Send to
-        AI on a question in Needs you, or Send whole paper to AI. Anything you agreed to stays on this list until the AI has redone it. Open any question to see
+        AI on a question in Needs you, or Send whole paper to AI. Anything you agreed to stays on this list until the AI has redone it or the question is settled. Open any question to see
         its whole story. The AI reads this list when the owner asks.
       </p>
       {q.data.length === 0 ? (

@@ -21,6 +21,7 @@ import { getRecentSearches, addRecentSearch, type RecentSearch } from '@/utils/r
 import { setSearchExpanded } from '@/hooks/useSearchExpanded';
 import { isMeteredConnection } from '@/lib/net-conditions';
 import { displaySchool, rawSchoolsFor } from '@/lib/school-display';
+import { setSchoolParams } from '@/lib/school-params';
 
 type Selections = Record<FacetKey, string[]>;
 
@@ -437,7 +438,7 @@ export function SearchControl({ className = '', align = 'center', stackedToggle 
        happened to be picked. */
     if (forMode === 'papers' && sel.school.length) {
       const rawSchools = Array.from(new Set(sel.school.flatMap((label) => rawSchoolsFor(label))));
-      params.set('filter_schools', rawSchools.join(','));
+      setSchoolParams(params, rawSchools);
     }
     if (forMode === 'papers' && years?.length) params.set('filter_years', years.join(','));
     return params.toString();
@@ -891,7 +892,8 @@ export function SearchControl({ className = '', align = 'center', stackedToggle 
               const open = inlineOpenFacet === key;
               const options = optionsForFacet(open ? key : null);
               return (
-                <div key={key} className="relative">
+                /* Below xl the menu hangs from the whole row, so a chip near the right edge cannot push it off a phone. */
+                <div key={key} className="xl:relative">
                   <button
                     type="button"
                     onClick={() => setInlineOpenFacet((cur) => (cur === key ? null : key))}

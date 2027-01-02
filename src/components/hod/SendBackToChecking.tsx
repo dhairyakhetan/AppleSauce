@@ -7,7 +7,7 @@ import { quietButton } from '@/components/hod/HodShared';
 import { actionToneClass } from '@/lib/checker-button-styles';
 import type { HodApi } from '@/lib/hod-api';
 import { refreshHod } from '@/lib/hod-refresh';
-import { reasonProblem, SEND_BACK_NOT_ON_WORDS, sendBackConfirm, sendFailureWords } from '@/lib/hod-send-to-ai';
+import { reasonProblem, SEND_BACK_NOT_ON_WORDS, sendBackConfirm, sendFailureWords, sentBackLine } from '@/lib/hod-send-to-ai';
 import { cn } from '@/lib/utils';
 
 /* "Send back to checking" on a paper in Ready to go live (owner, 27 Nov 2026). The paper leaves the Ready list and its
@@ -50,10 +50,8 @@ export function SendBackToChecking({
     setBusy(true);
     setError(null);
     try {
-      const reopened = await api.sendPaperBackToChecking(paperId, reason);
-      toast.success(
-        `${title} went back to checking. ${reopened} ${reopened === 1 ? 'question is' : 'questions are'} open for the student checkers. Give it to a checker with Auto assign all.`,
-      );
+      const out = await api.sendPaperBackToChecking(paperId, reason);
+      toast.success(sentBackLine(title, out.reopened, out.toHod));
       refreshHod(qc, scope, 'send-back-checking');
       close();
       onDone?.();

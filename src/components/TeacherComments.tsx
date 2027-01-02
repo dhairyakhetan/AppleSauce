@@ -12,7 +12,7 @@ import { ReviewCard, type ReviewCardData } from '@/components/reviews/review-car
 import { WriteReviewSheet } from '@/components/reviews/write-review-sheet';
 import { ListLoading, ListError } from '@/components/ui/list-states';
 import { loadGate } from '@/lib/verifier-papers';
-import { reviewAverage, useTeacherReviews, type TeacherReview } from '@/lib/teacher-reviews';
+import { reviewAverage, reviewerFirstName, useTeacherReviews, type TeacherReview } from '@/lib/teacher-reviews';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -43,30 +43,19 @@ interface TeacherCommentsProps {
 
 function getCommentAuthorName(comment: Comment): string {
   if (comment.is_anonymous) return 'Anonymous';
-  if (comment.profiles?.full_name) return comment.profiles.full_name;
-  return 'Anonymous';
+  return reviewerFirstName(comment.profiles?.full_name) ?? 'Anonymous';
 }
 
 function getCommentAuthorInfo(comment: Comment): string {
   if (comment.is_anonymous) return '';
   if (comment.profiles?.role === 'guardian') return 'Guardian';
-  if (comment.profiles?.role === 'student') {
-    const parts: string[] = [];
-    if (comment.profiles.school_college) parts.push(comment.profiles.school_college);
-    if (comment.profiles.grade) parts.push(`Grade ${comment.profiles.grade}`);
-    return parts.join(' • ');
-  }
+  if (comment.profiles?.role === 'student' && comment.profiles.grade) return `Grade ${comment.profiles.grade}`;
   return '';
 }
 
 function getCommentInitials(comment: Comment): string {
   if (comment.is_anonymous) return 'A';
-  if (comment.profiles?.full_name) {
-    const names = comment.profiles.full_name.split(' ');
-    if (names.length >= 2) return (names[0][0] + names[names.length - 1][0]).toUpperCase();
-    return names[0][0].toUpperCase();
-  }
-  return 'U';
+  return reviewerFirstName(comment.profiles?.full_name)?.[0].toUpperCase() ?? 'U';
 }
 
 export function TeacherComments({ teacherId, subject, teacherSlug, teacherName, area }: TeacherCommentsProps) {
@@ -140,7 +129,7 @@ export function TeacherComments({ teacherId, subject, teacherSlug, teacherName, 
       if (import.meta.env.DEV) {
         console.error('Error submitting comment:', err);
       }
-      setPostError(err.message || 'Failed to submit review');
+      setPostError('Your review was not posted. Check your connection and try again. What you typed is still here.');
       return false;
     } finally {
       setSubmitting(false);
@@ -169,7 +158,7 @@ export function TeacherComments({ teacherId, subject, teacherSlug, teacherName, 
       if (import.meta.env.DEV) {
         console.error('Error deleting comment:', err);
       }
-      toast.error(err.message || 'Failed to delete review');
+      toast.error('Your review was not deleted. Try again.');
     } finally {
       setDeletingCommentId(null);
     }

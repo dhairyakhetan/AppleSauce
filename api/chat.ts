@@ -8,6 +8,7 @@ import {
   isFromThisSite,
   visitorKey,
 } from './_chat-guard.js';
+import { chatSubject, matchChatListings, type ChatListing } from './_chat-teachers.js';
 
 // --- Real-teacher lookup -----------------------------------------------------
 // Pragmatic keyword match: rather than trusting the LLM to invent or correctly
@@ -20,14 +21,6 @@ import {
 const FIND_TEACHER_INTENT = [
   'teacher', 'tutor', 'tuition', 'find', 'recommend', 'suggest', 'looking for',
   'need a', 'anyone teach', 'who teaches', 'help me find', 'contact',
-];
-
-const SUBJECT_KEYWORDS = [
-  'maths', 'mathematics', 'math', 'physics', 'chemistry', 'biology', 'science',
-  'english', 'hindi', 'bengali', 'history', 'geography', 'economics',
-  'accountancy', 'accounts', 'commerce', 'computer science', 'computer',
-  'coding', 'python', 'social studies', 'political science', 'business studies',
-  'statistics', 'french', 'sanskrit',
 ];
 
 interface TeacherCardResult {
@@ -51,15 +44,6 @@ function deriveExperienceYears(raw: string | number | null | undefined): number 
   return years > 0 && years < 80 ? years : null;
 }
 
-/** Extracts a subject keyword mentioned in the user's message, if any. */
-function detectSubject(message: string): string | null {
-  const lower = message.toLowerCase();
-  for (const keyword of SUBJECT_KEYWORDS) {
-    if (lower.includes(keyword)) return keyword;
-  }
-  return null;
-}
-
 function hasFindTeacherIntent(message: string): boolean {
   const lower = message.toLowerCase();
   return FIND_TEACHER_INTENT.some((kw) => lower.includes(kw));
@@ -72,8 +56,8 @@ function hasFindTeacherIntent(message: string): boolean {
  */
 async function findMatchingTeachers(message: string): Promise<TeacherCardResult[]> {
   if (!hasFindTeacherIntent(message)) return [];
-  const subjectKeyword = detectSubject(message);
-  if (!subjectKeyword) return [];
+  const subject = chatSubject(message);
+  if (!subject) return [];
 
   const supabaseUrl = process.env.VITE_SUPABASE_URL;
   const supabaseKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
@@ -82,44 +66,18 @@ async function findMatchingTeachers(message: string): Promise<TeacherCardResult[
   try {
     const supabase = createClient(supabaseUrl, supabaseKey);
 
-    // 'maths' should also match a subject named 'Mathematics', etc.
-    const normalized = subjectKeyword === 'maths' || subjectKeyword === 'math' ? 'mathemat' : subjectKeyword;
-
-    const { data: matchingSubjects } = await supabase
-      .from('subjects')
-      .select('name, slug')
-      .ilike('name', `%${normalized}%`);
-
-    if (!matchingSubjects || matchingSubjects.length === 0) return [];
-    const subjectIds = matchingSubjects.map((s: { name: string }) => s.name);
-
     interface MatchedTeacherRow {
       id: string;
       name: string;
       slug: string;
       image_url: string | null;
-      subjects: { name: string; slug: string } | null;
     }
 
-    const { data: teacherRows, error } = await supabase
-      .from('teachers_list')
-      .select('id, name, slug, image_url, is_featured, subjects!inner(name, slug)')
-      .in('subjects.name', subjectIds)
-      .order('is_featured', { ascending: false })
-      .limit(3)
-      .returns<MatchedTeacherRow[]>();
-
-    if (error || !teacherRows || teacherRows.length === 0) return [];
-
-    const slugs = teacherRows.map((t) => t.slug).filter(Boolean);
-
-    interface ShikshaqmineBasicRow {
-      Slug: string;
+    interface ShikshaqmineBasicRow extends ChatListing {
       "Sir/Ma'am?": string | null;
       'Years they started teaching': string | number | null;
       'Min Fees': number | null;
       'Max Fees': number | null;
-      Area: string | null;
       'LOCATION V2': string | null;
     }
 
@@ -137,18 +95,33 @@ async function findMatchingTeachers(message: string): Promise<TeacherCardResult[
     // precisely so an anonymous endpoint cannot hand numbers out.
     const { data: shikshaqRows, error: shikshaqError } = await supabase
       .from('Shikshaqmine')
-      .select('"Slug","Sir/Ma\'am?","Years they started teaching","Min Fees","Max Fees","Area","LOCATION V2"')
-      .in('Slug', slugs)
+      .select('"Slug","Sir/Ma\'am?","Years they started teaching","Min Fees","Max Fees","Area","LOCATION V2","Subjects","Classes Taught for Backend","School Boards Catered"')
+      .ilike('Subjects', `%${subject}%`)
+      .eq('is_paused', false)
       .returns<ShikshaqmineBasicRow[]>();
 
     // Surfaced on purpose. The previous version discarded this error, which is
     // exactly why a permission failure was indistinguishable from thin data.
     if (shikshaqError) {
-      console.warn('Shikshaqmine enrichment failed:', shikshaqError.message);
+      console.warn('Teacher lookup failed:', shikshaqError.message);
+      return [];
     }
 
+    const matched = matchChatListings(message, subject, shikshaqRows ?? []);
+    if (matched.length === 0) return [];
+
+    const { data: teacherRows, error } = await supabase
+      .from('teachers_list')
+      .select('id, name, slug, image_url, is_featured')
+      .in('slug', matched.map((m) => m.Slug))
+      .order('is_featured', { ascending: false })
+      .limit(3)
+      .returns<MatchedTeacherRow[]>();
+
+    if (error || !teacherRows) return [];
+
     const basicMap = new Map<string, ShikshaqmineBasicRow>();
-    for (const row of shikshaqRows ?? []) {
+    for (const row of matched) {
       basicMap.set(row.Slug, row);
     }
 
@@ -159,7 +132,7 @@ async function findMatchingTeachers(message: string): Promise<TeacherCardResult[
         name: t.name,
         slug: t.slug,
         imageUrl: t.image_url ?? null,
-        subject: t.subjects?.name ?? subjectKeyword,
+        subject,
         sirMaam: basic["Sir/Ma'am?"] ?? null,
         experienceYears: deriveExperienceYears(basic['Years they started teaching']),
         minFees: basic['Min Fees'] != null ? Number(basic['Min Fees']) : null,
@@ -222,10 +195,10 @@ A: No. Shikshaq provides information and reviews to help you make your own decis
 
 CONTACTING TEACHERS
 Q: How do I contact a teacher through Shikshaq?
-A: Each teacher profile includes a direct contact option. You can message or call the teacher directly.
+A: Open the teacher's profile and tap Message on WhatsApp. Messaging needs a free sign-in; browsing does not.
 
 Q: Do I need to create an account?
-A: No account creation is required to browse or contact tutors.
+A: Not to browse teachers. To message a teacher you sign in first, which is free.
 
 Q: What should I message a teacher first?
 A: Mention the student's class, board, subject, preferred locality, and mode (home/online).
@@ -344,7 +317,7 @@ Q: Do teachers provide lesson plans or progress reports?
 A: Some teachers do; others do not. Discuss expectations (homework, tests, progress updates) with the teacher before starting.
 
 Q: Are background checks done on teachers?
-A: Not as a standard. Selected teachers who receive a Verified badge have been personally vouched for by a Shikshaq team member, but Shikshaq does not perform formal background checks or accept liability.
+A: No. A person on the team reads every application before a teacher is listed, but Shikshaq does not collect ID or degree certificates. Selected teachers who receive a Verified badge have been personally vouched for by a Shikshaq team member, but Shikshaq does not perform formal background checks or accept liability.
 
 Q: Can I ask for references from previous students?
 A: Yes. You may request references from the teacher; availability depends on the teacher's privacy and consent.
@@ -646,6 +619,11 @@ export default async function handler(req: any, res: any) {
     // Initialize Gemini AI
     const genAI = new GoogleGenerativeAI(apiKey);
 
+    // Independent of what the model says, look up real teachers matching the
+    // user's own message so the frontend can append real TeacherCards. Before
+    // the reply, so the reply never promises cards that are not there.
+    const teachers = await findMatchingTeachers(message);
+
     const systemPrompt = `You are a friendly AI assistant for Shikshaq, a free platform connecting students and parents with tuition teachers in Kolkata.
 
 IMPORTANT RULES:
@@ -653,7 +631,9 @@ IMPORTANT RULES:
 2. NEVER include HTML tags or links in your response - plain text only.
 3. Only suggest contacting Shikshaq (WhatsApp +91 8240980312 or email join.shikshaq@gmail.com) when: (a) the user explicitly asks "how do I contact you" or "what is your WhatsApp" or similar, OR (b) the question is clearly not covered anywhere in the FAQ. Do NOT suggest WhatsApp for normal FAQ questions that are already answered below.
 4. For questions outside Shikshaq (e.g. general knowledge, other topics), politely say you only answer questions about Shikshaq and they can contact the team for other help.
-5. NEVER invent or name specific teachers, their experience, fees, or availability — you have no access to the live teacher database. If the user is looking for a teacher, tell them briefly you're pulling up real matching profiles (a system separate from you appends real teacher cards below your reply when a match exists) and keep your own text generic and short.
+5. NEVER invent or name specific teachers, their experience, fees, or availability — you have no access to the live teacher database. ${teachers.length > 0
+      ? 'Real teacher cards that match this message are shown right below your reply: say so briefly and keep your own text generic and short.'
+      : 'No teacher cards are shown with this reply. If the user is looking for a teacher, tell them to open "All teachers" on the site and use the filters for subject, class, board and area.'}
 
 OFFICIAL SHIKSHAQ FAQ (use this to answer):
 ${SHIKSHAQ_FAQ}`;
@@ -738,10 +718,6 @@ ${SHIKSHAQ_FAQ}`;
 
     const response = result.response;
     const text = response.text();
-
-    // Independent of what the model said, look up real teachers matching the
-    // user's own message so the frontend can append real TeacherCards.
-    const teachers = await findMatchingTeachers(message);
 
     return res.status(200).json({ response: text, teachers });
   } catch (error: unknown) {

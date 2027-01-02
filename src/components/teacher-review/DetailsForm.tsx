@@ -16,6 +16,7 @@ import {
   listHas,
   listToggle,
 } from '@/lib/teacher-options';
+import { placeWords } from '@/lib/teacher-review-api';
 import type { DetailsValue } from '@/components/teacher-review/details-value';
 
 /* The one details form for the teacher review page: the same fields whether a
@@ -85,7 +86,7 @@ export function DetailsForm({
   const set = <K extends keyof DetailsValue>(k: K, v: DetailsValue[K]) => onChange({ ...value, [k]: v });
   const toggle = (k: ListKey) => (item: string, on: boolean) => set(k, listToggle(value[k], item, on));
   const fee = (k: 'min_fees' | 'max_fees') => (e: ChangeEvent<HTMLInputElement>) =>
-    set(k, e.target.value === '' ? null : Math.max(0, Math.round(Number(e.target.value))));
+    set(k, e.target.value === '' ? null : Number(e.target.value)); // kept as typed; detailsProblem checks it on Save
 
   return (
     <fieldset disabled={disabled} className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -164,7 +165,7 @@ export function DetailsForm({
             <SelectItem value="none">Not said</SelectItem>
             {LOCATION_OPTIONS.map((o) => (
               <SelectItem key={o} value={o}>
-                {o}
+                {placeWords(o)}
               </SelectItem>
             ))}
           </SelectContent>

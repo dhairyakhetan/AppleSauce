@@ -219,7 +219,7 @@ function FooterExplainer() {
           own link list and the Navbar sheet menu. */}
       <p className="max-w-[26ch] font-display text-[clamp(21px,3.2vw,32px)] font-black leading-[1.6] tracking-[-0.03em] text-white sm:max-w-[36ch]">
         Shikshaq is{' '}
-        <Fig to="/all-tuition-teachers-in-kolkata" value={teachers}>verified teachers</Fig>{' '}
+        <Fig to="/all-tuition-teachers-in-kolkata" value={teachers}>teachers</Fig>{' '}
         in Kolkata, and{' '}
         <Fig to="/past-papers" value={papers}>past papers</Fig>.
       </p>

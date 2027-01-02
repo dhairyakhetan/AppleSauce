@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useSearchIndex } from '@/hooks/useSearchIndex';
 import { countNoun } from '@/lib/count-noun';
+import { EXAM_GROUPS } from '@/lib/exam-groups';
 import { Chip } from '@/components/ui/chip';
 import { Input } from '@/components/ui/input';
 import {
@@ -40,29 +41,6 @@ import { BentoPanel } from '@/components/layout/PageContainer';
 
 const CLASSES = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', 'UG'];
 const BOARDS = ['ICSE', 'ISC', 'CBSE', 'IGCSE', 'IB', 'State'];
-/* The real, queried values -- `select distinct exam_type from papers union
-   select distinct exam from bank_papers` against the live project. The
-   filter spans both tables (Browse queries papers.exam_type and matches
-   bank rows on their `exam`), so it needs the union of the two.
-
-   This list was previously inferred from labels read off the rendered UI,
-   and three of its four entries ('Board paper', 'Pre-board', 'Prelim')
-   matched no row at all -- the real values are 'Board Examination',
-   'Pre-board Examination' and 'Prelims'. Guessed facet values are worse
-   than no facet: every one is a dead end that looks like a real choice.
-
-   'chapterwise' is genuinely in the data but is a categorisation rather
-   than a sitting, so it is deliberately not offered as a Category. */
-const EXAM_TYPES = [
-  'Board Examination',
-  'Pre-board Examination',
-  'Prelims',
-  'Half Yearly Examination',
-  'Half-Yearly',
-  'Annual Examination',
-  'Sample Paper',
-  'Unit Test',
-];
 const CLASS_SIZE = ['Group', 'Solo'];
 const SUBJECTS = SUBJECT_DISPLAY_ORDER;
 const EXPERIENCE_OPTIONS = [
@@ -490,7 +468,7 @@ export function FilterGroupsBody({
         FileText,
         filters.examTypes.length,
         <div className="flex flex-wrap gap-[6px]">
-          {EXAM_TYPES.map((e) => pill(e, filters.examTypes.includes(e), () => toggle('examTypes', e), e))}
+          {EXAM_GROUPS.map((e) => pill(e, filters.examTypes.includes(e), () => toggle('examTypes', e), e))}
         </div>,
       )}
 
@@ -570,8 +548,8 @@ export function activeFilterCount(filters: FilterState): number {
     filters.placeOfTeaching.length +
     filters.schools.length +
     filters.examTypes.length +
-    (filters.minFees != null ? 1 : 0) +
-    (filters.maxFees != null ? 1 : 0) +
+    // One slider, one filter: the two ends of a fee range are not two.
+    (filters.minFees != null || filters.maxFees != null ? 1 : 0) +
     (filters.minExperience != null ? 1 : 0)
   );
 }

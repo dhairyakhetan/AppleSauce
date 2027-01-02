@@ -82,6 +82,17 @@ export function sendBackConfirm(passed: number): { title: string; description: s
   };
 }
 
+/** The line after a paper went back to checking. `toHod`: reopened questions no checker can be shown, now in Needs you. */
+export function sentBackLine(title: string, reopened: number, toHod: number): string {
+  const open = reopened - toHod;
+  return [
+    `${title} went back to checking.`,
+    open > 0 ? `${open} ${plural(open, 'question is', 'questions are')} open for the student checkers.` : null,
+    toHod > 0 ? `${toHod} came to Needs you, because ${plural(toHod, 'its picture is', 'their pictures are')} missing and students cannot be shown ${plural(toHod, 'it', 'them')}.` : null,
+    open > 0 ? 'Give it to a checker with Auto assign all.' : null,
+  ].filter(Boolean).join(' ');
+}
+
 export const SEND_TO_AI_NOT_ON_WORDS = 'Sending to the AI is not switched on yet. Nothing was changed. Tell the owner.';
 export const SEND_BACK_NOT_ON_WORDS = 'Sending a paper back to checking is not switched on yet. Nothing was changed. Tell the owner.';
 

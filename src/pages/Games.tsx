@@ -12,6 +12,7 @@ import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Popup } from '@/components/games/Popup';
 import { UndoBar } from '@/components/games/Undo';
 import { ToastBar } from '@/components/games/Toast';
+import { TeamNews } from '@/components/updates/TeamNews';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { useAuth } from '@/lib/auth-context';
 import { isDummyMode } from '@/lib/dummy-mode';
@@ -264,6 +265,7 @@ export function GamesPage({ api, dummy = false, banner, me }: {
 
   return (
     <Shell banner={banner}>
+      <TeamNews team="games" />
       {/* the page is named once: "Games team" as the title, and the part as the chosen tab (the heading says it to a screen reader) */}
       <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 border-b border-border">
         <h1 className="pb-1 text-lg font-semibold text-foreground sm:pb-2.5">Games team<span className="sr-only">: {label}</span></h1>

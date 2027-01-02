@@ -35,6 +35,7 @@ import {
   leftOutText,
   liveCounts,
   marksMismatch,
+  missingDetails,
   normaliseChecks,
   normaliseLivePapers,
   normaliseNeedsQuestions,
@@ -161,7 +162,8 @@ describe('Needs you', () => {
     expect(buildQuestionChanges(orig, { body: 'Find x', number: '4', marks: '2' })).toEqual({ changes: {} });
     expect(buildQuestionChanges(orig, { body: ' Find  y\n', number: '4', marks: '2' })).toEqual({ changes: { body: ' Find  y\n' } });
     expect(buildQuestionChanges(orig, { body: 'Find x', number: '4(a)', marks: '2.5' })).toEqual({ changes: { display_number: '4(a)', marks: 2.5 } });
-    expect('error' in buildQuestionChanges(orig, { body: 'Find x', number: '', marks: '2' })).toBe(true);
+    // An emptied box is sent as null ("none"), so an HOD can take away a number or marks the page does not have.
+    expect(buildQuestionChanges(orig, { body: 'Find x', number: '', marks: '' })).toEqual({ changes: { display_number: null, marks: null } });
     expect('error' in buildQuestionChanges(orig, { body: 'Find x', number: '4', marks: 'abc' })).toBe(true);
     expect('error' in buildQuestionChanges(orig, { body: '   ', number: '4', marks: '2' })).toBe(true);
   });
@@ -210,11 +212,32 @@ describe('Ready to go live', () => {
     expect(() => normalisePreview({})).toThrow();
     expect(() => normalisePreview(null)).toThrow();
   });
+  it('names the missing paper details in the words of the check', () => {
+    const check = (ok: boolean, detail: string) => [{ key: 'header_complete' as const, ok, detail }];
+    expect(missingDetails(check(false, 'Missing: year, time allowed, general instructions.'))).toBe('year, time allowed, general instructions');
+    expect(missingDetails(check(true, 'All the paper details are filled in.'))).toBeNull();
+    expect(missingDetails(check(false, 'This check did not load. Refresh the page.'))).toBeNull();
+    expect(missingDetails([])).toBeNull();
+  });
   it('warns when the header marks and the question marks disagree', () => {
-    const p = normalisePreview(preview);
-    expect(marksMismatch(p.paper.header, p.paper.marks_from_questions)).toMatch(/80 marks.*70/);
-    expect(marksMismatch({ marks: 70 }, 70)).toBeNull();
-    expect(marksMismatch({ marks: null }, 70)).toBeNull();
+    const row = (id: string, marks: number | null, more: Record<string, unknown> = {}) => ({ id, ord: 1, kind: 'question', state: 'passed', body: 'x', marks, ...more });
+    const warning = (marks: number | null, rows: unknown[], general: string | null = null) =>
+      marksMismatch({ marks, general_instructions: general }, normalisePreview({ ...preview, questions: rows }).questions);
+    expect(warning(80, [row('a', 40), row('b', 30)])).toMatch(/80 marks.*70/);
+    expect(warning(70, [row('a', 40), row('b', 30)])).toBeNull();
+    expect(warning(null, [row('a', 40)])).toBeNull();
+    // Both sides of an OR are typed, a student answers one. A side can have its own parts.
+    const or = [row('a', 5), row('b', null, { alternative_group: 'g' }), row('b1', 2, { parent_id: 'b' }), row('b2', 3, { parent_id: 'b' }), row('c', 5, { alternative_group: 'g' })];
+    expect(warning(10, or)).toBeNull();
+    expect(warning(15, or)).toMatch(/15 marks.*add up to 10 \(each OR counted once\)/);
+    // "Attempt any four": the sum is not meant to match.
+    expect(warning(40, [row('a', 40), row('b', 30, { instructions: 'Attempt any one question.' })])).toBeNull();
+    expect(warning(40, [row('s', null, { kind: 'section_break', state: 'section', body: 'SECTION B (Attempt any four)' }), row('a', 60)])).toBeNull();
+    expect(warning(40, [row('a', 60)], 'Answer any two.')).toBeNull();
+    // A question left out, or with no marks, makes the sum short; too much is still wrong.
+    expect(warning(80, [row('a', 70), row('b', 10, { state: 'set_aside' })])).toBeNull();
+    expect(warning(80, [row('a', 70), row('b', null)])).toBeNull();
+    expect(warning(60, [row('a', 70), row('b', null)])).toMatch(/60 marks.*70/);
   });
 });
 
@@ -259,6 +282,18 @@ describe('the header fields', () => {
     expect(fieldPayload(def('general_instructions'), ' a\n b ')).toBe(' a\n b ');
     expect(fieldDirty(def('school'), 'Hill ', 'Hill')).toBe(false);
     expect(fieldDirty(def('school'), 'Hills', 'Hill')).toBe(true);
+  });
+  it('keeps one spelling for each class and board', () => {
+    for (const typed of ['10', 'x', ' Class 10 ', '10th']) expect(fieldPayload(def('cls'), typed)).toBe('X');
+    expect(fieldPayload(def('board'), 'icse')).toBe('ICSE');
+    expect(fieldPayload(def('board'), 'West Bengal Board')).toBe('West Bengal Board');
+    expect(fieldProblem(def('cls'), '10')).toBeNull();
+    expect(fieldProblem(def('cls'), 'XA/B')).toMatch(/I to XII/);
+    expect(fieldProblem(def('year'), '2022-23')).toBeNull();
+    expect(fieldDirty(def('cls'), '10', 'X')).toBe(false);
+    // A paper read as "10" by the scanner: not touched yet, so nothing to save; typing X can be saved.
+    expect(fieldDirty(def('cls'), '10', '10')).toBe(false);
+    expect(fieldDirty(def('cls'), 'X', '10')).toBe(true);
   });
 });
 
@@ -421,7 +456,7 @@ describe('go-live screen helpers (owner audit, 26 Nov 2026)', () => {
     const bad = CHECKS.map((c, i) => ({ key: c.key, label: c.label, ok: i > 0, detail: '' }));
     const paper = (id: string, checks: typeof ok) => ({ audit_paper_id: id, checks }) as unknown as Parameters<typeof nextReadyPaper>[0][number];
     expect(nextReadyPaper([paper('a', ok), paper('b', bad), paper('c', ok)], 'a')?.audit_paper_id).toBe('c');
-    expect(nextReadyPaper([paper('a', ok), paper('b', bad)], 'a')?.audit_paper_id).toBe('b');
+    expect(nextReadyPaper([paper('a', ok), paper('b', bad)], 'a')).toBeNull();
     expect(nextReadyPaper([paper('a', ok)], 'a')).toBeNull();
   });
 

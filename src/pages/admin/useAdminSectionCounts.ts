@@ -38,6 +38,8 @@ export interface AdminSectionCounts {
   adminQueue?: number;
   /** Student uploads waiting to be read and decided (hod_desk_counts: student_uploads_pending). */
   submissions?: number;
+  /** Messages from the contact page nobody has dealt with (admin_contact_waiting). */
+  messages?: number;
 }
 
 export type AdminCountField = keyof AdminSectionCounts;
@@ -90,6 +92,13 @@ async function hodDeskNumbers(): Promise<Pick<AdminSectionCounts, 'paperApproval
   }
 }
 
+/** Messages waiting. `missing` when the database file is not in yet: then there is nothing to count, and nothing failed. */
+async function messagesWaiting(): Promise<{ n?: number; missing: boolean }> {
+  const { data, error } = await supabase.rpc('admin_contact_waiting' as never);
+  if (error) return { missing: /42883|PGRST202|does not exist|Could not find/i.test(`${error.code ?? ''} ${error.message ?? ''}`) };
+  return { n: num(data), missing: false };
+}
+
 async function viaOneCall(): Promise<AdminSectionCounts | null> {
   if (oneCallMissing) return null;
   const { data, error } = await supabase.rpc('admin_nav_counts' as never);
@@ -126,10 +135,11 @@ async function viaCounts(): Promise<AdminSectionCounts> {
 /** Reads every count once. Never throws for a failed count; a field that could
  *  not be read is left out and listed in `failed`. */
 export async function fetchAdminCounts(): Promise<AdminCountsResult> {
-  const [oneCall, hod] = await Promise.all([viaOneCall().catch(() => null), hodDeskNumbers()]);
+  const [oneCall, hod, mail] = await Promise.all([viaOneCall().catch(() => null), hodDeskNumbers(), messagesWaiting().catch(() => ({ n: undefined, missing: false }))]);
   const base: AdminSectionCounts = oneCall ?? (await viaCounts().catch(() => ({} as AdminSectionCounts)));
-  const counts: AdminSectionCounts = { ...base, ...hod };
-  const failed = ADMIN_COUNT_FIELDS.filter((f) => counts[f] === undefined);
+  const counts: AdminSectionCounts = { ...base, ...hod, ...(mail.n === undefined ? {} : { messages: mail.n }) };
+  const failed: AdminCountField[] = ADMIN_COUNT_FIELDS.filter((f) => counts[f] === undefined);
+  if (mail.n === undefined && !mail.missing) failed.push('messages');
   return { counts, failed };
 }
 

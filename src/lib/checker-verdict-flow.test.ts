@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createOutbox, sendVerdict, type OutboxEntry, type OutboxInput, type OutboxStorage } from '@/lib/checker-outbox';
+import { checkerErrorAdvice } from '@/lib/checker-errors';
+import { createOutbox, isDefiniteRefusal, sendVerdict, type OutboxEntry, type OutboxInput, type OutboxStorage } from '@/lib/checker-outbox';
 import {
   decideAck,
   isConfirmedNotSaved,
@@ -168,6 +169,18 @@ describe('a stale replay is "already saved" only when a read confirms it', () =>
     a.paperQuestions.mockResolvedValue([row({ state: 'to_verify' })]);
     await expect(sendVerdict(a as never, entry('skip', {}))).rejects.toBe(err);
     expect(isConfirmedNotSaved(err)).toBe(false);
+  });
+
+  it('verdictWasSaved: an emptied box counts as saved only when it is really empty', () => {
+    const fix = { kind: 'fix' as const, payload: { version: 1, patch: { marks: null, clear: ['marks' as const] } } };
+    expect(verdictWasSaved(fix, row({ version: 2, marks: null }) as never)).toBe(true);
+    expect(verdictWasSaved(fix, row({ version: 2, marks: 3 }) as never)).toBe(false);
+  });
+
+  it('an emptied box the database cannot save yet is refused in plain words, not retried for ever', () => {
+    const err = new Error('Emptying a box is not switched on yet.');
+    expect(isDefiniteRefusal(err)).toBe(true);
+    expect(checkerErrorAdvice(err)).toMatchObject({ moveOn: false, message: expect.stringContaining('nothing was saved') });
   });
 
   it('verdictWasSaved: pass, fix, ask_help, skip', () => {

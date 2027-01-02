@@ -17,6 +17,7 @@ import {
   saveGuardianProfile,
   type GuardianForm,
 } from '@/lib/guardian-profile';
+import { cleanIndianMobile, MOBILE_INPUT_MAX } from '@/lib/phone';
 
 /* The Edit profile sheet for a guardian (parent): their name, phone, their child's class and the subjects the child needs.
    Site-wide audit B7 (27 Nov 2026): the Account page offered Edit profile to students only, so a guardian could not
@@ -146,10 +147,10 @@ export function GuardianProfileSheet({ userId, open, onOpenChange }: { userId: s
                     type="tel"
                     inputMode="numeric"
                     autoComplete="tel"
-                    maxLength={10}
+                    maxLength={MOBILE_INPUT_MAX}
                     placeholder="10-digit phone number"
                     value={form.phone}
-                    onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value.replace(/\D/g, '') }))}
+                    onChange={(e) => setForm((f) => ({ ...f, phone: cleanIndianMobile(e.target.value) }))}
                   />
                 )}
               </Field>

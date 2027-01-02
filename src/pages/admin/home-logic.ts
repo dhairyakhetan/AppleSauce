@@ -24,6 +24,7 @@ export function resolveSection(tab: AdminTabCopy, requested: string | null): Adm
 export const SECTION_COUNT_FIELD: Record<string, AdminCountField> = {
   applications: 'approvals',
   reviews: 'reviews',
+  messages: 'messages',
 };
 
 export function sectionBadge(sectionKey: string, state: Counts): NavBadge {

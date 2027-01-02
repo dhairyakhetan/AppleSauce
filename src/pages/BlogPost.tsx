@@ -438,7 +438,7 @@ export default function BlogPost() {
             <p className="mt-6 text-body-secondary text-warm-prose">
               Looking for a teacher instead?{' '}
               <Link to={BROWSE_PATH} className="font-semibold text-brand-blue underline underline-offset-4">
-                Every verified tutor in Kolkata
+                Every tutor on Shikshaq
               </Link>{' '}
               is free to search and free to contact.
             </p>

@@ -208,6 +208,17 @@ export function hasLimits(): Promise<boolean> {
   })();
   return limitsKnown;
 }
+/** The question bank loads this many questions at a time. */
+export const BANK_PAGE = 4000;
+/** The part asked for, or null from a database that doesn't have games.bank_page. */
+const tolerant = async (call: PromiseLike<{ data: unknown; error: { message: string } | null }>) => {
+  const r = await call;
+  return r.error && NOT_THERE.test(r.error.message) ? { data: null, error: null } : (r as { data: DbQuestion[]; error: { message: string } | null });
+};
+/** Class, subject, chapter, topic (no topic last), question: the order games.bank() gives. */
+const inBankOrder = (a: DbQuestion, b: DbQuestion) =>
+  Number(a.class) - Number(b.class) || a.subject.localeCompare(b.subject) || Number(a.chapter_no) - Number(b.chapter_no)
+  || Number(a.topic_no ?? Infinity) - Number(b.topic_no ?? Infinity) || Number(a.question_no) - Number(b.question_no) || (a.question_id < b.question_id ? -1 : 1);
 /** Forgets the answers (a test). */
 export const forgetSkip = () => { skipKnown = null; editKnown = null; limitsKnown = null; };
 
@@ -252,8 +263,17 @@ export const realGamesApi: GamesApi = {
   keepClaims: () => ask<string[]>(db().rpc('claims_keepalive')),
   releaseClaims: async () => { await ask<number>(db().rpc('release_claims')); },
 
-  /* The whole bank in one answer (a function, not a table read, so there is no 1,000-row page limit), in order. */
-  loadQuestionBank: async () => (await ask<DbQuestion[]>(db().rpc('bank'))).map(fromDb),
+  /* The bank a part at a time, put in order here: in one answer it had grown past the time the database allows (30 December
+   * 2026). A database without games.bank_page yet is asked for all of it at once, as before. */
+  loadQuestionBank: async () => {
+    const all: DbQuestion[] = [];
+    for (;;) {
+      const r = await ask(tolerant(db().rpc('bank_page', { p_after: all[all.length - 1]?.question_id ?? '', p_take: BANK_PAGE })));
+      if (r === null) return (await ask<DbQuestion[]>(db().rpc('bank'))).map(fromDb);
+      all.push(...r);
+      if (r.length < BANK_PAGE) return all.sort(inBankOrder).map(fromDb);
+    }
+  },
 
   loadTeamActivity: async () => (await ask<{ email: string; name: string | null; role: GamesRole; moderator: boolean; approved_week: number; rejected_week: number; approved_all: number; rejected_all: number; since?: string | null }[]>(db().rpc('team_activity')))
     .map((p): TeamActivity => ({ email: p.email, name: p.name, role: p.role, moderator: p.moderator, approvedWeek: p.approved_week, rejectedWeek: p.rejected_week, approvedAll: p.approved_all, rejectedAll: p.rejected_all, since: p.since ?? null })),

@@ -218,27 +218,24 @@ function ListEnd({
      there is a widen action. */
   what?: string;
 }) {
-  if (what && !onWiden) {
-    return (
-      <p className={cn("py-6 text-center text-meta text-warm-meta", className)}>
-        That is all {count} {what}.
-      </p>
-    );
+  const line =
+    count === 1
+      ? `That is the only ${what ? what.replace(/s$/, "") : "one for this search"}.`
+      : `That is all ${count} ${what ?? "for this search"}.`;
+  // The area is mentioned only when there is one to widen.
+  if (!onWiden) {
+    return <p className={cn("py-6 text-center text-meta text-warm-meta", className)}>{line}</p>;
   }
   return (
     <p className={cn("py-6 text-center text-meta text-warm-meta", className)}>
-      That is all {count} {what ?? "for this search"}.{" "}
-      {onWiden ? (
-        <button
-          type="button"
-          onClick={onWiden}
-          className="min-h-11 font-semibold text-brand-blue underline underline-offset-2 transition-colors duration-150 hover:text-brand-blue-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        >
-          Widen your area
-        </button>
-      ) : (
-        "Widen the area to see more."
-      )}
+      {line}{" "}
+      <button
+        type="button"
+        onClick={onWiden}
+        className="min-h-11 font-semibold text-brand-blue underline underline-offset-2 transition-colors duration-150 hover:text-brand-blue-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      >
+        Widen your area
+      </button>
     </p>
   );
 }

@@ -7,8 +7,9 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { AdminPanelHeader, AdminStatusPill, AdminTable, AdminTableSkeleton, type AdminTableColumn, type AdminTableRow } from '@/pages/admin/AdminTable';
 import { AdminEmpty, AdminError } from '@/components/admin/AdminState';
 import { formatFeeRange } from '@/lib/fee-range';
+import { useDiscardGuard } from '@/components/hod/HodConfirm';
 import { DetailsForm } from '@/components/teacher-review/DetailsForm';
-import { detailsToTeacher, teacherToDetails, type DetailsValue } from '@/components/teacher-review/details-value';
+import { detailsToTeacher, sameDetails, teacherToDetails, type DetailsValue } from '@/components/teacher-review/details-value';
 import { invalidateTeacherCache, removeCache } from '@/utils/cache';
 import { TEACHERS_KEY, detailsProblem, teacherPatch, type ReviewTeacher, type TeacherReviewApi } from '@/lib/teacher-review-api';
 
@@ -55,6 +56,8 @@ export function TeachersTab({ api, scope }: { api: TeacherReviewApi; scope: stri
     setOpenId(null);
     setForm(null);
   };
+  // Escape, the X and a tap beside the box ask first when something typed would be lost.
+  const { cancel: leave, discardDialog } = useDiscardGuard(form !== null && open !== null && !sameDetails(form, teacherToDetails(open)), close);
 
   const save = useMutation({
     mutationFn: (v: { teacher: ReviewTeacher; patch: ReturnType<typeof teacherPatch> }) => api.updateTeacher(v.teacher.id, v.patch),
@@ -147,7 +150,7 @@ export function TeachersTab({ api, scope }: { api: TeacherReviewApi; scope: stri
         <AdminTable columns={columns} rows={rows} />
       )}
 
-      <Dialog open={open !== null} onOpenChange={(o) => (!o ? close() : undefined)}>
+      <Dialog open={open !== null} onOpenChange={(o) => (!o ? leave() : undefined)}>
         <DialogContent aria-describedby={undefined} className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-[20px] p-6">
           {open && form ? (
             <>
@@ -169,6 +172,7 @@ export function TeachersTab({ api, scope }: { api: TeacherReviewApi; scope: stri
           ) : null}
         </DialogContent>
       </Dialog>
+      {discardDialog}
     </section>
   );
 }

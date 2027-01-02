@@ -1,4 +1,5 @@
 import type { FilterState } from '@/components/FilterPanel';
+import { readSchoolParams, setSchoolParams } from '@/lib/school-params';
 import { extractFiltersFromQuery, extractNameFromQuery } from '@/utils/searchKeywordExtractor';
 
 /* How the Browse address, the typed search text and the filter panel combine
@@ -57,7 +58,7 @@ export function parseFilterParams(sp: URLSearchParams): FilterState {
     minFees: parseIntParam(sp.get('filter_minFees')),
     maxFees: parseIntParam(sp.get('filter_maxFees')),
     minExperience: sp.get('filter_experience') || null,
-    schools: parseArrayParam(sp.get('filter_schools')),
+    schools: readSchoolParams(sp, null),
     examTypes: parseArrayParam(sp.get('filter_examTypes')),
   };
 }
@@ -82,7 +83,7 @@ export function filtersToParams(base: URLSearchParams, f: FilterState): URLSearc
   else next.delete('filter_maxFees');
   if (f.minExperience != null) next.set('filter_experience', f.minExperience);
   else next.delete('filter_experience');
-  setList('filter_schools', f.schools);
+  setSchoolParams(next, f.schools);
   setList('filter_examTypes', f.examTypes);
   return next;
 }
@@ -98,6 +99,17 @@ export function mergeTextAndPicked(text: Partial<FilterState>, picked: FilterSta
   out.minFees = picked.minFees ?? text.minFees ?? null;
   out.maxFees = picked.maxFees ?? text.maxFees ?? null;
   out.minExperience = picked.minExperience ?? text.minExperience ?? null;
+  return out;
+}
+
+/** The picks that did not simply come from the typed words. The page writes what it read in the words into the address, so
+ *  a filter there is not always a choice somebody made. */
+export function picksBeyondText(text: Partial<FilterState>, picked: FilterState): FilterState {
+  const out: FilterState = { ...picked };
+  for (const g of ARRAY_GROUPS) if (sortedList(picked[g]) === sortedList(text[g] ?? [])) out[g] = [];
+  if (picked.minFees === (text.minFees ?? null)) out.minFees = null;
+  if (picked.maxFees === (text.maxFees ?? null)) out.maxFees = null;
+  if (picked.minExperience === (text.minExperience ?? null)) out.minExperience = null;
   return out;
 }
 

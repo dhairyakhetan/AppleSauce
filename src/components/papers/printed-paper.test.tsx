@@ -23,13 +23,13 @@ const HEADER = {
   headline: 'Pre-board Examination 2023-24',
   sub: 'Class X · Maths · ICSE',
   time: '2 hours 30 minutes',
-  marks: 80,
+  marks: { label: 'Maximum marks', value: 80 },
   generalInstructions: 'Answer all questions in Section A.',
   incompleteNote: null,
 };
 
 describe('PaperHeader reads like the top of a printed paper', () => {
-  it('shows school, exam and year, class line, time and maximum marks', () => {
+  it('shows school, exam and year, class line, time and marks', () => {
     const out = renderToStaticMarkup(<PaperHeader {...HEADER} />);
     expect(out).toContain('Sample Hill School');
     expect(out).toContain('Pre-board Examination 2023-24');
@@ -38,6 +38,10 @@ describe('PaperHeader reads like the top of a printed paper', () => {
     expect(out).toContain('2 hours 30 minutes');
     expect(out).toContain('Maximum marks:');
     expect(out).toContain('80');
+    // where no printed figure was read, the sum keeps its own name
+    const sum = renderToStaticMarkup(<PaperHeader {...HEADER} marks={{ label: 'Marks across all questions', value: 110 }} />);
+    expect(sum).toContain('Marks across all questions:');
+    expect(sum).not.toContain('Maximum marks');
     expect(out).toContain('General instructions');
     expect(out).toContain('font-paper');
   });
@@ -47,7 +51,7 @@ describe('PaperHeader reads like the top of a printed paper', () => {
       <PaperHeader {...HEADER} source={null} time={null} marks={null} generalInstructions={null} />,
     );
     expect(out).not.toContain('Time allowed');
-    expect(out).not.toContain('Maximum marks');
+    expect(out).not.toContain('Marks across all questions');
     expect(out).not.toContain('General instructions');
     expect(out).not.toContain('not set');
   });

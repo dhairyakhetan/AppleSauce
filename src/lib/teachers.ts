@@ -24,6 +24,7 @@ import {
   getShikshaqmineProfileCacheKey,
   getTeacherProfileRowCacheKey,
 } from '@/utils/cache';
+import { deriveExperienceYears } from '@/lib/experience-years';
 import { reportLoadError } from '@/lib/load-error';
 import { loadPausedSlugsOrNone, withoutPaused } from '@/lib/paused-teachers';
 
@@ -66,16 +67,6 @@ export interface ShikshaqmineBasic {
    resolveWhatsAppLink() below. */
 const BASIC_COLUMNS =
   '"Slug","Sir/Ma\'am?","Subjects","Years they started teaching","Min Fees","Max Fees","Area","LOCATION V2"';
-
-/** "2016" / 2016 -> years of experience vs. the current year. Null when unparseable or nonsensical. */
-export function deriveExperienceYears(raw: string | number | null | undefined): number | null {
-  if (raw == null) return null;
-  const yearStarted = typeof raw === 'number' ? raw : parseInt(String(raw), 10);
-  if (!yearStarted || isNaN(yearStarted)) return null;
-  const currentYear = new Date().getFullYear();
-  const years = currentYear - yearStarted;
-  return years > 0 && years < 80 ? years : null;
-}
 
 /**
  * Fetch a lean Shikshaqmine slice (Slug, "Sir/Ma'am?", Subjects, Link, Years

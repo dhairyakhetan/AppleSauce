@@ -4,6 +4,7 @@ import { Menu as MenuIcon } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth-context';
 import { BentoStack, BentoPanel } from '@/components/layout/PageContainer';
+import { TeamNews } from '@/components/updates/TeamNews';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { cn } from '@/lib/utils';
 import { isSlowError, SLOW_ACTION_WORDS, SLOW_WORDS } from '@/lib/checker-timeout';
@@ -353,6 +354,7 @@ export function CheckerPage({
       ) : (
         <BentoPanel fill="card" edge="top" className="mx-auto w-full max-w-5xl">
           {banner}
+          {paperId ? null : <TeamNews team="checker" />}
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h1 className="text-lg font-bold text-foreground">My papers</h1>
             {header}

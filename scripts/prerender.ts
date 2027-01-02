@@ -258,6 +258,8 @@ interface BankPaper {
   question_count: number;
   marks: number;
   needs_review?: boolean | null;
+  /** Printed on the paper; filled in by applyPrintedMax, absent when none was read. */
+  printed_max_marks?: number | null;
 }
 
 function hasYear(year: string | null): boolean {
@@ -315,7 +317,8 @@ function paperRoutes(papers: BankPaper[], template: string): number {
       year ? `<dt>Year</dt><dd>${esc(year)}</dd>` : '',
       examLabel(p.exam) ? `<dt>Exam</dt><dd>${esc(examLabel(p.exam))}</dd>` : '',
       `<dt>Questions</dt><dd>${esc(p.question_count)}</dd>`,
-      Number(p.marks) > 0 ? `<dt>Total marks</dt><dd>${esc(p.marks)}</dd>` : '',
+      p.printed_max_marks ? `<dt>Maximum marks</dt><dd>${esc(p.printed_max_marks)}</dd>`
+        : Number(p.marks) > 0 ? `<dt>Marks across all questions</dt><dd>${esc(p.marks)}</dd>` : '',
       `</dl>`,
       slug ? `<p><a href="/school/${esc(slug)}">All ${esc(displayName)} question papers</a></p>` : '',
       siblings.length ? `<h2>More from this school</h2>${links(siblings)}` : '',
@@ -765,7 +768,7 @@ function localityRoutes(template: string, teachers: LocalityTeacher[]): number {
 
     const body = [
       `<h1>${esc(heading)}</h1>`,
-      `<p>${esc(countNoun(entry.count, `verified ${meta.label} teacher`))} in ${esc(entry.area)} on Shikshaq.</p>`,
+      `<p>${esc(countNoun(entry.count, `${meta.label} teacher`))} in ${esc(entry.area)} on Shikshaq.</p>`,
       facts.boards.length
         ? `<p>Boards they teach: ${esc(facts.boards.map((b) => `${b.board} (${b.count})`).join(', '))}.</p>`
         : '',
@@ -891,7 +894,7 @@ function siteRoutes(
     schemas: [],
     body: [
       '<h1>Find a home tutor in Kolkata</h1>',
-      `<p>Shikshaq lists ${esc(teachers.length)} verified tuition teachers across Kolkata. `
+      `<p>Shikshaq lists ${esc(teachers.length)} tuition teachers across Kolkata. `
         + 'Filter by subject, class, board and area, then message the teacher directly on WhatsApp. It is free.</p>',
       `<h2>Tuition teachers by subject</h2>${links(subjectLinks)}`,
       `<h2>Tuition teachers by board</h2>${links(BOARD_LINKS)}`,
@@ -959,7 +962,7 @@ function siteRoutes(
     ],
     body: [
       '<h1>Tuition teachers in Kolkata</h1>',
-      `<p>${esc(teachers.length)} verified tuition teachers. Filter by subject, class, board, area, mode of teaching and fees.</p>`,
+      `<p>${esc(teachers.length)} tuition teachers. Filter by subject, class, board, area, mode of teaching and fees.</p>`,
       `<h2>By subject</h2>${links(subjectLinks)}`,
       `<h2>By board</h2>${links(BOARD_LINKS)}`,
       `<h2>All teachers</h2>${links(teachers.map((t) => ({ href: `/tuition-teachers/${t.slug}`, label: t.name })))}`,
@@ -1115,6 +1118,25 @@ async function applyVisibleCounts(papers: BankPaper[]): Promise<void> {
   console.log(`   Visible question counts applied (${changed} papers differ from question_count)`);
 }
 
+/* Asked for on its own: if the database does not have the column yet, the build goes on and the page says what it said
+   before, instead of the whole list of papers failing (src/lib/printed-max-marks.ts does the same in the app). */
+async function applyPrintedMax(papers: BankPaper[]): Promise<void> {
+  const { data, error } = await supabase
+    .from('bank_papers')
+    .select('id, printed_max_marks' as 'id, marks')
+    .eq('is_published', true).gt('question_count', 0)
+    .not('printed_max_marks', 'is', null)
+    .order('id')
+    .limit(1000);
+  if (error || !Array.isArray(data)) {
+    console.warn(`   Printed maximum marks unavailable (${error?.message ?? 'no data'}); showing the sum`);
+    return;
+  }
+  const printed = new Map((data as unknown as Array<{ id: string; printed_max_marks: number }>).map((r) => [r.id, r.printed_max_marks]));
+  for (const p of papers) p.printed_max_marks = printed.get(p.id) ?? null;
+  console.log(`   Printed maximum marks applied to ${printed.size} papers`);
+}
+
 async function assertNoQuestionText(paperId: string, emitted: string[]): Promise<void> {
   const { data, error } = await supabase.rpc('bank_paper_questions', { p_paper_id: paperId });
   if (error || !Array.isArray(data) || data.length === 0) {
@@ -1177,6 +1199,7 @@ async function main(): Promise<void> {
      listing nothing -- which would trade one thin page for another. */
   const papers = allPapers.filter((p) => !isExcludedPaper(p.id));
   await applyVisibleCounts(papers);
+  await applyPrintedMax(papers);
   const skipped = allPapers.length - papers.length;
   if (skipped > 0) console.log(`   Skipped ${skipped} papers with placeholder question text`);
 

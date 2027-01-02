@@ -21,7 +21,8 @@ import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/ui/chip';
 import { Field, FieldInput, FieldSelect, FieldTextarea, useBlurValidation } from '@/components/ui/field';
 import { Eyebrow } from '@/components/ui/eyebrow';
-import { formatDateForDisplay, formatDateForDatabase, isValidDateFormat, formatDateInput } from '@/lib/date-helpers';
+import { formatDateForDisplay, formatDateForDatabase, isFutureDate, isValidDateFormat, formatDateInput } from '@/lib/date-helpers';
+import { cleanIndianMobile, mobileProblem, MOBILE_INPUT_MAX } from '@/lib/phone';
 import { ListLoading, ListError, ListEnd } from '@/components/ui/list-states';
 import {
   Sheet,
@@ -363,12 +364,14 @@ export default function Account() {
   });
   const profileLoading = profileSheetOpen && profile?.role !== 'guardian'
     && (editFormQuery.isPending || editSubjectsQuery.isPending || editStudentSubjectIdsQuery.isPending);
+  // A save writes every box and takes off every subject that is not ticked, so a form that did not load must not be saved.
+  const profileLoadFailed = editFormQuery.isError || editSubjectsQuery.isError || editStudentSubjectIdsQuery.isError;
   useEffect(() => {
-    if (editFormQuery.isError || editSubjectsQuery.isError || editStudentSubjectIdsQuery.isError) {
+    if (profileLoadFailed) {
       if (import.meta.env.DEV) console.error('Error loading profile for editing');
       toast.error('Could not load your profile');
     }
-  }, [editFormQuery.isError, editSubjectsQuery.isError, editStudentSubjectIdsQuery.isError]);
+  }, [profileLoadFailed]);
 
   const [profileForm, setProfileForm] = useState({
     phone: '',
@@ -399,12 +402,13 @@ export default function Account() {
 
   const phoneField = useBlurValidation(profileForm.phone, (v) => {
     if (!v.trim()) return 'Enter your phone number';
-    if (v.trim().length !== 10) return 'Phone number must be exactly 10 digits';
-    return undefined;
+    const problem = mobileProblem(v.trim());
+    return problem ? `Phone number ${problem}` : undefined;
   });
   const dobField = useBlurValidation(profileForm.date_of_birth, (v) => {
     if (!v.trim()) return 'Enter your date of birth';
     if (!isValidDateFormat(v.trim())) return 'Use DD-MM-YYYY, e.g. 15-03-2010';
+    if (isFutureDate(v.trim())) return 'That date is in the future';
     return undefined;
   });
   const schoolField = useBlurValidation(profileForm.school_college, (v) =>
@@ -802,6 +806,10 @@ export default function Account() {
             <div className="flex flex-1 items-center justify-center py-12">
               <Loader2 className="h-6 w-6 animate-spin text-warm-label" aria-hidden="true" />
             </div>
+          ) : profileLoadFailed ? (
+            <p role="alert" className="mt-4 text-[14px] text-destructive">
+              Your details did not load, so saving now could overwrite them. Close this and open it again.
+            </p>
           ) : (
             <div className="mt-4 flex-1 overflow-y-auto">
               <div className="flex flex-col gap-[14px] pb-2">
@@ -813,10 +821,10 @@ export default function Account() {
                         type="tel"
                         inputMode="numeric"
                         autoComplete="tel"
-                        maxLength={10}
+                        maxLength={MOBILE_INPUT_MAX}
                         placeholder="10-digit phone number"
                         value={profileForm.phone}
-                        onChange={(e) => setProfileForm((f) => ({ ...f, phone: e.target.value.replace(/\D/g, '') }))}
+                        onChange={(e) => setProfileForm((f) => ({ ...f, phone: cleanIndianMobile(e.target.value) }))}
                         onBlur={phoneField.onBlur}
                       />
                     )}
@@ -932,7 +940,7 @@ export default function Account() {
             </div>
           )}
 
-          {!profileLoading && (
+          {!profileLoading && !profileLoadFailed && (
             <Button
               variant="primary"
               size={52}

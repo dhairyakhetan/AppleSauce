@@ -6,7 +6,7 @@ import { ArrowRight } from 'lucide-react';
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { hasSeenOnboarding } from '@/lib/onboarding';
+import { isReturningVisitor } from '@/lib/onboarding';
 import { PAST_PAPERS_PATH } from '@/lib/nav-config';
 import { isFooterlessPath } from '@/lib/chromeless-routes';
 
@@ -15,8 +15,8 @@ import { claimFirstVisitPopup } from '@/lib/first-visit-popup';
 /* "Past papers are live" — a one-time announcement, not a second onboarding.
  *
  * Shown once per browser, and deliberately NOT to someone who is meeting the
- * product for the first time: hasSeenOnboarding() gates it, so a first visit
- * gets the tour and nothing else, and this lands on the NEXT visit. Two
+ * product for the first time: isReturningVisitor() gates it, so a first visit
+ * gets the page (and the small tour button), and this lands on a LATER visit. Two
  * full-screen "here is the product" moments in one session is exactly the
  * duplication that got OnboardingModal deleted, and this is the same trap one
  * component further along.
@@ -64,11 +64,11 @@ export function PapersLiveAnnouncement() {
   const counts = usePapersCounts(open);
 
   useEffect(() => {
-    /* Only for a returning visitor. A first-timer is mid-tour. */
+    /* Only for a returning visitor: a first visit opens on the page itself. */
     /* Never over a work screen: it opened on top of the paper checker's
        "Which papers?" picker. */
     if (isFooterlessPath(window.location.pathname)) return;
-    if (!hasSeen() && hasSeenOnboarding()) {
+    if (!hasSeen() && isReturningVisitor()) {
       /* One frame late, so it never races the tour's own mount and never
          competes with first paint. */
       const t = window.setTimeout(() => { if (claimFirstVisitPopup()) setOpen(true); }, 900);

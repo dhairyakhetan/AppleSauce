@@ -151,6 +151,9 @@ describe('the Checks step and the Publish question', () => {
     expect(sentBackClearedWords('7', true)).toBe(
       'Question 7 went back to the checkers. The paper left the Ready list until it is checked. Give it to a checker with Auto assign all.',
     );
+    expect(sentBackClearedWords('7', true, true)).toBe(
+      'Question 7 came to Needs you, because its picture is missing and students cannot be shown it. The paper left the Ready list until it is settled.',
+    );
     expect(sentBackClearedWords('?', false)).toBe('The question went back to the checkers. Give the paper to a checker with Auto assign all.');
   });
 });

@@ -10,6 +10,7 @@ import { CaptureShield } from '@/components/CaptureShield';
 import { MorePapers } from '@/components/papers/more-papers';
 import { MathText } from '@/components/papers/math-text';
 import { usePageMeta } from '@/hooks/usePageMeta';
+import { marksFact, readPrintedMax } from '@/lib/printed-max-marks';
 import { useAuth } from '@/lib/auth-context';
 import { GateSheet } from '@/components/auth/gate-sheet';
 import { PaperTutorLink } from '@/components/papers/paper-tutor-link';
@@ -438,6 +439,17 @@ export default function BankPaper() {
     () => (row && seen?.id === row.id && seen.n !== null && seen.n !== row.questionCount ? { ...row, questionCount: seen.n } : row),
     [row, seen],
   );
+  /* The maximum printed on the paper: undefined while it is being read, null when none was (lib/printed-max-marks.ts). */
+  const [printedMax, setPrintedMax] = useState<{ id: string; n: number | null } | null>(null);
+  const shownId = paper?.id;
+  useEffect(() => {
+    if (!shownId) return;
+    let cancelled = false;
+    readPrintedMax(shownId).then((n) => { if (!cancelled) setPrintedMax({ id: shownId, n }); });
+    return () => { cancelled = true; };
+  }, [shownId]);
+  const printedNow = printedMax && printedMax.id === shownId ? printedMax.n : undefined;
+  const marksShown = paper ? marksFact(printedNow, paper.marks) : null;
   const [questions, setQuestions] = useState<BankQuestion[]>(atStart.questions);
   const [loading, setLoading] = useState(atStart.loading);
   const [failed, setFailed] = useState(false);
@@ -781,7 +793,7 @@ export default function BankPaper() {
   const facts = paper
     ? [
         countNoun(paper.questionCount, 'question'),
-        paper.marks > 0 ? `${paper.marks} marks` : null,
+        marksShown ? (printedNow ? `Maximum marks ${marksShown.value}` : `${marksShown.value} marks across all questions`) : null,
         chapters.length > 0 ? countNoun(chapters.length, 'chapter') : null,
         paper.exam,
         hasYear(paper.year) ? paper.year : null,
@@ -1004,7 +1016,7 @@ export default function BankPaper() {
           )}
 
           {/* The top of the printed paper: school, exam and year, class and
-              subject, then time allowed and maximum marks, then the general
+              subject, then time allowed and the marks, then the general
               instructions. Each is drawn only when the paper recorded it
               (D66), so a fact is never invented to fill a line. */}
           {paper && !paper.needsReview && (
@@ -1018,7 +1030,8 @@ export default function BankPaper() {
                 board: paper.board,
               })}
               time={formatPaperTime(paper.allowedTimeMinutes)}
-              marks={paper.marks > 0 ? paper.marks : null}
+              marks={marksShown}
+              marksLoading={printedNow === undefined}
               generalInstructions={paper.generalInstructions}
               incompleteNote={paper.incompleteNote}
             />

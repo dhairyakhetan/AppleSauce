@@ -18,6 +18,7 @@ const Activity = lazy(() => import('@/pages/admin/activity'));
 const CheckerLog = lazy(() => import('@/pages/admin/checker-log'));
 const Audit = lazy(() => import('@/pages/admin/audit'));
 const Pipeline = lazy(() => import('@/pages/admin/pipeline'));
+const Messages = lazy(() => import('@/pages/admin/messages'));
 const Feedback = lazy(() => import('@/pages/admin/feedback'));
 
 const Verifiers = () => <Checkers view="verifiers" />;
@@ -37,5 +38,6 @@ export const SECTION_BODY: Record<string, ComponentType> = {
   'checker-activity': CheckerLog,
   'admin-actions': Audit,
   pipeline: Pipeline,
+  messages: Messages,
   feedback: Feedback,
 };

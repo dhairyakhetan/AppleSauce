@@ -48,6 +48,13 @@ export function checkerErrorAdvice(err: unknown): CheckerErrorAdvice {
       moveOn: true,
     };
   }
+  // Asked the HOD about a question that was answered in the meantime, usually by themselves in another tab.
+  if (/already answered/i.test(text)) {
+    return {
+      message: 'This question was already answered, so it was not sent to the HOD. If that answer is wrong, press Undo, then Ask the HOD.',
+      moveOn: true,
+    };
+  }
   // Every other refusal the server raises for a question (sent to the HOD,
   // question gone, paper not open for checking): retrying cannot change it, and
   // before this it was retried every 8 s while the screen sat on a skeleton.
@@ -57,7 +64,14 @@ export function checkerErrorAdvice(err: unknown): CheckerErrorAdvice {
       moveOn: true,
     };
   }
-  if (code === '40001' || /stale question text|unapplied split/i.test(text)) {
+  // Nobody else changed anything here: this question already has a split of its own waiting.
+  if (/unapplied split/i.test(text)) {
+    return {
+      message: 'This question was already split once, so it was not split again. Press Ask the HOD and say where it should be split.',
+      moveOn: false,
+    };
+  }
+  if (code === '40001' || /stale question text/i.test(text)) {
     return {
       // After a stale save the lease is still this checker's, so the server
       // usually hands back the SAME question as it is now; "the next one"
@@ -69,6 +83,12 @@ export function checkerErrorAdvice(err: unknown): CheckerErrorAdvice {
   }
   if (/changing options is not switched on/i.test(text)) {
     return { message: 'The options cannot be changed here. Press Ask the HOD and say what is wrong. Your typing is kept.', moveOn: false };
+  }
+  if (/emptying a box is not switched on/i.test(text)) {
+    return {
+      message: 'An emptied number or marks box cannot be saved yet, so nothing was saved. Press Ask the HOD and say what should not be there.',
+      moveOn: false,
+    };
   }
   if (/typo corrections are not switched on/i.test(text)) {
     return {

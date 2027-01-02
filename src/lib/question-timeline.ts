@@ -33,6 +33,7 @@ const ACTION_LABEL: Record<string, string> = {
   hod_undo_send_to_ai: 'Sending to the AI was taken back',
   hod_send_to_ai_with_paper: 'Sent to the AI with the whole paper',
   hod_reopen_for_checking: 'Sent back to the student checkers with its paper',
+  repair_to_hod: 'Moved to the HOD, because the picture of its page is missing',
   computer_clear: 'Cleared by the computer, with no student check',
   computer_clear_undo: "The computer's clear was taken back",
   hod_send_back_cleared: 'Cleared by the computer, sent back to the checkers by an HOD',

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/lib/auth-context';
+import { TeamNews } from '@/components/updates/TeamNews';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { useAdminGuard, AdminGuardErrorState } from '@/components/AdminConsole';
 import { AdminAuditFooter, AdminTabBar, AdminTopRow, CountsRetry, buildAdminNav, TAB_PILL, tabPillTone } from '@/pages/admin/shell';
@@ -28,7 +29,7 @@ const DummyAdminHome = PREVIEW_TOOLS ? lazy(() => import('@/dummy/AdminOverviewD
      People    verifiers, HODs, teacher reviewers, how far the verifiers got
      Teachers  applications, reviews, listed teachers
      Logs      question changes, checker activity, admin actions
-     System    the pipeline page, visitor feedback
+     System    the pipeline page, messages, visitor feedback
 
    The tab is in the address as ?tab= (arrow keys, Home and End move between
    tabs, as on the HOD desk). A tab with more than one part shows them as a
@@ -104,6 +105,9 @@ export function AdminHomePage({
       <BentoStack className="mx-auto w-full max-w-6xl bg-transparent">
         <BentoPanel fill="card" edge="top" className="px-4 py-[14px] sm:px-6 sm:py-[18px] lg:px-6 lg:py-[18px]">
           <AdminTopRow signedInEmail={signedIn} counts={counts} asHeading />
+          <div className="mt-3 empty:hidden [&>*]:mb-0">
+            <TeamNews team="admin" />
+          </div>
 
           <div className="mt-3 sm:mt-4">
             <AdminTabBar

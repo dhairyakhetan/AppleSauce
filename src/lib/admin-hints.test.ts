@@ -23,7 +23,7 @@ describe('admin hints copy', () => {
       ['positions', 'verifiers', 'hods', 'reviewers', 'progress'],
       ['applications', 'reviews', 'listed'],
       ['question-changes', 'checker-activity', 'admin-actions'],
-      ['pipeline', 'feedback'],
+      ['pipeline', 'messages', 'feedback'],
     ]);
   });
 

@@ -540,9 +540,16 @@ export async function verdictAndNext(input: VerdictAndNextInput): Promise<Verdic
   }
   const params = verdictAndNextArgs(sent);
   const { data, error } = await timedRpc('verifier_verdict_and_next', params);
-  if (error) throw error;
+  if (error) {
+    // The older function has no p_clear, so the server cannot find it: say so, never a "Saved." that kept the old marks.
+    if ('p_clear' in params && isNotSwitchedOn(error)) throw new Error(CLEAR_NOT_SWITCHED_ON);
+    throw error;
+  }
   return normaliseVerdictAndNext(data);
 }
+
+/** Raised when a box was emptied and 20261231150000 has not been run yet. checker-errors.ts turns it into the checker's words. */
+export const CLEAR_NOT_SWITCHED_ON = 'Emptying a box is not switched on yet.';
 
 /** Shown when the options function has not been pasted into the database yet. The typed changes are kept. */
 export const OPTIONS_NOT_SWITCHED_ON = 'Changing options is not switched on yet. Ask the HOD.';

@@ -150,7 +150,7 @@ export function ContactGateSheet({
           {gateHeading(intent, firstName)}
         </SheetTitle>
         <SheetDescription className="mt-2.5 text-[15px] leading-[1.55] text-warm-prose">
-          {inApp ? 'It takes a minute.' : 'One tap with Google.'} We&rsquo;ll take you straight to {intent === 'review' ? 'the review form' : intent === 'save' ? 'your shortlist' : 'the chat'}.
+          {inApp ? 'It takes a minute.' : 'One tap with Google.'} {intent === 'save' ? <>We&rsquo;ll save {firstName ?? 'this teacher'} and bring you back here.</> : <>We&rsquo;ll take you straight to {intent === 'review' ? 'the review form' : 'the chat'}.</>}
         </SheetDescription>
 
         <button

@@ -30,6 +30,7 @@
  */
 
 import type { Budget, JourneyStage, SearchMode, Signal, Slot } from './types';
+import { onSignOut } from '@/lib/sign-out-cleanup';
 import { EMPTY_BUDGET, EMPTY_SLOT, FACET_SLOT_KEYS, type FacetSlotKey } from './types';
 
 const STORE_KEY = 'shikshaq.intent';
@@ -406,6 +407,11 @@ export function updateStore(fn: (draft: IntentStore) => void): IntentStore {
   if (DUAL_WRITE_LEGACY) mirrorToLegacy(next);
   return next;
 }
+
+/* Who was messaged belongs to the person who signed in, not to the phone: the next person to sign in here must not see it. */
+onSignOut(() => {
+  if (readStore().contacts.length > 0) updateStore((draft) => { draft.contacts = []; });
+});
 
 /* ----------------------------------------------------------------- session */
 

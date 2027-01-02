@@ -130,6 +130,7 @@ export interface AnnotatedPill {
   tone?: AnnotatedPillTone;
   tilt?: number;
   icon?: React.ReactNode;
+  className?: string;
   /** Show the small leading colour dot (mockup's status dot). Default true. */
   dot?: boolean;
 }
@@ -198,6 +199,7 @@ const AnnotatedStatement = React.forwardRef<HTMLDivElement, AnnotatedStatementPr
                   PILL_TONE_CLASS[tone],
                   ANCHOR_CELL[pill.anchor],
                   TILT_CLASS[tilt] ?? "",
+                  pill.className,
                 )}
               >
                 {pill.dot !== false && !pill.icon ? (

@@ -1,6 +1,7 @@
 import { createFakeApprovalsApi } from '@/dummy/admin-approvals-fake-api';
 import { createFakeHodApi } from '@/dummy/hod-fake-api';
 import { createFakeReviewsAdminApi } from '@/dummy/reviews-fake-api';
+import { createFakeContactMessagesApi } from '@/dummy/contact-messages-fake-api';
 import type { AdminCountField, AdminCountsResult, AdminSectionCounts } from '@/pages/admin/useAdminSectionCounts';
 
 /* Made-up nav counts for dummy mode (D75). Test builds only: reached solely
@@ -21,10 +22,11 @@ import type { AdminCountField, AdminCountsResult, AdminSectionCounts } from '@/p
 const FIELDS: AdminCountField[] = ['paperApprovals', 'adminQueue', 'submissions', 'approvals', 'reviews'];
 
 async function fixtureCounts(): Promise<AdminSectionCounts> {
-  const [applications, reviews, desk] = await Promise.all([
+  const [applications, reviews, desk, messages] = await Promise.all([
     createFakeApprovalsApi().list(),
     createFakeReviewsAdminApi().counts(),
     createFakeHodApi().deskCounts(),
+    createFakeContactMessagesApi().list(true, 0),
   ]);
   return {
     approvals: applications.filter((a) => a.status === 'pending').length,
@@ -32,6 +34,7 @@ async function fixtureCounts(): Promise<AdminSectionCounts> {
     paperApprovals: desk.ready_ok,
     adminQueue: desk.needs_you_questions,
     submissions: desk.student_uploads_pending,
+    messages: messages.total,
   };
 }
 

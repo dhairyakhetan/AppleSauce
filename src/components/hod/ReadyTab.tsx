@@ -6,8 +6,9 @@ import { EmptyNote, ListSearch, ListSkeleton, LoadError, ago, deskLink } from '@
 import { EMPTY_MOMENTS, stageOfReady, waitingReason, type AttentionItem } from '@/lib/paper-status';
 import { PublishFlow } from '@/components/hod/PublishFlow';
 import { SendBackToChecking } from '@/components/hod/SendBackToChecking';
-import { CheckChips, RouteTrail } from '@/components/hod/RouteTrail';
+import { CheckChips, ListStep, OwnStep } from '@/components/hod/RouteTrail';
 import { actionToneClass } from '@/lib/checker-button-styles';
+import { countNoun } from '@/lib/count-noun';
 import type { HodApi } from '@/lib/hod-api';
 import { loadGate } from '@/lib/verifier-papers';
 import { blockedReasons, checksSummary, leftOutText, matchesSearch, readySummaryText, unqueuedBannerListText, unqueuedBannerText, type HodReadyPaper, type TrailStage } from '@/lib/hod-publish';
@@ -35,7 +36,7 @@ function ReadyRow({ p, api, scope, stage }: { p: HodReadyPaper; api: HodApi; sco
             {[p.school, p.cls ? `Class ${p.cls}` : null, p.board, p.exam, p.year].filter(Boolean).join(' · ')}
           </p>
           <p className="mt-1 text-[12px] tabular-nums text-warm-secondary">
-            {p.passed_count} of {p.question_count} questions passed
+            {p.passed_count} of {countNoun(p.question_count, 'question')} passed
             {p.queued_at ? ` · queued ${ago(p.queued_at)}` : ''}
           </p>
         </div>
@@ -69,7 +70,7 @@ function ReadyRow({ p, api, scope, stage }: { p: HodReadyPaper; api: HodApi; sco
           <SendBackToChecking api={api} scope={scope} paperId={p.audit_paper_id} title={p.title} passedCount={p.passed_count} />
         </div>
       )}
-      <RouteTrail stage={stage} className="mt-3" />
+      <OwnStep stage={stage} listStage="ready" />
       <PaperTimelineDisclosure
         className="mt-3"
         queryKey={['hod', scope, 'timeline', p.audit_paper_id]}
@@ -111,7 +112,7 @@ export function ReadyList({ api, scope }: { api: HodApi; scope: string }) {
       <p className="mb-3 mt-3 text-[13px] text-warm-secondary" data-testid="ready-summary">
         {readySummaryText(list.length, goLive.length)} Open a paper to read it, run the checks and publish.
       </p>
-      {shown.length === 0 ? <EmptyNote>No paper matches. Clear the search.</EmptyNote> : null}
+      {shown.length === 0 ? <EmptyNote>No paper matches. Clear the search.</EmptyNote> : <ListStep stage="ready" />}
       {goLive.length > 0 ? (
         <section aria-labelledby="ready-can-go-live" data-testid="ready-can-go-live">
           <h2 id="ready-can-go-live" className="mb-2 text-[16px] font-bold text-foreground">

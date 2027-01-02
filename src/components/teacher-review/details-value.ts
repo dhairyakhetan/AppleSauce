@@ -26,6 +26,11 @@ export interface DetailsValue {
   whatsapp_link?: string | null;
 }
 
+/** True when nothing in the form differs from what is saved. */
+export function sameDetails(a: DetailsValue, b: DetailsValue): boolean {
+  return (Object.keys(b) as (keyof DetailsValue)[]).every((k) => a[k] === b[k]);
+}
+
 export function applicationToDetails(a: ReviewApplication): DetailsValue {
   return {
     name: a.name,

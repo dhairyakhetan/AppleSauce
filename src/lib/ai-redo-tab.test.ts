@@ -189,10 +189,10 @@ describe('the screen', () => {
   const page = readFileSync('src/pages/Hod.tsx', 'utf8');
   const tab = readFileSync('src/components/hod/SendToAiTab.tsx', 'utf8');
 
-  it('is on the desk as "Send to AI", right after Needs you', () => {
+  it('is on the desk as "Send to AI", in the papers row between Assignments and Needs you', () => {
     expect(page).toContain("key: 'send-to-ai', label: 'Send to AI'");
-    expect(page.indexOf("key: 'needs-you'")).toBeLessThan(page.indexOf("key: 'send-to-ai'"));
-    expect(page.indexOf("key: 'send-to-ai'")).toBeLessThan(page.indexOf("key: 'ready'"));
+    expect(page.indexOf("key: 'assignments'")).toBeLessThan(page.indexOf("key: 'send-to-ai'"));
+    expect(page.indexOf("key: 'send-to-ai'")).toBeLessThan(page.indexOf("key: 'needs-you'"));
   });
 
   it('shows waiting requests with a yes and a no, and refreshes the lists after either', () => {

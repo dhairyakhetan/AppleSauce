@@ -60,12 +60,12 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   {
     target: 'paper',
     title: 'This is your paper',
-    body: 'You get one paper at a time. The bar shows how far through it you are. When it is finished the next paper comes by itself.',
+    body: 'This is one of your papers. The bar shows how far through it you are. When it is finished, open the next one from My papers.',
   },
   {
     target: 'picture',
     title: 'This is the printed paper',
-    body: 'The orange box holds a photo of the real paper. It is always right. When the whole page is shown, a box on it marks where the computer found this question. Your job is to make the typed words match the photo. On a phone, use the Typed and Printed tabs to switch.',
+    body: 'The orange box holds a photo of the real paper. It is always right. When the whole page is shown, a box on it marks where the computer found this question. Your job is to make the typed words match the photo. On a phone, use the Question and Page tabs to switch.',
   },
   {
     target: 'question',
@@ -75,7 +75,7 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   {
     target: 'tools',
     title: 'The tools',
-    body: 'Fix the words, Split into two questions, Edit a formula, and This is just the OR. Point at one to see what it does. Each one opens the right box for you.',
+    body: 'Fix the words, Split into two questions, Edit a formula, and This is just the OR. Press one to open the right box for it.',
   },
   {
     target: 'changes',
@@ -135,7 +135,7 @@ export const CHECKER_RULES: CheckerRule[] = [
   },
   {
     title: 'If you cannot read the picture, skip it',
-    body: 'Press Skip this question, or Hand this paper back if the whole paper is unreadable. Never fill in words you cannot see.',
+    body: 'Press Skip this question, or Ask the HOD if the whole paper is unreadable. Never fill in words you cannot see.',
   },
   {
     title: 'Two questions in one box',

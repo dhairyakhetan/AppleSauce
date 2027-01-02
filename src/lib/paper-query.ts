@@ -21,6 +21,8 @@
  */
 import { BASE_SUBJECT_NORMALIZATION } from '@/utils/searchKeywordExtractor';
 import { SUBJECTS, BOARDS } from '@/utils/searchFacets';
+import { bankSubjectMatches } from '@/lib/subject-vocabulary';
+import { schoolSearchTerms } from '@/lib/school-display';
 
 export interface ParsedPaperQuery {
   subjects: string[];
@@ -114,6 +116,9 @@ export function parsePaperQuery(query: string): ParsedPaperQuery {
 
   let text = query
     .toLowerCase()
+    // A school year, "2022-23" or "2022-2023", as the cards write it: filed under the year it began, as the papers are.
+    .replace(/\b((?:19|20)\d{2})\s*[-–/]\s*(\d{4}|\d{2})\b/g, (whole, from: string, to: string) =>
+      Number(to) % 100 === (Number(from) + 1) % 100 ? from : whole)
     .replace(/['’]/g, '')
     .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
     .replace(/\s+/g, ' ')
@@ -191,9 +196,8 @@ export function parsePaperQuery(query: string): ParsedPaperQuery {
    * ISC paper, since no ICSE (up-to-Class-X) exam exists for Class 12. Widen
    * to both boards rather than silently rewriting ICSE -> ISC, so an
    * explicit "icse" still shows as ICSE in the result heading/chips and nothing
-   * is lost if the data does carry a literal "ICSE" row for that class. This
-   * is a one-way widen: an explicit "isc" query is never widened back down to
-   * ICSE, since ISC classes (XI/XII) have no ICSE equivalent. */
+   * is lost if the data does carry a literal "ICSE" row for that class (many
+   * do). The other way round, "isc" finding those rows, is paperBoardMatches. */
   if (boards.has('ICSE') && (classes.has('11') || classes.has('12'))) {
     boards.add('ISC');
   }
@@ -233,10 +237,27 @@ const ROMAN_CLASS_TO_NUM: Record<string, number> = Object.fromEntries(
   Object.entries(ROMAN_CLASS).map(([roman, num]) => [roman, parseInt(num, 10)]),
 );
 
-/** Board equality, case-insensitive -- boards are short fixed codes, no
- *  aliasing needed at match time (aliases are already resolved by the parser). */
-export function paperBoardMatches(filterValue: string, paperBoard: string): boolean {
-  return filterValue.trim().toLowerCase() === paperBoard.trim().toLowerCase();
+/** Board equality, case-insensitive (aliases are already resolved by the parser).
+ *
+ *  One exception, for Classes XI and XII only: the council's exam there is the ISC, but more of these papers are filed as
+ *  "ICSE" than as "ISC". So ISC finds both. The label on the paper is shown as it is stored. */
+export function paperBoardMatches(filterValue: string, paperBoard: string, paperClass = ''): boolean {
+  const want = filterValue.trim().toLowerCase();
+  const have = paperBoard.trim().toLowerCase();
+  if (want === have) return true;
+  return want === 'isc' && have === 'icse' && ['11', '12'].some((c) => paperClassMatches(c, paperClass));
+}
+
+const plainWords = (s: string) =>
+  s.toLowerCase().replace(/['’]/g, '').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+
+/** Every word typed starts a word somewhere in the paper's title, school or subject. Word by word and without punctuation,
+ *  because "delhi public school joka" is "Delhi Public School, Joka" and "don bosco park circus" leaves a word out. */
+export function paperTextMatches(text: string, paper: Pick<MatchablePaper, 'title' | 'school' | 'subject'>): boolean {
+  const words = plainWords(text).split(' ').filter(Boolean);
+  if (words.length === 0) return true;
+  const have = ` ${plainWords([paper.title, paper.school, ...schoolSearchTerms(paper.school), paper.subject].join(' '))}`;
+  return words.every((w) => have.includes(` ${w}`));
 }
 
 export interface MatchablePaper {
@@ -250,31 +271,21 @@ export interface MatchablePaper {
 
 /**
  * True when `paper` satisfies every facet `parsed` extracted, plus its
- * leftover free text (matched as a case-insensitive substring against
- * title/school/subject -- the same three columns PaperResults' ilike clause
- * already searches). Shared by useSearchIndex's overlay preview and
+ * leftover free text. Shared by useSearchIndex's overlay preview and
  * PaperResults' own filtering so the two counts agree.
  */
 export function paperMatchesParsedQuery(paper: MatchablePaper, parsed: ParsedPaperQuery): boolean {
-  if (parsed.subjects.length && !parsed.subjects.some((s) => s.toLowerCase() === paper.subject.toLowerCase())) {
+  if (parsed.subjects.length && !parsed.subjects.some((s) => bankSubjectMatches(s, paper.subject))) {
     return false;
   }
   if (parsed.classes.length && !parsed.classes.some((c) => paperClassMatches(c, paper.class))) {
     return false;
   }
-  if (parsed.boards.length && !parsed.boards.some((b) => paperBoardMatches(b, paper.board))) {
+  if (parsed.boards.length && !parsed.boards.some((b) => paperBoardMatches(b, paper.board, paper.class))) {
     return false;
   }
   if (parsed.years.length && !parsed.years.includes(paper.year)) {
     return false;
   }
-  const needle = parsed.freeText.trim().toLowerCase();
-  if (needle) {
-    const hit =
-      paper.title.toLowerCase().includes(needle) ||
-      paper.school.toLowerCase().includes(needle) ||
-      paper.subject.toLowerCase().includes(needle);
-    if (!hit) return false;
-  }
-  return true;
+  return paperTextMatches(parsed.freeText, paper);
 }

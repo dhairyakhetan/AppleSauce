@@ -1,26 +1,28 @@
 import * as React from 'react';
 import { OPEN_TOUR_EVENT } from '@/lib/product-tour-event';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 import { useSiteCounts } from '@/hooks/useSiteCounts';
 import { ArrowRight, X } from 'lucide-react';
 
 import { Logo } from '@/components/Logo';
 import { cn } from '@/lib/utils';
-import { hasSeenOnboarding, markOnboardingSeen } from '@/lib/onboarding';
-import { isFooterlessPath } from '@/lib/chromeless-routes';
+import { hasSeenOnboarding, markOnboardingSeen, noteVisit } from '@/lib/onboarding';
+import { isChromelessLocation, isFooterlessPath } from '@/lib/chromeless-routes';
 import { PAST_PAPERS_PATH } from '@/lib/nav-config';
 
 import { FREE_PREVIEW_WORD } from '@/lib/free-preview';
-import { claimFirstVisitPopup } from '@/lib/first-visit-popup';
 /* The one onboarding.
  *
  * There were two, doing the same job in two visual languages: OnboardingModal
  * opened itself once per browser on a full orange screen, and ProductTour
  * opened on a logo tap as four dark cards. A visitor could meet both in a
  * minute, be told the same three facts twice, and reasonably conclude the
- * second one was a bug. They are now this, which runs on first visit AND on
- * every logo tap, so the thing you can re-open is the thing you were shown.
+ * second one was a bug. They are now this one tour.
+ *
+ * It never opens by itself (2 Jan 2027): a full screen over the page a visitor
+ * came for was in the way. A first visit gets a small button near the bottom
+ * (TourButton), and the logo on the home page opens it at any time.
  *
  * The vibe, per the owner's two references: one saturated colour per step
  * edge to edge, a big mascot face carrying the step's mood, an oversized
@@ -150,7 +152,7 @@ const STEPS: Step[] = [
         your board.
       </>
     ),
-    body: 'Filter by subject, class, board and your part of Kolkata. Every teacher here is verified.',
+    body: 'Filter by subject, class, board and your part of Kolkata. We read every application before a teacher is listed.',
     chipBg: 'bg-[#FCFAF7]',
     chipInk: 'text-[#1F1F1F]',
   },
@@ -236,19 +238,6 @@ export function ProductTour({ open, onOpenChange }: ProductTourProps) {
   const panelRef = React.useRef<HTMLDivElement>(null);
   const skipRef = React.useRef<HTMLButtonElement>(null);
 
-  /* First visit opens it on its own. The same flag the old modal used, so a
-     visitor who already dismissed that one is not shown this. */
-  React.useEffect(() => {
-    // Not on a work screen: a student opening the paper checker from a link
-    // got the parents' marketing tour on top of it (isFooterlessPath).
-    if (isFooterlessPath(window.location.pathname)) return;
-    if (hasSeenOnboarding()) return;
-    /* A beat after mount, and only if no other first-visit pop-up has taken
-       this visit's slot (the paper notice claims it immediately). */
-    const t = window.setTimeout(() => { if (claimFirstVisitPopup()) onOpenChange(true); }, 250);
-    return () => window.clearTimeout(t);
-  }, [onOpenChange]);
-
   React.useEffect(() => {
     if (open) setI(0);
   }, [open]);
@@ -315,7 +304,7 @@ export function ProductTour({ open, onOpenChange }: ProductTourProps) {
   const chips: string[] =
     step.key === 'teachers'
       ? c?.teachers
-        ? [`${c.teachers} verified teachers`, 'Free to contact']
+        ? [`${c.teachers} teachers`, 'Free to contact']
         : ['Free to contact']
       : step.key === 'papers'
         ? c?.papers
@@ -501,18 +490,69 @@ export function ProductTour({ open, onOpenChange }: ProductTourProps) {
   );
 }
 
+/** Where the tour button may sit: not on work screens, sign-in, the application form or the paper reader (all without the
+ *  site's own bars), and not on a teacher's page, whose WhatsApp bar has that place. */
+export function tourButtonAllowed(pathname: string, search: string): boolean {
+  return !isChromelessLocation(pathname, search) && !isFooterlessPath(pathname) && !pathname.startsWith('/tuition-teachers/');
+}
+
+/** "New here? See how it works": one line on a first visit, until it is opened or closed. */
+export function TourButton({ onOpen, onClose }: { onOpen: () => void; onClose: () => void }) {
+  return (
+    <div
+      role="region"
+      aria-label="New to Shikshaq"
+      className="fixed bottom-[calc(88px_+_env(safe-area-inset-bottom))] left-4 z-30 flex items-center rounded-full bg-panel text-background shadow-popover motion-safe:animate-panel-fade lg:bottom-[calc(24px_+_env(safe-area-inset-bottom))]"
+    >
+      <button
+        type="button"
+        onClick={onOpen}
+        className="h-12 rounded-l-full pl-4 pr-1 text-[14px] font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        New here? See how it works
+      </button>
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Hide this"
+        className="flex h-12 w-11 items-center justify-center rounded-r-full text-background/80 hover:text-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <X className="h-4 w-4" strokeWidth={2.4} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 /**
  * Mounts the tour once for the whole app, owning its own open state.
  *
  * There must be exactly one of these. The logo trigger is a window event, so a
  * second mounted copy would answer the same tap and stack two dialogs on top of
- * each other. It lives in App.tsx rather than on the home page because the
- * first-visit open has to work for someone who arrives on a paper or a teacher
- * profile from search, which is how most first visits actually start.
+ * each other. It lives in App.tsx rather than on the home page because most
+ * first visits start on another page, from search, and the button belongs there too.
  */
 export function ProductTourHost() {
   const { open, setOpen } = useProductTour();
-  return <ProductTour open={open} onOpenChange={setOpen} />;
+  const { pathname, search } = useLocation();
+  const [offer, setOffer] = React.useState(false);
+  React.useEffect(() => setOffer(noteVisit() && !hasSeenOnboarding()), []);
+  return (
+    <>
+      {offer && !open && tourButtonAllowed(pathname, search) ? (
+        <TourButton
+          onOpen={() => {
+            setOffer(false);
+            setOpen(true);
+          }}
+          onClose={() => {
+            markOnboardingSeen();
+            setOffer(false);
+          }}
+        />
+      ) : null}
+      <ProductTour open={open} onOpenChange={setOpen} />
+    </>
+  );
 }
 
 export default ProductTour;

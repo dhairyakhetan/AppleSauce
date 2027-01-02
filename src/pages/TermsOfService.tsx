@@ -296,7 +296,7 @@ export default function TermsOfService() {
       summary={[
         { head: 'Free to use', text: 'For students, guardians and teachers. No listing fee or commission today. Any future fee is announced first (section 08).', tone: 'bone' },
         { head: 'We do not take the money', text: 'Fees are settled directly between you and the teacher. We never invoice or hold a deposit.', tone: 'brand' },
-        { head: 'We verify, we do not vouch', text: 'We check ID and degree. We cannot guarantee anyone’s teaching.', tone: 'muted' },
+        { head: 'We list, we do not vouch', text: 'We read every application. We do not check ID or degrees, and we cannot guarantee anyone’s teaching.', tone: 'muted' },
         { head: 'You can leave', text: 'Delete your account whenever. Teachers can unlist in one tap.', tone: 'mint' },
       ]}
       sections={SECTIONS}

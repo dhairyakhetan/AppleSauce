@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 
-import { reviewAverage, reviewTextsForMarkup, teacherReviewsKey } from './teacher-reviews';
+import { readFileSync } from 'node:fs';
+import { reviewAverage, reviewerFirstName, reviewTextsForMarkup, teacherReviewsKey } from './teacher-reviews';
 
 const row = (comment: string, approved: boolean, created_at: string, rating: number | null = null) => ({ comment, approved, created_at, rating });
 
@@ -20,6 +21,23 @@ describe('reviewTextsForMarkup', () => {
   it('caps the list', () => {
     const many = Array.from({ length: 30 }, (_, i) => row(`r${i}`, true, `2026-01-${String(i + 1).padStart(2, '0')}T00:00:00Z`));
     expect(reviewTextsForMarkup(many, 20)).toHaveLength(20);
+  });
+});
+
+describe('what a review shows about its writer', () => {
+  it('is the first name only', () => {
+    expect(reviewerFirstName('Asha Banerjee')).toBe('Asha');
+    expect(reviewerFirstName('  Ritwik  Kumar Sen ')).toBe('Ritwik');
+    expect(reviewerFirstName('   ')).toBeNull();
+    expect(reviewerFirstName(null)).toBeNull();
+  });
+
+  it('no public page asks for the school of the person who wrote it', () => {
+    for (const file of ['src/lib/teacher-reviews.ts', 'src/pages/Index.tsx', 'src/pages/TeacherDashboard.tsx']) {
+      const asked = [...readFileSync(file, 'utf8').matchAll(/from\('public_profiles'\)\s*\.select\('([^']+)'/g)].map((m) => m[1]);
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).not.toContain('school_college');
+    }
   });
 });
 

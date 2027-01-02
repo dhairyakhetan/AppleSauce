@@ -217,8 +217,11 @@ export function BulkBar({
   onAssign,
   onClear,
   progress,
+  cannotTake = 0,
 }: {
   count: number;
+  /** How many of the ticked papers the chosen person cannot get (above their class, or their details expired). */
+  cannotTake?: number;
   options: { value: string; label: string }[];
   value: string;
   onValue: (v: string) => void;
@@ -260,7 +263,7 @@ export function BulkBar({
         </select>
         <button
           type="button"
-          disabled={running || value === ''}
+          disabled={running || value === '' || cannotTake >= count}
           aria-busy={running || undefined}
           onClick={onAssign}
           className={cn(actionToneClass('brand'), 'shrink-0')}
@@ -271,6 +274,12 @@ export function BulkBar({
       {running ? (
         <p className="mt-2 text-[13px] text-warm-secondary" data-testid="bulk-progress">
           {progressText(progress.done, progress.total)}
+        </p>
+      ) : cannotTake > 0 ? (
+        <p role="status" className="mt-2 text-[13px] font-semibold text-foreground" data-testid="bulk-cannot-take">
+          {cannotTake >= count
+            ? 'This person cannot get any of these: the papers are above their class, or their details have expired. Choose someone else.'
+            : `${cannotTake} of the ${count} will stay here: above this person's class, or their details have expired. The other ${count - cannotTake} will be given.`}
         </p>
       ) : (
         <p className="mt-2 hidden text-[12px] text-warm-meta sm:block">The server checks each paper. A paper it refuses stays ticked and is listed with its reason.</p>
@@ -674,7 +683,8 @@ export function AssignmentsTab({ api, scope, asksApi = realPaperAsksApi }: { api
         toast.error(checked.alert, { duration: 10_000 });
       }
       // Papers that were refused or did not land stay ticked, so the same choice can be retried or changed.
-      setSelected(new Set(checked.results.filter((r) => !r.ok).map((r) => r.paperId)));
+      const landed = new Set(checked.results.filter((r) => r.ok).map((r) => r.paperId));
+      setSelected((s) => new Set([...s].filter((id) => !landed.has(id))));
     } finally {
       setProgress(null);
       setBusy(false);
@@ -723,6 +733,8 @@ export function AssignmentsTab({ api, scope, asksApi = realPaperAsksApi }: { api
   const filteringFree = freeFilterOn(freeFilter);
   /** The ticked papers still showing, in list order (a paper given out meanwhile, or filtered away, drops out by itself). */
   const chosen = shownFree.filter((p) => selected.has(p.paper_id));
+  /** Of those, the ones the person picked in the bar may be given. The rest are said before Assign is pressed, not refused after. */
+  const givable = bulkTarget ? chosen.filter((p) => pickBlock(profileOf(bulkTarget), p.cls) === null) : chosen;
   /** Who a bulk assign can go to: the HOD themself first, then every active verifier. */
   const bulkOptions = [
     ...(myId ? [{ value: myId, label: 'Me' }] : []),
@@ -996,7 +1008,8 @@ export function AssignmentsTab({ api, scope, asksApi = realPaperAsksApi }: { api
                 setBulkTarget(v);
                 setGivingTo(null);
               }}
-              onAssign={() => void bulkAssign(chosen.map((p) => ({ paperId: p.paper_id, label: paperLabel(p) })))}
+              cannotTake={progress ? 0 : chosen.length - givable.length}
+              onAssign={() => void bulkAssign(givable.map((p) => ({ paperId: p.paper_id, label: paperLabel(p) })))}
               onClear={() => setSelected(new Set())}
               progress={progress}
             />

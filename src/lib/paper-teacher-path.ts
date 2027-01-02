@@ -1,5 +1,5 @@
 import { SUBJECT_PATH_TO_FILTER } from '@/utils/subjectMapping';
-import { bankSubjectToSite } from '@/lib/subject-vocabulary';
+import { bankSubjectFacet } from '@/lib/subject-vocabulary';
 import { romanToNumber } from '@/utils/romanNumerals';
 import { BOARDS, CLASSES } from '@/utils/searchFacets';
 
@@ -12,7 +12,7 @@ import { BOARDS, CLASSES } from '@/utils/searchFacets';
    invented route: a subject with no page of its own goes to the filtered
    browse. */
 export function paperTeacherPath(subject: string, cls?: string | null, board?: string | null): string {
-  const siteName = bankSubjectToSite(subject);
+  const siteName = bankSubjectFacet(subject);
   const hit = Object.entries(SUBJECT_PATH_TO_FILTER).find(
     ([, name]) => name.toLowerCase() === siteName.toLowerCase(),
   );

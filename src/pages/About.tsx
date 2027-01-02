@@ -86,7 +86,7 @@ export default function About() {
      exactly four. */
   const statTiles = [
     (teacherCount ?? 0) > 0
-      ? { value: teacherCount!.toLocaleString('en-IN'), label: 'verified teachers listed', ink: 'text-brand-deep', tint: 'bg-brand-subtle' }
+      ? { value: teacherCount!.toLocaleString('en-IN'), label: 'teachers listed', ink: 'text-brand-deep', tint: 'bg-brand-subtle' }
       : null,
     (stats.papers ?? 0) > 0
       ? { value: stats.papers!.toLocaleString('en-IN'), label: 'past papers, free to read', ink: 'text-brand-blue-deep', tint: 'bg-brand-blue-subtle' }
@@ -236,7 +236,7 @@ export default function About() {
                     icon: <ShieldCheck />,
                     tint: 'bg-brand-subtle',
                     title: 'We check who is on the list',
-                    body: 'A teacher is verified before they appear, so the name, the subjects and the number you see are the ones we were given and could confirm.',
+                    body: 'A person reads every application before a teacher appears. We do not collect ID or degree certificates, so ask about those before the first class.',
                   },
                   {
                     tone: 'papers' as const,
@@ -274,7 +274,7 @@ export default function About() {
                 so this only needs to be the one-line version of it. */}
             <BentoPanel fill="card" className="px-[22px] py-9 lg:px-8 lg:py-14 [&>*:not([aria-hidden])]:mx-auto [&>*:not([aria-hidden])]:w-full [&>*:not([aria-hidden])]:max-w-6xl">
               <p className="text-[15px] leading-[1.6] text-warm-prose">
-                We list teachers, verify who they say they are, then get out of the way. The fee
+                We list teachers, read every application first, then get out of the way. The fee
                 you agree is the fee they keep.
               </p>
               {/* lg:grid-cols-3: unconditional grid-cols-2 gave each of these

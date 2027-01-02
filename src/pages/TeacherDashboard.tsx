@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { BentoStack, BentoPanel, PageContainer } from '@/components/layout/PageContainer';
 import { usePageMeta } from '@/hooks/usePageMeta';
@@ -37,7 +37,11 @@ import { EyesPanel } from '@/components/home/EyesPanel';
 import { useSentenceBuilder } from '@/hooks/useSentenceBuilder';
 import { useChromeConfig } from '@/components/layout/AppShell';
 
-import { fetchOwnContact } from '@/lib/teacher-contact';
+import { fetchOwnContact, fetchOwnCounts, type OwnCounts } from '@/lib/teacher-contact';
+import { reviewerFirstName } from '@/lib/teacher-reviews';
+import { BOARDS, tidyBoards } from '@/lib/teacher-options';
+import { cleanIndianMobile, MOBILE_INPUT_MAX } from '@/lib/phone';
+
 const AREAS = [
   // Group 1
   'Alipore', 'Ballygunge', 'Behala', 'Bhowanipore', 'Gariahat', 'Garia', 'Jadavpur', 'Kasba',
@@ -55,8 +59,6 @@ const AREAS = [
   // Group 7
   'Hooghly'
 ].sort();
-
-const SCHOOL_BOARDS = ['ICSE', 'CBSE', 'IGCSE', 'IB', 'State', 'N/A'];
 
 const CLASS_NUMBERS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', 'UG'];
 
@@ -175,7 +177,7 @@ function normalizeTeacherRow(data: ShikshaqmineRowWithPause): TeacherData {
     "Qualifications etc": data["Qualifications etc"] || null,
     "Years they started teaching": data["Years they started teaching"] || null,
     "Featured Subject": data["Featured Subject"] || null,
-    "School Boards Catered": data["School Boards Catered"] || null,
+    "School Boards Catered": tidyBoards(data["School Boards Catered"]),
     "Phone Number": phoneNumber,
     "Hero Image": data["Hero Image"] || null,
     "Classes Taught for Backend": data["Classes Taught for Backend"] || null,
@@ -192,6 +194,28 @@ function normalizeTeacherRow(data: ShikshaqmineRowWithPause): TeacherData {
     Slug: data["Slug"] || null,
     is_paused: Boolean(data["is_paused"]),
   };
+}
+
+/** One of the teacher's own two numbers, or a plain line and a retry when it could not be read. Never an empty space. */
+function OwnCount({ query, pick, words }: { query: UseQueryResult<OwnCounts>; pick: keyof OwnCounts; words: string }) {
+  if (query.isError) {
+    return (
+      <p className="text-[13px] font-semibold text-warm-secondary">
+        This number could not be loaded.{' '}
+        <Button variant="link" className="h-auto min-h-11 px-1 py-0 text-foreground underline" disabled={query.isFetching} onClick={() => { void query.refetch(); }}>
+          Try again
+        </Button>
+      </p>
+    );
+  }
+  return (
+    <>
+      <span className="font-display text-[26px] font-black tracking-[-0.04em] text-foreground tabular-nums">
+        {query.data ? query.data[pick] : '-'}
+      </span>
+      <span className="text-[13px] font-semibold text-warm-secondary">{words}</span>
+    </>
+  );
 }
 
 export default function TeacherDashboard() {
@@ -377,11 +401,11 @@ export default function TeacherDashboard() {
       const rows = commentsData || [];
       const userIds = [...new Set(rows.map((c) => c.user_id).filter(Boolean))] as string[];
 
-      const profilesMap = new Map<string, { full_name: string | null; role: string | null; school_college: string | null; grade: string | null }>();
+      const profilesMap = new Map<string, { full_name: string | null; role: string | null; grade: string | null }>();
       if (userIds.length > 0) {
         const { data: profilesData, error: profilesError } = await supabase
           .from('public_profiles')
-          .select('id, full_name, role, school_college, grade')
+          .select('id, full_name, role, grade')
           .in('id', userIds);
         if (profilesError) throw profilesError;
         (profilesData || []).forEach((p) => profilesMap.set(p.id, p));
@@ -390,14 +414,11 @@ export default function TeacherDashboard() {
       const featuredSubject = teacherData?.["Featured Subject"] || null;
       const cards: ReviewCardData[] = rows.map((c) => {
         const profile = c.user_id ? profilesMap.get(c.user_id) : undefined;
-        const name = c.is_anonymous ? 'Anonymous' : profile?.full_name || 'Anonymous';
+        const name = c.is_anonymous ? 'Anonymous' : reviewerFirstName(profile?.full_name) ?? 'Anonymous';
         const infoParts: string[] = [];
         if (!c.is_anonymous) {
           if (profile?.role === 'guardian') infoParts.push('Guardian');
-          else if (profile?.role === 'student') {
-            if (profile.school_college) infoParts.push(profile.school_college);
-            if (profile.grade) infoParts.push(`Grade ${profile.grade}`);
-          }
+          else if (profile?.role === 'student' && profile.grade) infoParts.push(`Grade ${profile.grade}`);
         }
         const initial = c.is_anonymous
           ? 'A'
@@ -428,40 +449,14 @@ export default function TeacherDashboard() {
   const reviewsLoading = !!teacherData?.Slug && listingStatsQuery.isPending;
   const reviewsError = listingStatsQuery.isError ? 'Failed to load reviews' : null;
 
-  // Real WhatsApp-tap count for this listing (Handoff TD-003 follow-up: the
-  // whatsapp_clicks table now exists). The table's select RLS policy scopes
-  // rows to the signed-in teacher's own slug via Shikshaqmine, so this can
-  // only ever return this teacher's own count, never another teacher's.
-  const whatsappClicksQuery = useQuery({
-    queryKey: ['whatsappClickCount', teacherData?.Slug],
-    queryFn: async () => {
-      const { count, error } = await supabase
-        .from('whatsapp_clicks')
-        .select('id', { count: 'exact', head: true })
-        .eq('teacher_slug', teacherData!.Slug!);
-      if (error) throw error;
-      return count ?? 0;
-    },
+  // This teacher's own two numbers: WhatsApp taps (whatsappClickLog.ts) and profile views (profileViewLog.ts). Asked of a
+  // function that finds the listing from the sign-in: a signed-in person cannot read the email column the two tables'
+  // own rules check, so counting the rows from here was refused every time and the cards stayed blank.
+  const ownCountsQuery = useQuery({
+    queryKey: ['ownListingCounts', teacherData?.Slug],
+    queryFn: fetchOwnCounts,
     enabled: !!teacherData?.Slug,
   });
-  const whatsappClickCount = whatsappClicksQuery.data ?? null;
-
-  // Real profile-view count (Enquiries' sibling metric) -- see
-  // profileViewLog.ts. Same RLS shape as whatsapp_clicks: this can only ever
-  // return this teacher's own count, never another teacher's.
-  const profileViewsQuery = useQuery({
-    queryKey: ['profileViewCount', teacherData?.Slug],
-    queryFn: async () => {
-      const { count, error } = await supabase
-        .from('profile_views')
-        .select('id', { count: 'exact', head: true })
-        .eq('teacher_slug', teacherData!.Slug!);
-      if (error) throw error;
-      return count ?? 0;
-    },
-    enabled: !!teacherData?.Slug,
-  });
-  const profileViewCount = profileViewsQuery.data ?? null;
 
   // "Pause your listing" — flips the self-service is_paused flag (see the TeacherData interface
   // note above), reverting on failure. Browse/search now filter on is_paused too (see Browse.tsx),
@@ -1107,14 +1102,10 @@ export default function TeacherDashboard() {
   const completenessPct = Math.round((completenessFilled / completenessTotal) * 100);
   const missingLabels = completenessChecks.filter((c) => !c.ok).map((c) => c.label);
 
-  // Handoff TD-003 follow-up: whatsapp_clicks now exists, so this is a real
-  // live count, not a fabricated one — same "real number or say why not"
-  // rule as before, just with the table it used to be missing.
-
   // Handoff TD-001: the status pill reflects the real row state (is_paused) —
   // never a hardcoded "Live". There is no separate verification-pending state
   // in the data today, so only the two real states are rendered.
-  const statusLabel = isPaused ? 'Paused' : 'Live and verified';
+  const statusLabel = isPaused ? 'Paused' : 'Live';
 
   return (
     <div className="min-h-screen bg-background">
@@ -1180,10 +1171,7 @@ export default function TeacherDashboard() {
               <h2 className="text-[16px] font-bold tracking-[-0.02em] text-foreground">Profile views</h2>
             </div>
             <div className="mt-2.5 flex items-baseline gap-2">
-              <span className="font-display text-[26px] font-black tracking-[-0.04em] text-foreground tabular-nums">
-                {profileViewsQuery.isPending ? '-' : profileViewCount}
-              </span>
-              <span className="text-[13px] font-semibold text-warm-secondary">people looked at your listing</span>
+              <OwnCount query={ownCountsQuery} pick="views" words="people looked at your listing" />
             </div>
             <p className="mt-1.5 text-[13px] leading-[1.55] text-warm-secondary">
               How many times your profile page has loaded, since your listing went live. Only you can see this number.
@@ -1201,10 +1189,7 @@ export default function TeacherDashboard() {
               <h2 className="text-[16px] font-bold tracking-[-0.02em] text-foreground">Enquiries</h2>
             </div>
             <div className="mt-2.5 flex items-baseline gap-2">
-              <span className="font-display text-[26px] font-black tracking-[-0.04em] text-foreground tabular-nums">
-                {whatsappClicksQuery.isPending ? '-' : whatsappClickCount}
-              </span>
-              <span className="text-[13px] font-semibold text-warm-secondary">sent to your WhatsApp</span>
+              <OwnCount query={ownCountsQuery} pick="enquiries" words="sent to your WhatsApp" />
             </div>
             <p className="mt-1.5 text-[13px] leading-[1.55] text-warm-secondary">
               How many times someone has opened your WhatsApp from your listing. Only you can see this number.
@@ -1343,15 +1328,13 @@ export default function TeacherDashboard() {
                   id="phoneNumber"
                   value={teacherData["Phone Number"] || ''}
                   onChange={(e) => {
-                    // Only allow digits, limit to 10 digits
-                    const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
-                    handleInputChange("Phone Number", digits || null);
+                    handleInputChange("Phone Number", cleanIndianMobile(e.target.value) || null);
                   }}
                   type="tel"
                   inputMode="numeric"
                   autoComplete="tel"
                   placeholder="10 digit number"
-                  maxLength={10}
+                  maxLength={MOBILE_INPUT_MAX}
                   required
                   className={FIELD_CLASSNAME}
                 />
@@ -1491,7 +1474,7 @@ export default function TeacherDashboard() {
                   School Boards Catered <span className="text-destructive">*</span>
                 </Label>
                 <div role="group" aria-label="School boards catered" className={`mt-2 flex flex-wrap gap-2 p-4 ${OPTION_GROUP_CLASSNAME}`}>
-                  {SCHOOL_BOARDS.map((board) => {
+                  {BOARDS.map((board) => {
                     const currentValue = teacherData["School Boards Catered"] as string | null;
                     const selected = valueExistsInString(currentValue, board);
                     return (

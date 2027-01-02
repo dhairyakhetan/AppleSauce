@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
-import { stepProblems } from '@/lib/join-apply-steps';
+import { REVIEW_TIME, startYearFromExperience, stepProblems } from '@/lib/join-apply-steps';
+import { MOBILE_INPUT_MAX, cleanIndianMobile, mobileProblem } from '@/lib/phone';
+import { JOIN_DRAFT_DAYS, clearJoinDraft, firstNameOf, openJoinDraft, saveJoinDraft, whenLeft } from '@/lib/join-apply-draft';
 import { createUploadMemory } from '@/lib/upload-memory';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Switch } from '@/components/ui/switch';
 import {
   Select,
   SelectContent,
@@ -66,7 +67,7 @@ const SIR_MAAM = ['Sir', "Ma'am"];
 const STEPS = [
   { label: 'Who you are', head: "Let's get you listed", lede: 'Free to list, free to stay. We never take a cut of your fee.' },
   { label: 'What you teach', head: 'What do you teach?', lede: 'Pick everything you genuinely teach. Guardians filter on this, so be honest.' },
-  { label: 'Where you teach', head: 'Where do you teach?', lede: 'Travel radius matters more than an address. Nobody sees your exact address.' },
+  { label: 'Where you teach', head: 'Where do you teach?', lede: 'The areas you cover matter more than an address. Nobody sees your exact address.' },
   { label: 'Your fee, your terms', head: 'What do you charge?', lede: 'You set it, you keep it. Shikshaq takes nothing and never handles the money.' },
   { label: 'Verify & consent', head: 'One quick check', lede: 'A student we can call to confirm you teach, then your consent to go live.' },
 ];
@@ -78,8 +79,8 @@ const STEPS = [
 // already been sent. Moved to the `submitted` view where it's actually true.
 const WAITING_ON_REVIEW = {
   head: 'With us now',
-  lede: 'A person reads every application. Usually the same day, at worst two.',
-  note: 'Nothing goes live until a human has read it. If something is missing we message you on WhatsApp instead of rejecting you.',
+  lede: `A person reads every application. ${REVIEW_TIME}, sometimes longer.`,
+  note: 'Nothing goes live until a human has read it. If something is missing we contact you on WhatsApp instead of rejecting you.',
 };
 
 // Handoff JA-004: multi-select chips — h44 px-4 r999, selected in the
@@ -153,31 +154,7 @@ interface FormData {
   reference_number: string;
   min_fees: string;
   max_fees: string;
-  free_first_class: boolean;
   mou_consent: boolean;
-}
-
-const DRAFT_KEY = 'shikshaq_join_apply_draft';
-
-function readDraft(): { step: number; formData: Partial<FormData> } | null {
-  try {
-    const raw = sessionStorage.getItem(DRAFT_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { step?: unknown; formData?: unknown };
-    if (!parsed || typeof parsed.formData !== 'object' || parsed.formData === null) return null;
-    const step = typeof parsed.step === 'number' && parsed.step >= 0 && parsed.step <= 10 ? parsed.step : 0;
-    return { step, formData: parsed.formData as Partial<FormData> };
-  } catch {
-    return null;
-  }
-}
-
-function clearDraft() {
-  try {
-    sessionStorage.removeItem(DRAFT_KEY);
-  } catch {
-    /* nothing to clear */
-  }
 }
 
 export default function JoinApply() {
@@ -186,14 +163,17 @@ export default function JoinApply() {
     'Complete your tuition teacher profile in five steps. Name, subjects, location and fees, then a quick verification.',
   );
 
-  const [step, setStep] = useState(() => readDraft()?.step ?? 0);
+  // What was typed earlier on this phone: put straight back in the same tab, otherwise offered first (a phone may be shared).
+  const [opened] = useState(() => openJoinDraft(STEPS.length));
+  const [offer, setOffer] = useState(opened.offered);
+  const [step, setStep] = useState(opened.restored?.step ?? 0);
   /** What is missing on the current step, after a press of Save and continue. Cleared when the step changes. */
   const [stepErrors, setStepErrors] = useState<string[]>([]);
   const stepErrorsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setStepErrors([]);
   }, [step]);
-  const [draftRestored] = useState(() => readDraft() !== null);
+  const [draftRestored, setDraftRestored] = useState(opened.restored !== null);
   const [formData, setFormData] = useState<FormData>(() => ({
     name: '',
     email: '',
@@ -216,8 +196,7 @@ export default function JoinApply() {
     reference_number: '',
     min_fees: '',
     max_fees: '',
-    free_first_class: false,
-    ...(readDraft()?.formData ?? {}),
+    ...((opened.restored?.formData ?? {}) as Partial<FormData>),
     // Consent is always asked again on the last step, never restored.
     mou_consent: false,
   }));
@@ -230,16 +209,24 @@ export default function JoinApply() {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
-  // Keeps what has been typed in this tab only (sessionStorage, gone when the tab closes), so a
-  // refresh or an accidental back swipe does not throw the application away.
+  // Keeps what has been typed on this phone for a week (src/lib/join-apply-draft.ts), so a call, a refresh or a closed
+  // tab does not throw the application away. Nothing is saved while "Carry on?" is waiting for an answer.
   useEffect(() => {
-    if (submitted) return;
-    try {
-      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ step, formData: { ...formData, mou_consent: false } }));
-    } catch {
-      /* storage unavailable: the form still works, it just cannot be restored */
-    }
-  }, [step, formData, submitted]);
+    if (submitted || offer) return;
+    saveJoinDraft(step, formData);
+  }, [step, formData, submitted, offer]);
+
+  const carryOn = () => {
+    if (!offer) return;
+    setFormData((prev) => ({ ...prev, ...(offer.formData as Partial<FormData>), mou_consent: false }));
+    setStep(offer.step);
+    setDraftRestored(true);
+    setOffer(null);
+  };
+  const startAgain = () => {
+    clearJoinDraft();
+    setOffer(null);
+  };
 
   // Step content otherwise keeps whatever scroll offset the previous step left
   // behind — a user who reads to the bottom of a long step (J4/J5) and taps
@@ -372,8 +359,8 @@ export default function JoinApply() {
       // Path is relative to bucket root — this is the storage location the app
       // has always used for application photos. Unrelated to O-07 (verification
       // documents); this bucket only ever holds the profile photo.
-      const fileExt = compressedFile.name.split('.').pop();
-      const fileName = `application-${Date.now()}.${fileExt}`;
+      // Always .jpg: the picture was just turned into a JPEG, and the storage rule refuses an ending in capitals (.JPG).
+      const fileName = `application-${Date.now()}.jpg`;
 
       const { data, error } = await supabase.storage
         .from('hero-images')
@@ -426,9 +413,9 @@ export default function JoinApply() {
       toast.error('Please enter your WhatsApp number');
       return false;
     }
-    const phoneDigits = formData.phone_number.replace(/\D/g, '');
-    if (phoneDigits.length !== 10) {
-      toast.error('WhatsApp number must be exactly 10 digits');
+    const phoneProblem = mobileProblem(formData.phone_number);
+    if (phoneProblem) {
+      toast.error(`WhatsApp number ${phoneProblem}`);
       return false;
     }
     if (!formData.sir_maam) {
@@ -491,20 +478,9 @@ export default function JoinApply() {
       toast.error("Please enter the reference student's phone number");
       return false;
     }
-    if (formData.years_started_teaching.trim()) {
-      const yearDigits = formData.years_started_teaching.replace(/\D/g, '');
-      if (yearDigits.length > 4) {
-        toast.error('Years of experience must be at most 4 digits');
-        return false;
-      }
-      if (yearDigits.length > 0 && !/^\d{1,4}$/.test(yearDigits)) {
-        toast.error('Years of experience must contain only numbers');
-        return false;
-      }
-    }
-    const referenceDigits = formData.reference_number.replace(/\D/g, '');
-    if (referenceDigits.length !== 10) {
-      toast.error('Student number must be exactly 10 digits');
+    const referenceProblem = mobileProblem(formData.reference_number);
+    if (referenceProblem) {
+      toast.error(`Student number ${referenceProblem}`);
       return false;
     }
     const monthlyFee = parseInt(formData.min_fees.replace(/\D/g, ''), 10);
@@ -526,6 +502,9 @@ export default function JoinApply() {
     }
     return true;
   };
+
+  const showStudentAreas = formData.location_v2 === "STUDENT'S HOME TUTORING ONLY" || formData.location_v2 === 'BOTH OPTIONS LISTED';
+  const showTutorAreas = formData.location_v2 === "TEACHER'S HOME TUTORING" || formData.location_v2 === 'BOTH OPTIONS LISTED';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -561,13 +540,15 @@ export default function JoinApply() {
         classes_taught_for_backend: formData.classes_taught_for_backend.trim() || null,
         school_boards_catered: formData.school_boards_catered.trim() || null,
         location_v2: formData.location_v2 || null,
-        students_home_areas: formData.students_home_areas.trim() || null,
-        tutors_home_areas: formData.tutors_home_areas.trim() || null,
+        // An area list the chosen location hides is not sent.
+        students_home_areas: (showStudentAreas && formData.students_home_areas.trim()) || null,
+        tutors_home_areas: (showTutorAreas && formData.tutors_home_areas.trim()) || null,
         mode_of_teaching: formData.mode_of_teaching.trim() || null,
         class_size: formData.class_size.trim() || null,
         description: formData.description.trim() || null,
         qualifications_etc: formData.qualifications_etc.trim() || null,
-        years_started_teaching: formData.years_started_teaching.trim() || null,
+        // The box asks for years of experience; the column holds the year they started.
+        years_started_teaching: startYearFromExperience(formData.years_started_teaching),
         featured_subject: formData.featured_subject || null,
         hero_image_url: heroImageUrl || null,
         reference_name: formData.reference_name.trim() || null,
@@ -589,7 +570,7 @@ export default function JoinApply() {
         return;
       }
 
-      clearDraft();
+      clearJoinDraft();
       sentPhoto.current.clear();
       setSubmitted(true);
       toast.success('Application submitted successfully! We will review it and get back to you soon.');
@@ -606,9 +587,15 @@ export default function JoinApply() {
   const emailV = useBlurValidation(formData.email, (v) =>
     !v.trim() ? 'Enter your email.' : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? 'That email address does not look right.' : undefined,
   );
-  const phoneV = useBlurValidation(formData.phone_number, (v) => (v.replace(/\D/g, '').length !== 10 ? 'Enter a 10-digit WhatsApp number.' : undefined));
+  const phoneV = useBlurValidation(formData.phone_number, (v) => {
+    const problem = mobileProblem(v);
+    return problem ? `This number ${problem}.` : undefined;
+  });
   const refNameV = useBlurValidation(formData.reference_name, (v) => (!v.trim() ? "Enter the student's name." : undefined));
-  const refNumberV = useBlurValidation(formData.reference_number, (v) => (v.replace(/\D/g, '').length !== 10 ? 'Enter a 10-digit number.' : undefined));
+  const refNumberV = useBlurValidation(formData.reference_number, (v) => {
+    const problem = mobileProblem(v);
+    return problem ? `This number ${problem}.` : undefined;
+  });
 
   if (submitted) {
     return (
@@ -621,11 +608,8 @@ export default function JoinApply() {
             <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground mb-3">
               {WAITING_ON_REVIEW.head}
             </h1>
-            <p className="text-base leading-relaxed text-muted-foreground mb-2">
+            <p className="text-base leading-relaxed text-muted-foreground">
               {WAITING_ON_REVIEW.lede} {WAITING_ON_REVIEW.note}
-            </p>
-            <p className="text-sm text-warm-meta">
-              You will be notified via email once your application has been reviewed.
             </p>
           </div>
         </main>
@@ -653,9 +637,6 @@ export default function JoinApply() {
     setStep((s) => Math.min(s + 1, STEPS.length - 1));
   };
   const goBack = () => setStep((s) => Math.max(s - 1, 0));
-
-  const showStudentAreas = formData.location_v2 === "STUDENT'S HOME TUTORING ONLY" || formData.location_v2 === 'BOTH OPTIONS LISTED';
-  const showTutorAreas = formData.location_v2 === "TEACHER'S HOME TUTORING" || formData.location_v2 === 'BOTH OPTIONS LISTED';
 
   const currentStep = STEPS[step];
 
@@ -697,12 +678,39 @@ export default function JoinApply() {
         <h1 ref={stepHeadingRef} tabIndex={-1} className="mt-1.5 font-display text-[30px] font-black leading-[1.02] tracking-[-0.04em] text-background focus:outline-none">{currentStep.head}</h1>
         <p className="mt-2 text-[15px] leading-[1.5] text-background/65">{currentStep.lede}</p>
         <p className="mt-2 text-[13px] leading-[1.5] text-background/60" data-testid="draft-note">
-          {draftRestored ? `We put back what you had typed.${selectedImageFile ? ' ' : ' If you had added a photo, please add it again: a photo cannot be kept. '}` : ''}Your answers are kept in this browser tab until you send the form. Closing the tab clears them.
+          {draftRestored ? `We put back what you had typed.${selectedImageFile ? ' ' : ' If you had added a photo, please add it again: a photo cannot be kept. '}` : ''}Your answers are kept on this <span className="lg:hidden">phone</span><span className="hidden lg:inline">computer</span> for {JOIN_DRAFT_DAYS} days.
         </p>
       </BentoPanel>
 
-      <BentoPanel fill="card" className="min-h-0 flex-1 overflow-y-auto p-5">
+      {/* The background is a hair short of solid: when it is fully solid, Chrome paints this scrolling panel's
+          rounded corners black while the person types in it. */}
+      <BentoPanel fill="card" className="min-h-0 flex-1 overflow-y-auto bg-card/[0.99] p-5">
+        {offer ? (
+          <div className="rounded-[20px] bg-muted p-5" data-testid="carry-on">
+            <h2 className="text-[19px] font-extrabold tracking-[-0.02em] text-foreground">
+              {firstNameOf(offer.formData) ? `Welcome back, ${firstNameOf(offer.formData)}. Carry on?` : 'Welcome back. Carry on?'}
+            </h2>
+            <p className="mt-1.5 text-[15px] leading-[1.55] text-warm-secondary">
+              You stopped at step {offer.step + 1} of {STEPS.length}, {STEPS[offer.step].label.toLowerCase()}, {whenLeft(offer.savedAt)}. A photo cannot be
+              kept, so please add it again.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2.5">
+              <Button type="button" variant="primary" size={48} className="font-extrabold" onClick={carryOn}>
+                Carry on
+              </Button>
+              <button
+                type="button"
+                onClick={startAgain}
+                className="flex h-12 items-center rounded-full bg-card px-5 text-[15px] font-bold text-foreground transition-transform duration-tap active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                Start again
+              </button>
+            </div>
+            <p className="mt-3 text-[13px] leading-[1.5] text-warm-label">Not you? Start again clears these answers from this device.</p>
+          </div>
+        ) : null}
         <form
+          hidden={offer !== null}
           id="join-apply-form"
           onSubmit={handleSubmit}
           onKeyDown={(e) => {
@@ -790,10 +798,10 @@ export default function JoinApply() {
                         autoCapitalize="none"
                         spellCheck={false}
                         value={formData.phone_number}
-                        onChange={(e) => handleInputChange('phone_number', e.target.value.replace(/\D/g, '').slice(0, 10))}
+                        onChange={(e) => handleInputChange('phone_number', cleanIndianMobile(e.target.value))}
                         onBlur={phoneV.onBlur}
                         placeholder="10-digit number"
-                        maxLength={10}
+                        maxLength={MOBILE_INPUT_MAX}
                       />
                     )}
                   </Field>
@@ -1027,7 +1035,7 @@ export default function JoinApply() {
                   </div>
                 )}
 
-                <p className="mb-2 text-meta text-warm-meta">We show your locality and radius, like "Doranda, travels 5 km", and nothing more precise than that.</p>
+                <p className="mb-2 text-meta text-warm-meta">We show your locality, like "Behala", and nothing more precise than that.</p>
 
                 <div className="mb-6">
                   <Eyebrow as="p" id="ja-mode" className="mb-3 whitespace-normal">Mode of teaching <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only"> required</span></Eyebrow>
@@ -1081,22 +1089,6 @@ export default function JoinApply() {
                   </Field>
                 </div>
 
-                {/* Free-first-class toggle — pages.md §13 J4 field list. No
-                    backend column exists yet for it (O-07 covers verification
-                    docs, not this), so it stays local UI state and is not part
-                    of the teacher_applications insert below. */}
-                <div className="mb-6 flex items-center justify-between gap-4 rounded-2xl bg-background p-4 ring-1 ring-inset ring-warm-hairline">
-                  <div>
-                    <p className="text-sm font-semibold text-foreground">Offer a free first class</p>
-                    <p className="mt-0.5 text-meta text-warm-meta">Shown on your profile. Helps guardians decide.</p>
-                  </div>
-                  <Switch
-                    checked={formData.free_first_class}
-                    onCheckedChange={(checked) => handleInputChange('free_first_class', checked)}
-                    aria-label="Offer a free first class"
-                  />
-                </div>
-
                 <div className="grid gap-6">
                   <Field label="Profile introduction, in your own words" hint={`${formData.description.length}/1000`}>
                     {(p) => (
@@ -1105,7 +1097,7 @@ export default function JoinApply() {
                         value={formData.description}
                         onChange={(e) => handleInputChange('description', e.target.value)}
                         rows={5}
-                        placeholder="Tell us about yourself and your teaching approach..."
+                        placeholder="Tell us about yourself and how you teach. If your first class is free, say so here."
                         maxLength={1000}
                       />
                     )}
@@ -1158,10 +1150,10 @@ export default function JoinApply() {
                         inputMode="numeric"
                         autoComplete="off"
                         value={formData.reference_number}
-                        onChange={(e) => handleInputChange('reference_number', e.target.value.replace(/\D/g, '').slice(0, 10))}
+                        onChange={(e) => handleInputChange('reference_number', cleanIndianMobile(e.target.value))}
                         onBlur={refNumberV.onBlur}
                         placeholder="10-digit number"
-                        maxLength={10}
+                        maxLength={MOBILE_INPUT_MAX}
                       />
                     )}
                   </Field>
@@ -1201,7 +1193,7 @@ export default function JoinApply() {
           targets the form by `id` so it submits correctly despite sitting
           outside the <form> (JoinApply's action panel is a sibling of the
           body panel, not a descendant). */}
-      <BentoPanel fill="card" edge="bottom" className="flex-none p-[16px_20px_26px]">
+      <BentoPanel fill="card" edge="bottom" className={offer ? 'hidden' : 'flex-none p-[16px_20px_26px]'}>
         <div className="flex gap-2.5">
           {step > 0 && (
             <button
@@ -1213,12 +1205,15 @@ export default function JoinApply() {
             </button>
           )}
           {!isLastStep ? (
-            <Button type="button" onClick={goNext} variant="primary" size={54} className="flex-1 text-[15px] font-extrabold">
+            /* Keyed, so this never turns into the send button under the finger: the same press used to go on to the last
+               step AND press Send, which could send a filled form after a step back. */
+            <Button key="next" type="button" onClick={goNext} variant="primary" size={54} className="flex-1 text-[15px] font-extrabold">
               Save and continue
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Button>
           ) : (
             <Button
+              key="send"
               type="submit"
               form="join-apply-form"
               disabled={submitting}

@@ -37,8 +37,8 @@ export function PaperDisclaimerDialog() {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    /* Wins the slot on a paper page (the tour waits a beat), so the notice is
-       the one thing a first-time reader meets here. */
+    /* Takes this visit's one pop-up slot, so the notice is the one thing a
+       first-time reader meets here. */
     if (!hasSeenDisclaimer() && claimFirstVisitPopup()) setOpen(true);
   }, []);
 

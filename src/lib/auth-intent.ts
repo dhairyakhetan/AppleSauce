@@ -1,14 +1,14 @@
 /* Handoff AU-004a — the auth hero follows the entry intent.
  *
  * The spec is explicit that intent is *already known at the call site* ("the
- * gate sheets and the `shikshaq_pending_whatsapp` flag exist for exactly
+ * gate sheets and the `shikshaq_pending_teacher_action` note exist for exactly
  * this; read it, do not add a query"), so this is a sessionStorage handoff
  * written immediately before the gate opens or /auth is navigated to — not a
  * URL parameter. A query string would also leak a teacher's name and a
  * paper's title into history, referrers and analytics for no gain.
  *
  * ⚠ Intent changes what the hero *says*, never what happens after sign-in.
- * The existing `shikshaq_pending_whatsapp` auto-continue and return-URL
+ * The existing `shikshaq_pending_teacher_action` auto-continue and return-URL
  * behaviour are untouched by everything in this file.
  */
 

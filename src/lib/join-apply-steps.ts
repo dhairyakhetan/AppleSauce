@@ -6,6 +6,8 @@
  * in one alert that stays on screen. Same rules as before, nothing new is required.
  */
 
+import { cleanIndianMobile, mobileProblem } from '@/lib/phone';
+
 export interface JoinStepAnswers {
   name: string;
   email: string;
@@ -20,6 +22,23 @@ export interface JoinStepAnswers {
   tutors_home_areas: string;
   mode_of_teaching: string;
   min_fees: string;
+  max_fees?: string;
+  years_started_teaching?: string;
+}
+
+/** How long a review takes. One wording for the Join page, the sign-in page and the thank-you page, which used to promise
+ *  three working days, three days and "the same day, at worst two". About half are read within a week. */
+export const REVIEW_TIME = 'Often reviewed within a week';
+
+/** Under this, a number in "Years of experience" is a number of years. Above it, it is the year they started. */
+const MOST_YEARS = 70;
+const OLDEST_START = 1950;
+
+/** The form asks for years of experience ("12"); the listing stores the year they started ("2014"). A year is kept as typed. */
+export function startYearFromExperience(typed: string, thisYear = new Date().getFullYear()): string | null {
+  const n = parseInt(typed.replace(/\D/g, ''), 10);
+  if (Number.isNaN(n)) return null;
+  return String(n <= MOST_YEARS ? thisYear - n : n);
 }
 
 const STUDENT_HOME = "STUDENT'S HOME TUTORING ONLY";
@@ -32,7 +51,10 @@ export function stepProblems(step: number, a: JoinStepAnswers): string[] {
     if (!a.name.trim()) out.push('Please enter your name');
     if (!a.email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a.email.trim())) out.push('Please enter a valid email address');
     if (!a.sir_maam) out.push("Please select Sir or Ma'am");
-    if (a.phone_number.replace(/\D/g, '').length !== 10) out.push('WhatsApp number must be exactly 10 digits');
+    const phoneProblem = mobileProblem(cleanIndianMobile(a.phone_number));
+    if (phoneProblem) out.push(`WhatsApp number ${phoneProblem}`);
+    const start = Number(startYearFromExperience(a.years_started_teaching ?? '') ?? new Date().getFullYear());
+    if (start < OLDEST_START || start > new Date().getFullYear()) out.push('Years of experience should be a number of years, like 12');
   } else if (step === 1) {
     if (!a.subjects.trim()) out.push('Please select at least one subject');
     if (!a.school_boards_catered.trim()) out.push('Please select at least one school board');
@@ -53,6 +75,8 @@ export function stepProblems(step: number, a: JoinStepAnswers): string[] {
   } else if (step === 3) {
     const fee = parseInt(a.min_fees.replace(/\D/g, ''), 10);
     if (!a.min_fees.trim() || Number.isNaN(fee) || fee <= 0) out.push('Please enter a monthly fee greater than ₹0');
+    const most = parseInt((a.max_fees ?? '').replace(/\D/g, ''), 10);
+    if (fee > 0 && most > 0 && most < fee) out.push('The maximum fee is lower than the monthly fee. Please check both');
   }
   return out;
 }

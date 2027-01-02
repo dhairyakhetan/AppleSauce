@@ -15,6 +15,7 @@ import { PaperStatusPill, PaperTimelineDisclosure } from '@/components/PaperStat
 import { EMPTY_MOMENTS, stageOfReady } from '@/lib/paper-status';
 import { useConfirm } from '@/components/ui/use-confirm';
 import { actionToneClass } from '@/lib/checker-button-styles';
+import { countNoun } from '@/lib/count-noun';
 import type { HodApi } from '@/lib/hod-api';
 import {
   CLEARED_CHIP_CLASS,
@@ -569,7 +570,7 @@ export function PublishFlow({ api, scope, paperId }: { api: HodApi; scope: strin
   const failed = failedChecks(data.checks);
   const leftOut = leftOutText(data.counts.set_aside);
   const values: Record<string, string> = Object.fromEntries(PUBLISH_FIELDS.map((f) => [f.key, headerText(header, f.key as PublishField)]));
-  const mismatch = marksMismatch(header, paper.marks_from_questions);
+  const mismatch = marksMismatch(header, data.questions);
   const stepIndex = STEPS.findIndex((s) => s.key === step);
   const pictureIds = markedIds('pictures', data.questions);
   const picturesCheck = data.checks.find((c) => c.key === 'pictures_present');
@@ -871,9 +872,9 @@ export function PublishFlow({ api, scope, paperId }: { api: HodApi; scope: strin
                 <p className="text-[15px] font-bold text-foreground">{paper.title}</p>
                 <ul className="mt-2 space-y-1 text-[14px] text-foreground">
                   <li>
-                    {data.counts.passed} of {data.counts.total} questions are passed and will go live.
+                    {data.counts.passed} of {countNoun(data.counts.total, 'question')} {data.counts.passed === 1 ? 'is' : 'are'} passed and will go live.
                   </li>
-                  {leftOut ? <li className="font-semibold text-foreground">{leftOut}. They will not go live.</li> : null}
+                  {leftOut ? <li className="font-semibold text-foreground">{leftOut}. {data.counts.set_aside === 1 ? 'It' : 'They'} will not go live.</li> : null}
                   <li>
                     {[header.cls ? `Class ${header.cls}` : 'No class', header.subject ?? 'no subject', header.board ?? 'no board', header.year ?? 'no year'].join(', ')}.
                   </li>

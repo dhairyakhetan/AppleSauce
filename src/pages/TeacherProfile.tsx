@@ -31,6 +31,7 @@ import { TeacherComments } from '@/components/TeacherComments';
 import { StripePlaceholder } from '@/components/ui/stripe-placeholder';
 import { Button } from '@/components/ui/button';
 import { ContactGateSheet } from '@/components/ContactGateSheet';
+import { clearPendingAction, readPendingAction, setPendingAction } from '@/lib/pending-teacher-action';
 import { toast } from 'sonner';
 import { BROWSE_PATH } from '@/lib/nav-config';
 import { setAuthIntent } from '@/lib/auth-intent';
@@ -270,16 +271,20 @@ export default function TeacherProfile() {
   // same as Home.
   useChromeConfig({ preFooter: 'none', footerExpandedContent: teacher?.expanded || null });
 
-  // Auto-continue after sign-in — see handleWhatsAppClick's sessionStorage flag.
+  // Carry on after sign-in with what was tapped before it (see pending-teacher-action.ts).
   useEffect(() => {
     if (!user || !teacher || teacher.is_paused) return;
-    let pending: string | null = null;
-    try {
-      pending = sessionStorage.getItem('shikshaq_pending_whatsapp');
-    } catch {
+    const pending = readPendingAction(teacher.slug);
+    if (!pending) return;
+    if (pending === 'save') {
+      clearPendingAction();
+      if (isLiked(teacher.id)) return;
+      const { id, slug, name, subjects, area } = teacher;
+      void toggleLike(id).then((saved) => {
+        if (saved) recordSignal('teacher_saved', { id: slug, name, subject: subjects?.name ?? null, area: area || 'Kolkata' });
+      });
       return;
     }
-    if (!pending || pending !== teacher.slug) return;
 
     // Cleared when the visitor leaves the page or the teacher changes, so a
     // lookup that answers late cannot push the WhatsApp page over wherever
@@ -290,11 +295,7 @@ export default function TeacherProfile() {
     // the gate on getWhatsAppLinkBySlug already returns the real number.
     void lookupWhatsAppLink(teacherSlug).then(({ failed, link }) => {
       if (!active) return;
-      try {
-        sessionStorage.removeItem('shikshaq_pending_whatsapp');
-      } catch {
-        /* ok */
-      }
+      clearPendingAction();
       if (failed) {
         toast.error(WHATSAPP_LOOKUP_FAILED);
         return;
@@ -621,6 +622,7 @@ export default function TeacherProfile() {
   const handleHeartClick = async (e: React.MouseEvent) => {
     e.preventDefault();
     if (!user) {
+      setPendingAction('save', teacher.slug);
       openSignInSheet('save');
       return;
     }
@@ -669,11 +671,7 @@ export default function TeacherProfile() {
       // design.md §3 — "after auth, continue straight to the redirect that was
       // tapped": flag the intent so the effect above fires the moment `user`
       // becomes truthy on this same page (post sign-in redirect lands back here).
-      try {
-        sessionStorage.setItem('shikshaq_pending_whatsapp', teacher.slug);
-      } catch {
-        /* storage unavailable — sign-in still works, just without auto-continue */
-      }
+      setPendingAction('message', teacher.slug);
       openSignInSheet('message');
       return;
     }
@@ -979,7 +977,7 @@ export default function TeacherProfile() {
                     {/* Name is always the bold element; "Sir"/"Ma'am" is a
                         secondary courtesy label and reads small and light
                         next to it, never matching its weight. */}
-                    <h1 className="font-display text-[27px] font-black leading-[1] tracking-[-0.04em] text-background lg:text-[44px] lg:tracking-[-0.03em] lg:text-foreground">
+                    <h1 className="min-w-0 max-w-full font-display text-[27px] font-black [overflow-wrap:anywhere] leading-[1] tracking-[-0.04em] text-background lg:text-[44px] lg:tracking-[-0.03em] lg:text-foreground">
                       {teacher.name}
                     </h1>
                     {honorific && (
@@ -1407,7 +1405,11 @@ export default function TeacherProfile() {
 
       <ContactGateSheet
         open={signInSheetOpen}
-        onOpenChange={setSignInSheetOpen}
+        onOpenChange={(open) => {
+          setSignInSheetOpen(open);
+          // Closed without signing in: they changed their mind, so nothing is left to happen by itself later.
+          if (!open) clearPendingAction();
+        }}
         intent={signInIntent}
         teacherName={teacher?.name ?? null}
         teacherImageUrl={teacher?.image_url ?? null}

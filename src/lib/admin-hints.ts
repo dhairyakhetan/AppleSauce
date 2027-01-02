@@ -20,6 +20,7 @@ export type AdminPageKey =
   | 'teachers'
   | 'reviews'
   | 'activity'
+  | 'messages'
   | 'feedback'
   | 'team'
   | 'pipeline'
@@ -89,10 +90,11 @@ export const ADMIN_TABS: AdminTabCopy[] = [
   {
     key: 'system',
     label: 'System',
-    hint: 'How far papers have got, and what visitors say about the site.',
-    summary: 'How the papers are moving, and how visitors rate the site.',
+    hint: 'How far papers have got, messages from the contact page, and what visitors say about the site.',
+    summary: 'How the papers are moving, the messages people send us, and how visitors rate the site.',
     sections: [
       { key: 'pipeline', label: 'Pipeline', page: 'pipeline' },
+      { key: 'messages', label: 'Messages', page: 'messages' },
       { key: 'feedback', label: 'Visitor feedback', page: 'feedback' },
     ],
   },
@@ -337,6 +339,18 @@ export const ADMIN_PAGES: Record<AdminPageKey, AdminPageCopy> = {
       "One picture of the whole route: PDFs saved on the main computer, read by the AI, pictures waiting, checking by students, needs you, ready to go live, live. HODs see the same route from the HOD desk. Use it to see where papers are piling up. The numbers are only as new as the desk's last sync, and the page says when that was.",
     flow: 'Read only. The route checks again every minute, and straight away when you come back to this page or press Refresh. A stage that says ? has not been sent by the desk yet.',
     buttons: [],
+  },
+  messages: {
+    key: 'messages',
+    label: 'Messages',
+    path: '/admin?tab=system&section=messages',
+    short: 'What people sent from the Contact page.',
+    purpose: 'Messages people sent from the Contact page, newest first. Each one waits here until an admin has answered it.',
+    flow: 'Tap the number or the email to reply on WhatsApp or by email. Then press Dealt with. Nothing is deleted: dealt with messages stay in their own list.',
+    buttons: [
+      { label: 'Dealt with', does: 'Moves the message to the Dealt with list, with your name and the time.' },
+      { label: 'Put back in waiting', does: 'Moves it back, if it still needs an answer.' },
+    ],
   },
   feedback: {
     key: 'feedback',

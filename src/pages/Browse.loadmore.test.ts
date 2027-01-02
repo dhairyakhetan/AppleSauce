@@ -27,7 +27,7 @@ describe('papers filters on page 1 and on later pages', () => {
     expect(firstPage).toContain('eqClass(filters.classes, p.class)');
     expect(firstPage).toContain('eq(filters.boards, p.board)');
     expect(firstPage).toContain('eq(rawSchoolFilters, p.school)');
-    expect(firstPage).toContain('eq(filters.examTypes, p.exam_type)');
+    expect(firstPage).toContain('examMatches(filters.examTypes, p.exam_type)');
   });
 
   it('submitted papers come from the one shared list, filtered by the same five facets in the browser', () => {

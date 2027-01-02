@@ -113,3 +113,19 @@ export async function fetchAdminContacts(): Promise<Map<number, TeacherContact>>
   }
   return map;
 }
+
+export interface OwnCounts {
+  views: number;
+  enquiries: number;
+}
+
+/** How often the signed-in teacher's own page was opened, and how often someone opened their WhatsApp from it. Throws when
+ *  the numbers cannot be read (or no listing matches the sign-in), so the page can say so instead of showing a blank. */
+export async function fetchOwnCounts(): Promise<OwnCounts> {
+  const { data, error } = await supabase.rpc('teacher_own_counts' as never);
+  if (error) throw error;
+  const rows = (data ?? []) as unknown;
+  const row = (Array.isArray(rows) ? rows[0] : rows) as { profile_views: number; whatsapp_clicks: number } | undefined;
+  if (!row) throw new Error('No listing matches this sign-in');
+  return { views: Number(row.profile_views), enquiries: Number(row.whatsapp_clicks) };
+}

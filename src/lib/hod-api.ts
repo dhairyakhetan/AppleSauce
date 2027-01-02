@@ -33,6 +33,7 @@ import {
   type AssignmentExplanation,
   type HodDeskCounts,
   type HodLivePaper,
+  type LivePaperTexts,
   type HodNeedsQuestion,
   type HodAiRedoItem,
   type HodNeedsYouPaper,
@@ -43,6 +44,7 @@ import {
   type OverrideMark,
   type UploadStatus,
 } from '@/lib/hod-publish';
+import { classGrade } from '@/lib/class-label';
 
 /**
  * Client wrapper for the Head of Department (HOD) screens. Every call is one
@@ -246,20 +248,7 @@ export interface HodVerifierProfile {
   requested_at: string | null;
 }
 
-/**
- * A paper's class as a grade, the same reading as public.class_grade
- * (20261007160000): upper-case, drop GRADE/CLASS/STD/TH/ST/ND/RD and
- * anything not a letter or digit, then 1-12 or I-XII. Unknown -> null.
- */
-export function classGrade(cls: string | null | undefined): number | null {
-  const s = (cls ?? '').toUpperCase().replace(/(GRADE|CLASS|STD|TH|ST|ND|RD|[^A-Z0-9])/g, '');
-  if (/^[0-9]{1,2}$/.test(s)) {
-    const n = Number(s);
-    return n >= 1 && n <= 12 ? n : null;
-  }
-  const i = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'].indexOf(s);
-  return i >= 0 ? i + 1 : null;
-}
+export { classGrade };
 
 /**
  * Why the server would refuse to give this paper to this verifier, before
@@ -733,7 +722,7 @@ export interface HodApi {
    * hod_send_back_cleared() (20261218100000): a question the computer cleared goes back to the student checkers. The
    * note may be empty. offReady: the paper was on the Ready list and left it (a paper with an open question cannot stay).
    */
-  sendBackCleared(questionId: string, note: string): Promise<{ offReady: boolean }>;
+  sendBackCleared(questionId: string, note: string): Promise<{ offReady: boolean; toHod?: true }>;
   /** hod_ai_redo_decide() (20261118100000): yes marks the question "needs AI review" (the reason stays); no keeps it with the HOD as an ordinary help request. */
   aiRedoDecide(questionId: string, approve: boolean, note: string): Promise<void>;
   /** hod_ai_redo_list() (20261119100000): every question approved for the AI to redo (and those already redone), across papers. */
@@ -756,9 +745,10 @@ export interface HodApi {
   aiRedoCount(): Promise<number | null>;
   /**
    * hod_send_paper_back_to_checking() (20261127140000): a paper on the Ready list leaves it and its passed questions go back to
-   * the student checkers, with a reason that is logged. Returns how many questions were reopened.
+   * the student checkers, with a reason that is logged. Returns how many questions were reopened, and how many of them
+   * came to Needs you because no checker can be shown them (0 until 20261231150200 is on).
    */
-  sendPaperBackToChecking(auditPaperId: string, reason: string): Promise<number>;
+  sendPaperBackToChecking(auditPaperId: string, reason: string): Promise<{ reopened: number; toHod: number }>;
   pictureUrl(path: string): Promise<string | null>;
   /** The stored diagram(s) of one question and of the shared stem above it (verifier_question_diagrams lets an HOD in). Never throws: empty when there is none. */
   questionDiagrams(questionId: string): Promise<QuestionDiagram[]>;
@@ -817,6 +807,8 @@ export interface HodApi {
   overrideMarks(): Promise<OverrideMark[] | null>;
   /** hod_live_papers(): every library paper, live and hidden. */
   livePapers(): Promise<HodLivePaper[]>;
+  /** The two long texts of one library paper, which the list leaves out to stay light. Null when they cannot be read (a hidden paper is readable by admins only). */
+  livePaperTexts(paperId: string): Promise<LivePaperTexts | null>;
   hidePaper(paperId: string, reason: string): Promise<void>;
   restorePaper(paperId: string): Promise<void>;
   /** hod_edit_live_paper(): one detail of a live paper; null clears it. */
@@ -956,7 +948,7 @@ export const realHodApi: HodApi = {
   async sendBackCleared(questionId, note) {
     const out = await call('hod_send_back_cleared', { p_question_id: questionId, p_note: note.trim() });
     const o = out && typeof out === 'object' && !Array.isArray(out) ? (out as Record<string, unknown>) : {};
-    return { offReady: o.off_ready === true };
+    return { offReady: o.off_ready === true, ...(o.to_hod === true ? { toHod: true as const } : {}) };
   },
   async aiRedoDecide(questionId, approve, note) {
     await call('hod_ai_redo_decide', { p_question_id: questionId, p_approve: approve, p_note: note || null });
@@ -995,7 +987,7 @@ export const realHodApi: HodApi = {
   },
   async sendPaperBackToChecking(auditPaperId, reason) {
     const out = obj(await call('hod_send_paper_back_to_checking', { p_audit_paper_id: auditPaperId, p_reason: reason.trim() }));
-    return num(out.reopened);
+    return { reopened: num(out.reopened), toHod: num(out.to_hod) };
   },
   pictureUrl: checkerPictureUrl,
   questionDiagrams: verifierQuestionDiagrams,
@@ -1088,6 +1080,14 @@ export const realHodApi: HodApi = {
   },
   async livePapers() {
     return normaliseLivePapers(await call('hod_live_papers'));
+  },
+  async livePaperTexts(paperId) {
+    const { data, error } = await withTimeout(
+      supabase.from('bank_papers').select('general_instructions, incomplete_note').eq('id', paperId).maybeSingle(),
+      HOD_CALL_TIMEOUT_MS,
+    );
+    if (error) throw error;
+    return data as unknown as LivePaperTexts | null; // the generated types predate these two columns
   },
   async hidePaper(paperId, reason) {
     await call('hod_hide_paper', { p_paper_id: paperId, p_reason: reason });

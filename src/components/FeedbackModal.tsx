@@ -29,7 +29,9 @@ interface FeedbackModalProps {
 // screen ("Sheet shows three blobs... not five — the five exist in the
 // family, the sheet uses three"). Rough and meh are reserved for surfaces
 // this component doesn't own.
+// One lower answer was added (Dec 2026): with only the top three a person could not say it went badly, and one is required.
 const MOODS: { rating: number; mood: BlobMood; label: string; highlight?: boolean }[] = [
+  { rating: 2, mood: 'meh', label: 'Not good' },
   { rating: 3, mood: 'fine', label: 'Fine' },
   { rating: 4, mood: 'good', label: 'Good' },
   { rating: 5, mood: 'great', label: 'Great', highlight: true },
@@ -67,6 +69,10 @@ export function FeedbackModal({ open, onOpenChange }: FeedbackModalProps) {
     setGuestEmail('');
     setSent(false);
   };
+  // However it was closed (the cross, Back to looking, or by itself), the next time starts with an empty form.
+  useEffect(() => {
+    if (!open) reset();
+  }, [open]);
 
   const handleSubmit = async () => {
     if (!selectedRating) {
@@ -115,10 +121,7 @@ export function FeedbackModal({ open, onOpenChange }: FeedbackModalProps) {
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => {
-        onOpenChange(next);
-        if (!next) reset();
-      }}
+      onOpenChange={onOpenChange}
     >
       <DialogContent
         aria-describedby={undefined}
@@ -150,7 +153,7 @@ export function FeedbackModal({ open, onOpenChange }: FeedbackModalProps) {
           </div>
         ) : (
           // F6b — picking a face
-          <div className="p-5 sm:p-6">
+          <div className="min-w-0 p-5 sm:p-6">
             <DialogHeader className="items-start text-left">
               <DialogTitle className="font-display text-[27px] font-black leading-[1.05] tracking-[-0.04em] text-foreground text-balance">
                 How was that?
@@ -160,7 +163,7 @@ export function FeedbackModal({ open, onOpenChange }: FeedbackModalProps) {
               Goes straight to the two people who run this. No ticket number, no bot.
             </p>
 
-            <div role="radiogroup" aria-label="How was that?" className="mb-[18px] flex gap-[10px]">
+            <div role="radiogroup" aria-label="How was that?" className="mb-[18px] flex gap-2">
               {MOODS.map(({ rating, mood, label, highlight }) => {
                 const isSelected = selectedRating === rating;
                 return (
@@ -174,7 +177,7 @@ export function FeedbackModal({ open, onOpenChange }: FeedbackModalProps) {
                        keeps showing what you said while you type the comment.
                        Before a choice they all sit at full strength — nothing is
                        being de-emphasised yet. */
-                    className={`flex min-h-11 flex-1 flex-col items-center gap-[10px] rounded-[20px] px-2 py-[16px] pb-[13px] transition-[background-color,opacity] duration-150 active:scale-press ${
+                    className={`flex min-h-11 min-w-0 flex-1 flex-col items-center gap-[10px] rounded-[20px] px-1 py-[16px] pb-[13px] transition-[background-color,opacity] duration-150 active:scale-press ${
                       isSelected
                         ? highlight
                           ? 'bg-brand-subtle ring-2 ring-brand'
@@ -184,7 +187,7 @@ export function FeedbackModal({ open, onOpenChange }: FeedbackModalProps) {
                           : 'bg-card shadow-border'
                     }`}
                   >
-                    <Blob mood={mood} size={64} label={label} />
+                    <Blob mood={mood} size={52} label={label} className="max-w-full" />
                     <span
                       className={`text-[14px] font-extrabold ${
                         isSelected ? (highlight ? 'text-brand-deep' : 'text-foreground') : 'text-warm-prose'
@@ -246,7 +249,7 @@ export function FeedbackModal({ open, onOpenChange }: FeedbackModalProps) {
               {!submitting && <ArrowRight className="h-[17px] w-[17px]" aria-hidden="true" />}
             </Button>
             <p className="text-[12px] leading-[1.5] text-warm-label">
-              We read every one. If you left a number we might reply on WhatsApp.
+              {user ? 'We read every one.' : 'We read every one. If you left an email we might reply.'}
             </p>
           </div>
         )}

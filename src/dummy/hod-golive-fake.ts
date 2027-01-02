@@ -11,7 +11,7 @@
  * server's sentence; hiding needs a reason; rejecting an upload needs a note.
  */
 
-import type { AiTrustOverall, AssignmentExplanation, HodAiRedoItem, HodCheck, HodDeskCounts, HodLivePaper, HodNeedsQuestion, HodNeedsYouPaper, HodPreview, HodReadyPaper, HodStudentUpload, HodTrailRow, OverrideMark, PreviewHeader, PreviewQuestion, TrailStage, UploadStatus } from '@/lib/hod-publish';
+import type { AiTrustOverall, AssignmentExplanation, HodAiRedoItem, HodCheck, HodDeskCounts, HodLivePaper, HodNeedsQuestion, HodNeedsYouPaper, HodPreview, HodReadyPaper, HodStudentUpload, HodTrailRow, LivePaperTexts, OverrideMark, PreviewHeader, PreviewQuestion, TrailStage, UploadStatus } from '@/lib/hod-publish';
 import { CHECKS, OVERRIDE_MAX_REASON, OVERRIDE_MIN_REASON, allChecksPass, fieldProblem, PUBLISH_FIELDS, LIVE_FIELDS, normaliseChecks } from '@/lib/hod-publish';
 import type { PaperSendResult, UnqueuedPaper } from '@/lib/hod-api';
 import type { PaperAiCounts } from '@/lib/hod-send-to-ai';
@@ -360,7 +360,7 @@ const LIVE_SEED: HodLivePaper[] = [
   from_pipeline: false,
   waiting_students: 0,
   waiting_you: i === 4 ? 2 : 0,
-  general_instructions: null,
+  general_instructions: i % 2 === 0 ? 'Answer all questions from Section A.\nAnswer any four questions from Section B.' : null,
   incomplete_note: null,
 }));
 
@@ -410,7 +410,7 @@ export interface GoLiveFake {
     sendPaperToAi(paperId: string, reason: string, includeOther: boolean): Promise<PaperSendResult>;
     undoSendPaperToAi(requestId: string): Promise<void>;
     aiRedoCount(): Promise<number | null>;
-    sendPaperBackToChecking(paperId: string, reason: string): Promise<number>;
+    sendPaperBackToChecking(paperId: string, reason: string): Promise<{ reopened: number; toHod: number }>;
     readyPapers(): Promise<HodReadyPaper[]>;
     unqueuedCount(): Promise<number>;
     queuePaper(id: string): Promise<void>;
@@ -421,6 +421,7 @@ export interface GoLiveFake {
     publishAnyway(id: string, reason: string, note?: string, confirmLeftOut?: boolean): Promise<{ live_bank_paper_id: string | null; question_count: number; overridden: string[] }>;
     overrideMarks(): Promise<OverrideMark[] | null>;
     livePapers(): Promise<HodLivePaper[]>;
+    livePaperTexts(id: string): Promise<LivePaperTexts | null>;
     hidePaper(id: string, reason: string): Promise<void>;
     restorePaper(id: string): Promise<void>;
     editLivePaper(id: string, field: string, value: string | null): Promise<void>;
@@ -454,6 +455,8 @@ export function createGoLiveFake(record: (what: string) => void, ckNames: (id: s
 
   const real = (p: FP) => p.questions.filter((x) => x.kind === 'question');
   const isOpen = (x: FQ) => x.state === 'open';
+  // A question that was passed or left out does not wait for the AI any more (20261231150500).
+  const waitsForAi = (x: FQ) => (x.ai_redo_state === 'requested' || x.ai_redo_state === 'approved') && isOpen(x);
   const waitingYou = (x: FQ) => isOpen(x) && (x.pile === 'escalated' || x.pile === 'admin');
 
   function checksOf(p: FP): HodCheck[] {
@@ -686,7 +689,7 @@ export function createGoLiveFake(record: (what: string) => void, ckNames: (id: s
       const { q: x } = findQ(id);
       if (x.version !== version) throw Object.assign(new Error('stale question text'), { code: '40001' });
       if (typeof changes.body === 'string') x.body = changes.body;
-      if (typeof changes.display_number === 'string') x.display_number = changes.display_number;
+      if ('display_number' in changes) x.display_number = (changes.display_number as string | null) ?? null;
       if ('marks' in changes) x.marks = (changes.marks as number | null) ?? null;
       if ('options' in changes) x.options = Array.isArray(changes.options) ? (changes.options as unknown[]) : null;
       // The real hod_edit_question also takes a question's own instructions and its section heading (null clears).
@@ -701,6 +704,7 @@ export function createGoLiveFake(record: (what: string) => void, ckNames: (id: s
     async sendBack(id, note) {
       const { q: x } = findQ(id);
       if (x.pile !== 'escalated') throw pgError('This question was not sent up by a student.', '55000');
+      if (x.state !== 'open') throw pgError(`Another HOD already ${x.state === 'passed' ? 'passed' : 'left out'} this question, so it was not sent back.`, '55000');
       x.pile = 'students';
       x.escalated_by_name = null;
       x.ai_redo_state = null;
@@ -740,7 +744,7 @@ export function createGoLiveFake(record: (what: string) => void, ckNames: (id: s
       const out: HodAiRedoItem[] = [];
       for (const p of papers) {
         for (const x of real(p)) {
-          if (x.ai_redo_state !== 'requested' && x.ai_redo_state !== 'approved' && x.ai_redo_state !== 'redone') continue;
+          if (x.ai_redo_state !== 'redone' && !waitsForAi(x)) continue;
           const at = x.escalated_at ?? '2026-11-19T08:00:00Z';
           const step = (action: string, who: string | null, note: string | null) => ({ at, action, who, note, before: null, after: null, undone: false });
           out.push({
@@ -846,7 +850,7 @@ export function createGoLiveFake(record: (what: string) => void, ckNames: (id: s
       record('undo send paper to ai ' + requestId);
     },
     async aiRedoCount() {
-      return papers.flatMap((p) => real(p)).filter((x) => x.ai_redo_state === 'requested' || x.ai_redo_state === 'approved').length;
+      return papers.flatMap((p) => real(p)).filter(waitsForAi).length;
     },
     // Same rules as hod_send_paper_back_to_checking (20261127140000).
     async sendPaperBackToChecking(id, reason) {
@@ -857,14 +861,18 @@ export function createGoLiveFake(record: (what: string) => void, ckNames: (id: s
       if (p.approval !== 'awaiting') throw pgError('This paper is not on the Ready list.', '55000');
       const passed = real(p).filter((x) => x.state === 'passed');
       if (passed.length === 0) throw pgError('This paper has no passed question to send back.', '55000');
+      let toHod = 0;
       for (const x of passed) {
         x.state = 'open';
-        x.pile = 'students';
+        // No checker can be shown a question whose picture is missing, so it goes to the HOD (20261231150200).
+        const unseen = x.has_picture && !x.picture_staged;
+        x.pile = unseen ? 'admin' : 'students';
+        if (unseen) toHod++;
       }
       p.approval = 'none';
       p.queued_at = null;
       record('send back to checking ' + id + ' ' + r);
-      return passed.length;
+      return { reopened: passed.length, toHod };
     },
     async readyPapers() {
       return papers
@@ -1033,7 +1041,12 @@ export function createGoLiveFake(record: (what: string) => void, ckNames: (id: s
       return marks.map((m) => ({ ...m, skipped: [...m.skipped] }));
     },
     async livePapers() {
-      return live.map((l) => ({ ...l }));
+      // Like hod_live_papers, the list leaves the two long texts out; livePaperTexts reads them.
+      return live.map((l) => ({ ...l, general_instructions: null, incomplete_note: null }));
+    },
+    async livePaperTexts(id) {
+      const l = live.find((x) => x.paper_id === id);
+      return l?.is_published ? { general_instructions: l.general_instructions, incomplete_note: l.incomplete_note } : null;
     },
     async hidePaper(id, reason) {
       const l = live.find((x) => x.paper_id === id);

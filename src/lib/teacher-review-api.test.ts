@@ -16,6 +16,7 @@ import {
   normaliseTeachers,
   teacherPatch,
 } from '@/lib/teacher-review-api';
+import { applicationToDetails, sameDetails } from '@/components/teacher-review/details-value';
 import { listHas, listToggle } from '@/lib/teacher-options';
 
 const appRow = {
@@ -119,6 +120,12 @@ describe('what a save sends', () => {
 });
 
 describe('details that cannot be saved', () => {
+  it('knows when the form holds something that is not saved yet', () => {
+    const form = applicationToDetails(normaliseApplication(appRow)!);
+    expect(sameDetails({ ...form }, form)).toBe(true);
+    expect(sameDetails({ ...form, description: 'Twelve years of teaching.' }, form)).toBe(false);
+  });
+
   const ok = { name: 'A', subjects: 'Maths', classes_taught_for_backend: '9', min_fees: 1000, max_fees: 2000 };
   it('passes good details', () => {
     expect(detailsProblem(ok)).toBeNull();
@@ -130,6 +137,9 @@ describe('details that cannot be saved', () => {
     expect(detailsProblem({ ...ok, classes_taught_for_backend: '' })).toBe('Pick at least one class.');
     expect(detailsProblem({ ...ok, min_fees: 3000 })).toBe('The lowest fee is above the highest fee.');
     expect(detailsProblem({ ...ok, min_fees: -1 })).toBe('Fees cannot be negative.');
+    // The box keeps what is typed, so a slip is refused on Save instead of being saved as another number.
+    for (const fee of [0, 2500.5]) expect(detailsProblem({ ...ok, min_fees: null, max_fees: fee })).toMatch(/whole number of rupees above 0/);
+    expect(detailsProblem({ ...ok, min_fees: null, max_fees: null })).toBeNull();
     expect(detailsProblem({ ...ok, phone_number: '12345' })).toBe('The phone number must be 10 digits.');
   });
   it('the messages have no em or en dashes', () => {

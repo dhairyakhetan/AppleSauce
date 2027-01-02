@@ -81,6 +81,12 @@ describe('walkthrough steps', () => {
     }
   });
 
+  it('names only tabs and buttons the checker really has', () => {
+    const words = JSON.stringify([WALKTHROUGH_STEPS, CHECKER_RULES]);
+    expect(words).toContain('Question and Page tabs');
+    expect(words).not.toMatch(/Typed and Printed|Hand this paper back|one paper at a time|Point at one/);
+  });
+
   it('uses the live button labels in its titles', () => {
     const page = readFileSync(resolve(__dirname, '../pages/Checker.tsx'), 'utf8') + readFileSync(resolve(__dirname, '../components/checker/VerifyScreen.tsx'), 'utf8');
     for (const label of ['Looks right', 'Fix it', 'Ask the HOD', 'Skip this question', 'Undo last']) {

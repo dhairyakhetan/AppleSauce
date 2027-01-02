@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { ListStep, OwnStep } from '@/components/hod/RouteTrail';
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: { rpc: vi.fn(), from: vi.fn(), storage: { from: vi.fn() }, auth: { getSession: vi.fn(), onAuthStateChange: vi.fn() } },
@@ -45,19 +46,26 @@ describe('E1 and E2: one word, one number', () => {
   });
 });
 
-describe('E3: tabs that do not fit say so', () => {
-  const src = read('src/pages/Hod.tsx');
-  it('a fade and an arrow show at each edge with tabs beyond it', () => {
-    expect(src).toContain('data-testid="tabs-left"');
-    expect(src).toContain('data-testid="tabs-right"');
-    expect(src).toContain("edges.right ? 'opacity-100' : 'opacity-0'");
-    expect(src).toContain('row.scrollLeft + row.clientWidth < row.scrollWidth - 2');
-  });
-  it('the arrows are 44 px, out of the Tab order (arrow keys already move between tabs), and the tablist stays one row', () => {
-    expect(src).toMatch(/tabIndex=\{-1\}\s+aria-hidden\s+onClick=\{\(\) => scrollTabs\(1\)\}/);
-    expect(src).toContain('h-11 w-11');
+describe('E3: every tab is on the screen (2 Jan 2027: two rows replaced the sliding row and its arrows)', () => {
+  it('the rows wrap on a phone and have no arrows to press', () => {
+    const src = read('src/pages/Hod.tsx');
     expect(src).toContain('role="tablist"');
-    expect(src).not.toMatch(/role="tablist"[^>]*flex-wrap/);
+    expect(src).toContain('data-testid="hod-tab-rows"');
+    expect(src).not.toContain('tabs-right');
+  });
+});
+
+describe('the step of a list is said once, above it (2 Jan 2027)', () => {
+  it('each list has one step line; a card shows its own route only when it is somewhere else', () => {
+    for (const f of ['NeedsYouTab', 'ReadyTab', 'LiveTab']) expect(read(`src/components/hod/${f}.tsx`).match(/<ListStep /g), f).toHaveLength(1);
+    expect(renderToStaticMarkup(<OwnStep stage="needs_you" listStage="needs_you" />)).toBe('');
+    expect(renderToStaticMarkup(<OwnStep stage={undefined} listStage="needs_you" />)).toBe('');
+    expect(renderToStaticMarkup(<OwnStep stage="live" listStage="needs_you" />)).toContain('data-stage="live"');
+    expect(renderToStaticMarkup(<ListStep stage="ready" />)).toContain('step 4 of 5, Ready');
+  });
+  it('the page of one paper keeps its route', () => {
+    expect(read('src/components/hod/NeedsYouTab.tsx')).toContain('<RouteTrail stage={stage}');
+    expect(read('src/components/hod/PublishFlow.tsx')).toContain('<RouteTrail stage="ready"');
   });
 });
 
@@ -185,7 +193,7 @@ describe('E8: Uploads', () => {
 describe('E9: only Pass is orange in Needs you', () => {
   it('Send back to students is a quiet button', () => {
     const src = read('src/components/hod/NeedsYouTab.tsx');
-    expect(src).toMatch(/<button type="button" className=\{quietButton\} disabled=\{busy\} onClick=\{\(\) => setPanel\('back'\)\}>\s+Send back to students/);
+    expect(src).toMatch(/<button type="button" className=\{quietButton\} disabled=\{busy\} onClick=\{\(\) => setPanel\('back'\)\} data-opens="back">\s+Send back to students/);
   });
 });
 

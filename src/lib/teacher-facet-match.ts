@@ -16,6 +16,7 @@
  * as a clean TS interface without a large, brittle re-declaration.
  */
 import type { FilterState } from '@/components/FilterPanel';
+import { deriveExperienceYears } from '@/lib/experience-years';
 
 export function filterShikshaqRecords(recordsToFilter: Record<string, any>[], effectiveFilters: FilterState): Record<string, any>[] {
   // Pre-compute lowercase filter values once (outside loop for performance)
@@ -207,13 +208,8 @@ export function filterShikshaqRecords(recordsToFilter: Record<string, any>[], ef
 
     // Check experience
     if (effectiveFilters.minExperience != null) {
-      const yearStarted = parseInt(record["Years they started teaching"]);
-      if (!yearStarted || isNaN(yearStarted)) {
-        return false;
-      }
-      const currentYear = new Date().getFullYear();
-      const yearsExp = currentYear - yearStarted;
-      if (yearsExp < parseInt(effectiveFilters.minExperience)) {
+      const yearsExp = deriveExperienceYears(record["Years they started teaching"]);
+      if (yearsExp == null || yearsExp < parseInt(effectiveFilters.minExperience)) {
         return false;
       }
     }
@@ -244,17 +240,18 @@ export function fillFilterStateDefaults(partial: Partial<FilterState>): FilterSt
 }
 
 /** True when at least one facet `extractFiltersFromQuery` can find is present
- *  -- the same condition Browse.tsx calls `hasActiveFiltersAfterExtraction`.
- *  Only the facets `filterShikshaqRecords` can actually test against the
- *  overlay's lightweight Shikshaqmine slice (subject/class/board/area) count
- *  here; fees and experience are deliberately excluded -- see
- *  useSearchIndex.ts's note on why the overlay preview doesn't fetch those
- *  columns. */
+ *  -- the same condition Browse.tsx calls `hasActiveFiltersAfterExtraction`,
+ *  so "online tuition" and "home tuition" count in the overlay the way they do
+ *  on the list. Fees are left out: no typed word is ever read as a fee. */
 export function hasTeacherFacets(filters: Partial<FilterState>): boolean {
   return !!(
     filters.subjects?.length ||
     filters.classes?.length ||
     filters.boards?.length ||
-    filters.areas?.length
+    filters.areas?.length ||
+    filters.modeOfTeaching?.length ||
+    filters.placeOfTeaching?.length ||
+    filters.classSize?.length ||
+    filters.minExperience
   );
 }
